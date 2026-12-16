@@ -1,0 +1,70 @@
+# Next Steps — The Plan of Record
+
+*Written 2026-12-16, after the local sovereignty loop was proven end-to-end.*
+
+## Where we stand
+
+- ✅ M0–M2: protocol recon → stdlib deck client → live link to the Joby hub
+- ✅ Local-first default: PRE 2.0 on-deck, token-file auth, full loop proven on one Mac with zero cloud
+- ✅ M5 reflex backend built (degradation handoff demo pending)
+- ✅ M-IP1 scaffold: `image/build.sh` + mind manifest, dry-run validated
+
+## The hardware kit (M3) — shopping list
+
+The comms/consent hardware. HID is the universal button language, so this whole kit is "a USB keyboard with extra meaning":
+
+| Part | Why | Link | ~Price |
+|---|---|---|---|
+| **Adafruit QT Py RP2040** | The deck's comms brain: native USB HID (keyboard!), STEMMA QT connector (no soldering), built-in RGB NeoPixel — which is exactly the PTT/tier LED feedback we wanted ("I am talking to my agent," visible from across the room). XIAO-compatible pinout. | [adafruit.com/product/4900](https://www.adafruit.com/product/4900) | $9.95 |
+| **Rotary Encoder + Extras** (Adafruit #377) | 24-pulse detented encoder **with a push-button built into the knob** — the tier knob *and* its press action in one part. Detents give the three-position commitment semantics (fast/standard/frontier); `auto` stays software-only. | [adafruit.com/product/377](https://www.adafruit.com/product/377) | $4.50 |
+| Two momentary tactile buttons | PTT + approval key. Any 12mm tactile switch works; grab a pack locally or from Mouser/Digikey. | — | ~$3 |
+| USB-C cable + breadboard/jumper wires | Bring-up. | — | ~$5 |
+
+**Total: under $25.** (Cheaper alternative if preferred: [Seeed XIAO RP2040 at $3.99](https://www.seeedstudio.com/XIAO-RP2040-v1-0-p-5026.html) — same chip, but no NeoPixel and no STEMMA QT, so the LED feedback needs wiring.)
+
+Firmware plan: CircuitPython on the QT Py — two buttons as keystrokes into `holon_deck.py`'s prompt (the approval key's software shadow already exists), encoder detents mapped to `/tier`, NeoPixel driven by connection/tier state. No protocol changes anywhere; the hardware is *dumb on purpose* — all meaning lives in the deck client and the harness.
+
+## The container question: should any existing machine be able to become a holondeck?
+
+**Yes — and it slots into the architecture as a fourth class, not a hack.** Call it `deck-container`:
+
+```yaml
+# docker-compose.yml (the whole soul)
+services:
+  mind:      # llama-server + the GGUF from the mind manifest
+  harness:   # PRE web GUI on :7749, token auth
+  reflex:    # small model for the spinal-cord tier (optional)
+```
+
+Why this is right, not just convenient:
+
+1. **It *is* the machine-agnostic thesis.** PHILOSOPHY.md §5 says compute is commoditized and the deck is an embodiment terminal. A container is the purest expression of that: the mind+harness become a portable artifact, and *any* Linux box with Docker — including the Joby hub itself — becomes a holon in one command.
+2. **It rehearses M-IP1 for free.** The debootstrap image build (real M-IP1) and the container build share 90% of their content: same llama.cpp pin, same PRE install, same mind manifest, same agent-as-init entrypoint (`holon-firstboot` becomes the compose `command:`). Building the container first surfaces every friction point before we touch partition tables.
+3. **Sovereignty survives.** The image runs on hardware you own; publish it to a registry *you* control (GHCR under sunkencity999) or ship it as a tarball. No telemetry, no phone-home — the container is just a very portable body.
+4. **It gives the reflex tier somewhere to live on weak hardware.** A Pi 5 can't carry Qwen4-35B but can run PRE + a small reflex model + serve as the deck's network anchor. `deck-container` on a Pi *is* `deck-thin`.
+
+Decision: add `classes/deck-container/` to the image pipeline (compose file + Dockerfile sharing the M-IP1 stages), and make it the **first real build target** — faster feedback than debootstrap, same soul.
+
+## Active sensor input — the ambient channel
+
+The deck's senses shouldn't wait to be asked. Two channels, deliberately separated:
+
+- **The human channel (PTT-gated):** mic/camera capture happens *only* while the button is held — hardware-enforced push-to-talk. This is the conversation; it is intentional and bounded.
+- **The ambient channel (active sensing):** scheduled scans feed observations to the agent as *events*, not questions:
+  - wifi/bt presence scanning → "this space has three known devices, one unknown" (wrench's sensor stack at the far end)
+  - periodic patrol summaries pushed into PRE's event-driven trigger system — the agent narrates proactively when something changed, stays quiet when nothing did
+  - camera as *vision input on demand* — Qwen4-35B-A3B is multimodal (the mmproj projector ships with the GGUF repo), so "what are you looking at?" is a real capability, not a demo
+
+The governance rule that keeps ambient from becoming surveillance-of-yourself: **ambient observations are rate-limited, logged, and never carry approval authority.** The agent may notice anything; it may *act* on nothing without the key. Consent grammar all the way down — including for the senses.
+
+Implementation path: PRE custom-tools/MCP endpoints for each sensor class (the harness already has 79 tools and a trigger system to hang them from), with the QT Py's NeoPixel as physical feedback that the ambient channel is live.
+
+## The order of operations
+
+1. **Hardware arrives** → M3: flash the QT Py, buttons + encoder drive `holon_deck.py --local-pre`
+2. **Meanwhile**: `deck-container` class built and run on a spare box (the container *is* the first real image-pipeline build)
+3. **Laptop in hand** → M-IP1 real debootstrap build; compare friction against the container to settle M-IP2 (Buildroot vs NixOS vs bootstrap)
+4. **Sensors**: ambient channel v0 — wifi scan events into PRE triggers, NeoPixel feedback
+5. **M5 demo**: the degradation handoff, live — pull the network cable mid-conversation and watch the deck go shallow without going dumb
+
+The deck stops being a document soon. 🐦‍⬛

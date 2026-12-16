@@ -10,6 +10,14 @@
 
 Every "AI device" so far has been a cloud-dependent gadget doing worse what a phone already does well — a slower, dumber phone with a party trick bolted on. `holon` is the opposite bet: a machine whose primary interface **is** an agent that lives on it or reaches it over a wire, running on hardware you own, answering to no one else. The deck doesn't have an assistant installed. The deck is what grows a body for a mind that already exists across your stack.
 
+## Local-first: the deck is its own hub
+
+holon's default shape runs the [Personal Reasoning Engine (PRE 2.0)](https://github.com/sunkencity999/pre) **on the deck itself** — an individual, not team-shaped agentic platform that "runs entirely on your hardware by default. No cloud required." Its web GUI binds to `127.0.0.1:7749` behind an auto-minted bearer token (`~/.pre/auth-token`, mode 0600): the filesystem permission *is* the authentication, because entering your own system is the only credential a deck needs. No SSO, no accounts, no outside networks.
+
+The mind underneath is whatever model the body can carry — the reference build is an abliterated Qwen4-35B-A3B GGUF with its MTP head restored for speculative decoding ([HF repo](https://huggingface.co/sunkencity/Qwen4-35B-A3B-OBLITERATED-MTP-GGUF)). A fleet harness (PRE Secure) or a hub on the network is an **optional scale-up, never a dependency** — and when even that is unreachable, the deck falls back to its reflex layer: a small local model that keeps it shallow but never dumb.
+
+This loop is proven end-to-end on a single 128GB Mac: deck client → PRE 2.0 → LM Studio → Qwen4-35B-A3B-OBLITERATED-MTP, zero cloud.
+
 ## Why "holon"?
 
 From Koestler's *The Ghost in the Machine* (1967): a **holon** is something that is simultaneously a whole and a part of a larger whole — a cell is a holon, an organism is a holon, a tool is a holon. This project is named for three things at once:
@@ -32,6 +40,7 @@ Early. Philosophy first, hardware second. See:
 - [`docs/DIRECTION.md`](docs/DIRECTION.md) — working notes on hardware, OS, and software stack
 - [`docs/V0-REPURPOSE.md`](docs/V0-REPURPOSE.md) — the first deck: a laptop + $12 of microcontroller, useful day one
 - [`docs/IMAGE-PIPELINE.md`](docs/IMAGE-PIPELINE.md) — the image pipeline with a soul: reproducible builds where the machine knows what mind it carries
+- [`docs/NEXT-STEPS.md`](docs/NEXT-STEPS.md) — the plan of record: hardware kit, the `deck-container` class, active sensor input
 
 ## Try it
 
