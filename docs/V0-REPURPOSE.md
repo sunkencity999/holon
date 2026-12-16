@@ -54,7 +54,7 @@ Total new hardware cost: **under $20.** The philosophy costs nothing extra.
 
 - [x] **M0 — protocol recon**: PRE Secure WS grammar mapped (`message`, `confirm`/`confirm_request`, `tier`, `steer`, `cancel`); cookie auth path confirmed (`POST /api/auth/login`)
 - [x] **M1 — v0 deck client**: `deck/holon_deck.py`, stdlib-only, compiles and frames correctly
-- [ ] **M2 — live link**: run against the hub (or a local PRE Secure), hold a real conversation with approval prompts firing
+- [x] **M2 — live link** *(2026-12-16)*: `holon_deck.py`'s MiniWS connected to presd.az.joby.aero over wss with cookie auth, streamed a full agent turn (432 tokens generated, 18% of a 131k context), and PRE greeted holon v0 by name. Observed event grammar: `hello`, `presence`, `route` (tier+model — the tier knob's LED source), `token`, `done` (with stats), `team_activity`. Note: auth was a borrowed browser cookie; device identity is now the top open item (see below).
 - [ ] **M3 — buttons exist**: XIAO + two buttons + encoder flashed with CircuitPython HID; keystrokes drive M1's prompt
 - [ ] **M4 — senses**: mic array in, whisper-class transcription into the same prompt (the PTT button gates *when* audio is captured — hardware-enforced push-to-talk)
 - [ ] **M5 — reflex layer**: llama.cpp server on the deck itself; `holon_deck.py` grows a `--reflex` backend so the deck keeps talking when the hub is unreachable (PHILOSOPHY.md §4, demonstrated)
@@ -65,6 +65,10 @@ Total new hardware cost: **under $20.** The philosophy costs nothing extra.
 - No custom OS yet (that's the next horizon — see DIRECTION.md; a light Linux build tuned around serving one model family is the right move, but v0 runs on whatever Linux you have)
 - No voice (M4), no camera, no fleet scanning (wrench integration comes after the comms grammar is proven)
 - No industrial design. The first deck lives in a laptop and a $6 microcontroller, and that's correct.
+
+## The next identity problem (discovered at M2)
+
+The hub authenticates humans via Microsoft SSO; the v0 deck rode a borrowed browser cookie. That works for a handshake but violates the philosophy: **a deck on a desk should have its own identity.** PRE's api-tokens module already has the right shape (SHA-256 hashed, scoped to one person and one team). The holon-native answer is a device-pairing flow: approve the deck once from an authed browser, and it carries a minted token forever after. Consent grammar all the way down — even for joining the conversation.
 
 ## Open hardware questions for M3
 
