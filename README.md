@@ -53,6 +53,17 @@ git clone https://github.com/sunkencity999/holon && cd holon/image/classes/deck-
 MODEL_FILE=qwen4-35b-a3b-oblit-mtp-Q8_0.gguf MODEL_DIR=/path/to/models ./install.sh --profile mind
 ```
 
+The installer detects an inference engine already standing on the machine (LM Studio, Ollama, llama.cpp) and wires the deck's mind to it — or point it anywhere else on your network:
+
+```sh
+# any OpenAI-compatible endpoint: a bigger machine on the home network,
+# a friend's box, a rack server. The model id is probed automatically.
+./install.sh --endpoint http://10.0.0.5:8080          # /v1 appended if omitted
+./install.sh --endpoint http://10.0.0.5:8080 --model my-model-id
+```
+
+The mind doesn't have to live on the deck — layered cognition that scales with what the network offers. The deck stays sovereign; it just chooses where its thoughts happen.
+
 The harness binds to `127.0.0.1:7749` by default — sovereignty as the default binding; pass `--lan` when the deck is a separate device reaching its own hub over the wire. The auth token lands in `data/pre/auth-token` (owner-readable): **the filesystem permission is the authentication.**
 
 Then connect any deck client to it:

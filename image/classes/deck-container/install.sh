@@ -14,6 +14,9 @@
 #
 # Flags:
 #   --engine <ollama|lmstudio|llamacpp|container|none>  skip the prompt
+#   --endpoint <url>   an OpenAI-compatible endpoint on your network — the
+#                      mind can live on another machine in the house
+#   --model <id>       model id for --endpoint (else probed from /models)
 #   --install-docker   attempt a Docker install when missing (Linux only)
 #   --lan              bind the harness to 0.0.0.0 for other deck devices
 # ─────────────────────────────────────────────────────────────────────
@@ -21,13 +24,15 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
-INSTALL_DOCKER=0 LAN=0 PROFILE="" ENGINE_CHOICE=""
+INSTALL_DOCKER=0 LAN=0 PROFILE="" ENGINE_CHOICE="" ENDPOINT_URL="" MODEL_CHOICE=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --install-docker) INSTALL_DOCKER=1; shift ;;
     --lan) LAN=1; shift ;;
     --profile) PROFILE="$2"; shift 2 ;;
     --engine) ENGINE_CHOICE="$2"; shift 2 ;;
+    --endpoint) ENDPOINT_URL="$2"; shift 2 ;;
+    --model) MODEL_CHOICE="$2"; shift 2 ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
@@ -143,12 +148,40 @@ engine_guidance() {
     echo "[holon]     • Ollama (headless, easiest):"
     echo "[holon]         curl -fsSL https://ollama.com/install.sh | sh && ollama pull qwen3:4b"
   fi
+  echo "[holon]     • Or point the deck at any OpenAI-compatible endpoint on your network:"
+  echo "[holon]         ./install.sh --endpoint http://10.0.0.5:8080   (your home server's mind)"
   echo "[holon]     • Or use holon's own containerized mind tier — zero host"
   echo "[holon]       dependencies, maximum sovereignty:"
   echo "[holon]         drop a GGUF into models/ and re-run with --profile mind"
 }
 
+# Wire the deck's mind to an OpenAI-compatible endpoint on the network —
+# a home server, a friend's box, anything that speaks /v1/chat/completions.
+wire_endpoint() {
+  local u="${ENDPOINT_URL%/}"
+  # Be forgiving: accept host:port as well as a full base URL.
+  [[ "$u" == */v1 ]] || u="$u/v1"
+  if [[ -n "$MODEL_CHOICE" ]]; then
+    ENGINE_MODEL="$MODEL_CHOICE"
+  else
+    # Ask the endpoint which model it serves — probed at the address as
+    # typed, because host.docker.internal only resolves inside containers.
+    probe_engine "custom" "$u/" "models" || true
+  fi
+  # Inside the container, "localhost" means the container itself — point it
+  # back at the host when the user typed a loopback address.
+  u="${u/\/\/127.0.0.1:///host.docker.internal:}"
+  u="${u/\/\/localhost:///host.docker.internal:}"
+  ENGINE_URL="$u"; ENGINE_NAME="openai-compatible ($ENDPOINT_URL)"
+}
+
 choose_engine() {
+  # An explicit --endpoint wins over everything: no detection, no menu.
+  if [[ -n "$ENDPOINT_URL" ]]; then
+    wire_endpoint
+    echo "[holon] mind: OpenAI-compatible endpoint at $ENGINE_URL${ENGINE_MODEL:+ (model: $ENGINE_MODEL)}"
+    return
+  fi
   # Non-interactive: honor --engine, else auto-pick the first detected.
   if [[ -n "$ENGINE_CHOICE" ]]; then
     case "$ENGINE_CHOICE" in
@@ -173,6 +206,7 @@ choose_engine() {
   fi
   local detected=()
   detect_engines && true || true
+  # (a network endpoint is always an option, even with nothing local)
   # (detect_engines already printed what it found; re-probe quietly for the menu)
   probe_engine "ollama"   "http://127.0.0.1:11434/" "/api/tags" 2>/dev/null && detected+=("ollama") || true
   probe_engine "lmstudio" "http://127.0.0.1:1234/" "/v1/models" 2>/dev/null && detected+=("lmstudio") || true
@@ -181,7 +215,10 @@ choose_engine() {
   if [[ ${#detected[@]} -gt 0 ]]; then
     echo ""
     echo "[holon] engines available on this host: ${detected[*]}"
-    read -r -p "[holon] wire the deck's mind to which one? (enter to take the first) " reply </dev/tty || reply=""
+    read -r -p "[holon] wire the deck's mind to which one? (enter for first, or paste an OpenAI-compatible endpoint URL) " reply </dev/tty || reply=""
+    if [[ "$reply" == http*://* ]]; then
+      ENDPOINT_URL="$reply"; wire_endpoint; return
+    fi
     local pick="${reply:-${detected[0]}}"
     case "$pick" in
       ollama)   ENGINE_URL="http://host.docker.internal:11434/v1"; ENGINE_NAME="ollama" ;;
