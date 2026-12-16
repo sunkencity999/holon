@@ -1,0 +1,38 @@
+# holon deck-container — compose soul for the container class.
+# Two tiers, one command: `mind` (the model server, optional profile) and
+# `harness` (PRE + deck client). Any Docker host with a MODEL_FILE becomes
+# a full holondeck; without one it's a reflex-capable anchor.
+services:
+  mind:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    profiles: ["mind"]           # enabled by install.sh when a model is configured
+    restart: unless-stopped
+    volumes:
+      - ${MODEL_DIR:-./models}:/models:ro
+    command:
+      - "-m"
+      - "/models/${MODEL_FILE:-model.gguf}"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8080"
+      - "-c"
+      - "${MIND_CTX:-32768}"
+
+  harness:
+    build:
+      context: .                 # install.sh stages web/ + holon_deck.py here
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      # Sovereignty default: the harness answers only to this machine.
+      # Open it to the LAN (change to "7749:7749") when the deck is a
+      # separate device reaching its own hub over the wire.
+      - "127.0.0.1:${PRE_WEB_PORT:-7749}:7749"
+    volumes:
+      # The token file lives on the host, owner-readable — the filesystem
+      # permission IS the auth, container or not.
+      - ./data/pre:/root/.pre
+    environment:
+      MIND_URL: "http://mind:8080/v1"
+      MODEL_NAME: "${MODEL_FILE:-holon}"

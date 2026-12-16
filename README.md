@@ -42,7 +42,26 @@ Early. Philosophy first, hardware second. See:
 - [`docs/IMAGE-PIPELINE.md`](docs/IMAGE-PIPELINE.md) — the image pipeline with a soul: reproducible builds where the machine knows what mind it carries
 - [`docs/NEXT-STEPS.md`](docs/NEXT-STEPS.md) — the plan of record: hardware kit, the `deck-container` class, active sensor input
 
-## Try it
+## Install — the container is the default deck
+
+**Any hardware strata can provide the infra for a holondeck.** The fastest path is the `deck-container` class: one installer identifies your OS, ensures Docker, and brings up PRE + the deck client as containers. No model required to start (it runs as a reflex-capable anchor); point it at a GGUF and it carries a full local mind.
+
+```sh
+git clone https://github.com/sunkencity999/holon && cd holon/image/classes/deck-container
+./install.sh --install-docker                 # any Linux box with Docker
+# or, with a local mind:
+MODEL_FILE=qwen4-35b-a3b-oblit-mtp-Q8_0.gguf MODEL_DIR=/path/to/models ./install.sh --profile mind
+```
+
+The harness binds to `127.0.0.1:7749` by default — sovereignty as the default binding; pass `--lan` when the deck is a separate device reaching its own hub over the wire. The auth token lands in `data/pre/auth-token` (owner-readable): **the filesystem permission is the authentication.**
+
+Then connect any deck client to it:
+
+```sh
+HOLON_AUTH_TOKEN=$(cat data/pre/auth-token) python3 ../../../deck/holon_deck.py --local-pre
+```
+
+## Try it — the deck client
 
 The v0 deck client is a single stdlib-only Python file — no dependencies, runs on bare metal. Local-first by default — **the deck is its own hub**:
 

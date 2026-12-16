@@ -246,14 +246,23 @@ def reflex_loop(base_url: str):
 def local_pre_ws(token: str = "") -> str:
     """Default holon mode: a PRE instance on this very machine (port 7749).
     The token lives at ~/.pre/auth-token (0600) — the filesystem permission
-    IS the auth: entering your system is the only credential a deck needs."""
+    IS the auth: entering your system is the only credential a deck needs.
+    HOLON_AUTH_TOKEN overrides; ~/.holon/auth-token and ./.holon-pre-token
+    are checked as fallbacks (the deck-container installer writes there)."""
     port = os.environ.get("PRE_WEB_PORT", "7749")
+    host = os.environ.get("HOLON_PRE_HOST", "127.0.0.1")
     if not token:
-        tok_path = os.path.expanduser("~/.pre/auth-token")
-        if os.path.exists(tok_path):
-            with open(tok_path) as f:
-                token = f.read().strip()
-    return f"ws://127.0.0.1:{port}/" + (f"?token={token}" if token else "")
+        token = os.environ.get("HOLON_AUTH_TOKEN", "").strip()
+    if not token:
+        for tok_path in ("~/.pre/auth-token", "~/.holon/auth-token",
+                         ".holon-pre-token", "data/pre/auth-token"):
+            p = os.path.expanduser(tok_path)
+            if os.path.exists(p):
+                with open(p) as f:
+                    token = f.read().strip()
+                if token:
+                    break
+    return f"ws://{host}:{port}/" + (f"?token={token}" if token else "")
 
 
 def main():

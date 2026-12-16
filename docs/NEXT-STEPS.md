@@ -67,4 +67,14 @@ Implementation path: PRE custom-tools/MCP endpoints for each sensor class (the h
 4. **Sensors**: ambient channel v0 — wifi scan events into PRE triggers, NeoPixel feedback
 5. **M5 demo**: the degradation handoff, live — pull the network cable mid-conversation and watch the deck go shallow without going dumb
 
+## The default surface decision (terminal vs GUI)
+
+PRE ships two interfaces: a native CLI (`engine/pre`, linenoise-based — but macOS-only Objective-C today) and the Node web GUI. The holon answer is that **the deck client *is* the portable terminal interface** — stdlib Python, runs on anything with a shell, over SSH or serial or a deck's own screen. So:
+
+- **Default surface: the terminal.** Agent-as-init means first contact is conversation in a text stream — hardware-agnostic by construction, and it works on the weakest possible body (a serial console on a Pi).
+- **The PRE web GUI lives behind the big button.** The envisioned desktop — ambient sensory data plus one large control — opens the GUI when a real screen and keyboard are present. The button is the encoder's push, or a dedicated key: *conversation by default, dashboard on demand.*
+- **The QT Py's NeoPixel is the ambient tier** until a display exists: connection state, tier, PTT-active, all readable across the room.
+
+This keeps the philosophy intact at every hardware strata: the agent is always the interface; screens are optional organs.
+
 The deck stops being a document soon. 🐦‍⬛
