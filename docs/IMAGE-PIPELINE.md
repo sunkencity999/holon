@@ -75,8 +75,8 @@ One command, two inputs (hardware class, mind manifest), one output: a deck that
 
 ## Milestones
 
-- [ ] **M-IP0** — this doc; philosophy locked
-- [ ] **M-IP1** — `build.sh` v0: scripted Debian bootstrap producing a flashable image with llama-server + PRE web GUI pre-wired, single hardware class (whatever this Mac or a spare box is) — *prove the pipeline before perfecting it*
+- [x] **M-IP0** — this doc; philosophy locked
+- [~] **M-IP1** *(scaffold built 2026-12-16)* — `image/build.sh` v0: scripted Debian bootstrap → llama.cpp (llama-server) → PRE web GUI → mind manifest written to `/etc/holon/mind.toml` → agent-as-init systemd unit (`holon-firstboot`). Dry-run validated; manifest parsing works. Remaining: a real build on spare hardware (needs root + debootstrap). **The local equivalent is already proven**: deck client → PRE 2.0 (:7749, token auth) → LM Studio (:1234) → Qwen4-35B-A3B-OBLITERATED-MTP — full loop on one Mac, zero cloud.
 - [ ] **M-IP2** — decide base tech (Buildroot vs NixOS vs bootstrap) based on M-IP1's friction points; write `deck-thin` and `deck-full` classes
 - [ ] **M-IP3** — mind manifest format finalized; two manifests shipped (Qwen reference + one non-Qwen to prove agnosticism)
 - [ ] **M-IP4** — agent-as-init first-boot ritual: flash → power on → the deck introduces itself, by name, in the owner's voice-configured tone

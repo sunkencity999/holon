@@ -1,0 +1,18 @@
+# holon mind manifest — the soul of the image (v0, format formalized at M-IP3)
+#
+# This file is what makes a flashed machine *know what mind it carries*.
+# The build pipeline reads it; first boot obeys it.
+
+[deck]
+class = "deck-full"            # selects serving config at build time
+
+[mind]
+family = "qwen4-35b-a3b"       # the reference mind (manifest format stays model-agnostic)
+quant  = "Q8_0"                # matched to the class's memory (~56GB weights)
+spec   = "mtp"                 # speculative decoding: MTP/NextN head, draft-then-verify
+
+[reflex]
+model  = "qwen4-3b-q4"         # the spinal cord — same image, shallower depth
+
+[presence]
+default_surface = "agent"      # first boot greets you through the agent, not a shell
