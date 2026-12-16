@@ -198,6 +198,12 @@ choose_engine() {
       lmstudio) probe_engine lmstudio "http://127.0.0.1:1234/"  "/v1/models" || true ;;
       llamacpp) : ;;
     esac
+    # The probe rewrites ENGINE_URL from its own target; restore the canonical base.
+    case "$ENGINE_NAME" in
+      ollama)   ENGINE_URL="http://host.docker.internal:11434/v1" ;;
+      lmstudio) ENGINE_URL="http://host.docker.internal:1234/v1" ;;
+      llamacpp) ENGINE_URL="http://host.docker.internal:8080/v1" ;;
+    esac
     return
   fi
   if [[ ! -t 0 ]]; then
