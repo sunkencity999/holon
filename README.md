@@ -30,6 +30,17 @@ Early. Philosophy first, hardware second. See:
 - [`docs/PHILOSOPHY.md`](docs/PHILOSOPHY.md) — the design philosophy in full
 - [`docs/LANDSCAPE.md`](docs/LANDSCAPE.md) — what exists in AI-first hardware and where the gap is
 - [`docs/DIRECTION.md`](docs/DIRECTION.md) — working notes on hardware, OS, and software stack
+- [`docs/V0-REPURPOSE.md`](docs/V0-REPURPOSE.md) — the first deck: a laptop + $12 of microcontroller, useful day one
+
+## Try it
+
+The v0 deck client is a single stdlib-only Python file — no dependencies, runs on bare metal:
+
+```sh
+python3 deck/holon_deck.py --url https://your-hub:7750 --user you   # talks to PRE Secure
+```
+
+It speaks the harness's WebSocket protocol directly: talk to your agent, answer approval requests with `y`/`n` (the software shadow of the physical approval key), set tiers with `/tier`. See [`docs/V0-REPURPOSE.md`](docs/V0-REPURPOSE.md) for the hardware plan that turns those prompts into buttons.
 
 ## Credits so far
 

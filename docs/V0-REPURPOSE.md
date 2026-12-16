@@ -1,0 +1,73 @@
+# V0 — The Repurpose Track
+
+*The first holon: useful on day one, deck-porn later.*
+
+## Thesis of v0
+
+Prove the entire holon philosophy — embodiment-first comms hardware, consent as physical affordance, layered cognition — using hardware that already exists. No industrial design, no custom PCBs, no waiting. A laptop (or any Linux box) plus **one $12 microcontroller** becomes a deck the moment it can talk to a mind and *mean* yes when it approves something.
+
+## The trick that makes v0 trivial: HID is the universal button language
+
+The comms hardware doesn't need drivers, because **any USB microcontroller can emulate a keyboard.** A QT Py RP2040 / Seeed XIAO / Pro Micro (~$5–12) running CircuitPython presents itself as a USB HID device. The "buttons" are keystrokes:
+
+| Physical control | HID behavior | Software meaning (v0 REPL) |
+|---|---|---|
+| **PTT button** | hold = local key state; tap-to-focus input | talk to the agent — the physical boundary around a conversation |
+| **Approval key** | sends `y` / `n` keystroke | answers a pending `confirm_request` on the wire |
+| **Tier knob/switches** | three keys mapped to `1`/`2`/`3` | `/tier fast` / `/tier standard` / `/tier frontier` |
+| **Cancel (long-press PTT?)** | dedicated key or chord | `{type:'cancel'}` — abort the running turn |
+
+The v0 client (`deck/holon_deck.py`) is already built for this: its REPL prompt *is* the software shadow of the hardware grammar. When the physical buttons arrive, they emit keystrokes into the same prompt. **The wire protocol never changes; only the input device does.** That's the whole point of designing the consent semantics first (wrench → PRE Secure) and the hardware second.
+
+## Bill of materials (v0)
+
+- Any Linux laptop or box you're not using — the "deck" donor
+- Seeed XIAO RP2040 or Adafruit QT Py (~$6) + two momentary buttons + a rotary encoder with switch (~$8 total)
+- USB cable; optionally a cheap USB mic array or the donor's own mic
+- A PRE Secure instance (yours: the hub at 10.1.100.114, or local) and a mind to answer
+
+Total new hardware cost: **under $20.** The philosophy costs nothing extra.
+
+## Software stack (v0)
+
+```
+┌──────────────────────────────────────────────┐
+│ deck/holon_deck.py                           │
+│  stdlib-only Python, zero dependencies       │
+│  · minimal RFC6455 WebSocket client          │
+│  · PRE Secure login → cookie → WS upgrade    │
+│  · confirm_request → y/N prompt (approval)   │
+│  · /tier, /cancel                            │
+├──────────────────────────────────────────────┤
+│ PRE Secure (harness)                         │
+│  Firecracker-sandboxed exec, audit log,      │
+│  approval gate — already built               │
+├──────────────────────────────────────────────┤
+│ The mind                                     │
+│  full: local Qwen4-35B-A3B-OBLITERATED-MTP   │
+│  hub:  10.1.100.114 serves the fleet's mind  │
+│  reflex: small model for dead-zone v1        │
+└──────────────────────────────────────────────┘
+```
+
+## Milestones
+
+- [x] **M0 — protocol recon**: PRE Secure WS grammar mapped (`message`, `confirm`/`confirm_request`, `tier`, `steer`, `cancel`); cookie auth path confirmed (`POST /api/auth/login`)
+- [x] **M1 — v0 deck client**: `deck/holon_deck.py`, stdlib-only, compiles and frames correctly
+- [ ] **M2 — live link**: run against the hub (or a local PRE Secure), hold a real conversation with approval prompts firing
+- [ ] **M3 — buttons exist**: XIAO + two buttons + encoder flashed with CircuitPython HID; keystrokes drive M1's prompt
+- [ ] **M4 — senses**: mic array in, whisper-class transcription into the same prompt (the PTT button gates *when* audio is captured — hardware-enforced push-to-talk)
+- [ ] **M5 — reflex layer**: llama.cpp server on the deck itself; `holon_deck.py` grows a `--reflex` backend so the deck keeps talking when the hub is unreachable (PHILOSOPHY.md §4, demonstrated)
+- [ ] **M6 — the case**: *now* we allow ourselves to care about how it looks
+
+## What v0 deliberately does NOT do
+
+- No custom OS yet (that's the next horizon — see DIRECTION.md; a light Linux build tuned around serving one model family is the right move, but v0 runs on whatever Linux you have)
+- No voice (M4), no camera, no fleet scanning (wrench integration comes after the comms grammar is proven)
+- No industrial design. The first deck lives in a laptop and a $6 microcontroller, and that's correct.
+
+## Open hardware questions for M3
+
+- [ ] Does the approval key *momentarily* send `y` (approve this one action), or does holding it arm a "approve all in this session" mode? Leaning: momentary = one action; deliberate long-press = session-wide, with the agent re-asking at tier boundaries.
+- [ ] Encoder detents for tier: three positions feels right (fast/standard/frontier) — `auto` lives as a software default, not a physical position. The knob should mean *commitment*, not menu-diving.
+- [ ] PTT LED feedback: does the button light while held? Probably yes — hardware-enforced "I am talking to my agent" state, visible from across the room.
