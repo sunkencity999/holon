@@ -58,7 +58,7 @@ class MiniWS:
         self.host = p.hostname
         self.port = p.port or (443 if p.scheme == "wss" else 80)
         self.tls = p.scheme == "wss"
-        self.path = p.path or "/"
+        self.path = (p.path or "/") + (("?" + p.query) if p.query else "")
         self.cookie = cookie
         self.timeout = timeout
         self._sock = None
@@ -171,35 +171,140 @@ def pre_login(base_url: str, user: str, password: str) -> str:
     raise SystemExit(f"login succeeded but no cookie found (response keys: {list(body)})")
 
 
+# ── M5: the reflex layer — an OpenAI-compatible local backend ─────────
+#
+# Layered cognition that degrades gracefully (PHILOSOPHY.md §4): when no
+# PRE instance is reachable, the deck falls back to whatever small model
+# serves an OpenAI-compatible endpoint on the deck itself (llama-server,
+# LM Studio, Ollama...). Spinal cord locally: status, recall, narration.
+# It never goes dumb; it just goes shallow.
+
+def reflex_chat(base_url: str, history: list):
+    """One streaming turn against an OpenAI-compatible /v1/chat/completions."""
+    req = urllib.request.Request(
+        base_url.rstrip("/") + "/v1/chat/completions",
+        data=json.dumps({
+            "model": "reflex",
+            "messages": history,
+            "stream": True,
+            "max_tokens": 512,
+        }).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        for raw in resp:
+            line = raw.decode(errors="replace").strip()
+            if not line.startswith("data: "):
+                continue
+            payload = line[6:]
+            if payload == "[DONE]":
+                break
+            try:
+                delta = json.loads(payload)["choices"][0].get("delta", {})
+            except (json.JSONDecodeError, KeyError, IndexError):
+                continue
+            piece = delta.get("content")
+            if piece:
+                sys.stdout.write(piece)
+                sys.stdout.flush()
+    print()
+
+
+REFLEX_SYSTEM = (
+    "You are the reflex layer of a holon deck: a small local model running on "
+    "the user's own hardware with no network. You are shallow but never dumb — "
+    "answer briefly and directly from what you know, admit when something needs "
+    "the full mind (which may be offline), and never pretend to have tools you "
+    "do not have in reflex mode."
+)
+
+
+def reflex_loop(base_url: str):
+    print(f"[deck] reflex layer online at {base_url} — spinal cord mode\n")
+    history = [{"role": "system", "content": REFLEX_SYSTEM}]
+    while True:
+        try:
+            line = input("you ▸ ").strip()
+        except (EOFError, KeyboardInterrupt):
+            break
+        if not line or line == "/quit":
+            break
+        history.append({"role": "user", "content": line})
+        try:
+            reflex_chat(base_url, history)
+        except OSError as e:
+            print(f"[deck] reflex layer unreachable: {e}")
+            history.pop()
+            continue
+        # Keep the reflex context small: trim old turns beyond 20 messages.
+        if len(history) > 21:
+            del history[1:-1][-20:]
+
+
 # ── The deck REPL — software shadow of the hardware grammar ────────────
+
+def local_pre_ws(token: str = "") -> str:
+    """Default holon mode: a PRE instance on this very machine (port 7749).
+    The token lives at ~/.pre/auth-token (0600) — the filesystem permission
+    IS the auth: entering your system is the only credential a deck needs."""
+    port = os.environ.get("PRE_WEB_PORT", "7749")
+    if not token:
+        tok_path = os.path.expanduser("~/.pre/auth-token")
+        if os.path.exists(tok_path):
+            with open(tok_path) as f:
+                token = f.read().strip()
+    return f"ws://127.0.0.1:{port}/" + (f"?token={token}" if token else "")
+
 
 def main():
     ap = argparse.ArgumentParser(description="holon v0 deck client")
-    ap.add_argument("--url", required=True, help="PRE Secure base URL (http/https)")
+    ap.add_argument("--url", help="PRE Secure base URL (http/https)")
+    ap.add_argument("--local-pre", action="store_true",
+                    help="default holon mode: talk to a PRE instance on this machine (port 7749, ~/.pre/auth-token)")
+    ap.add_argument("--reflex-url", metavar="URL",
+                    help="M5 reflex layer: OpenAI-compatible endpoint for the local small model (e.g. http://127.0.0.1:8080)")
     ap.add_argument("--user", help="PRE username (with --password-env or prompt)")
     ap.add_argument("--password-env", default="PRE_PASSWORD",
                     help="env var holding the password (default PRE_PASSWORD)")
     ap.add_argument("--cookie", help="session cookie, skipping login entirely")
     args = ap.parse_args()
 
-    p = urlparse(args.url)
-    _tls = p.scheme == "https"
-    ws_url = ("wss://" if _tls else "ws://") + f"{p.netloc}/"
+    if args.reflex_url:
+        reflex_loop(args.reflex_url)
+        return
 
-    cookie = args.cookie
-    if not cookie:
-        if not args.user:
-            ap.error("either --cookie or --user is required")
-        password = os.environ.get(args.password_env)
-        if not password:
-            import getpass
-            password = getpass.getpass(f"PRE password for {args.user}: ")
-        cookie = pre_login(args.url, args.user, password)
-        print("[deck] authenticated ✓")
+    if args.local_pre and not args.url:
+        ws_url = local_pre_ws()
+        p = urlparse("http://127.0.0.1")
+        cookie = ""
+        print("[deck] local PRE mode — the deck is its own hub ✓" if "token=" in ws_url
+              else "[deck] local PRE mode, no token found at ~/.pre/auth-token (start PRE once first)")
+    else:
+        if not args.url:
+            ap.error("one of --url, --local-pre, or --reflex-url is required")
+        p = urlparse(args.url)
+        ws_url = ("wss://" if p.scheme == "https" else "ws://") + f"{p.netloc}/"
+        cookie = args.cookie
+        if not cookie and not args.user:
+            ap.error("either --cookie or --user is required with --url")
+        elif not cookie:
+            password = os.environ.get(args.password_env)
+            if not password:
+                import getpass
+                password = getpass.getpass(f"PRE password for {args.user}: ")
+            cookie = pre_login(args.url, args.user, password)
+            print("[deck] authenticated ✓")
 
     ws = MiniWS(ws_url, cookie=cookie)
-    ws.connect()
-    print(f"[deck] connected to {p.netloc} — the mind answers ✓")
+    try:
+        ws.connect()
+    except ConnectionError as e:
+        raise SystemExit(
+            f"[deck] could not reach a PRE instance at {ws_url.split('?')[0]}: {e}\n"
+            "       Is PRE running? (start it once to mint ~/.pre/auth-token)\n"
+            "       Or fall back to the reflex layer: --reflex-url http://127.0.0.1:8080"
+        )
+    print(f"[deck] connected — the mind answers ✓")
 
     import threading
     pending_confirm = {}  # id -> True if awaiting y/N on the main thread

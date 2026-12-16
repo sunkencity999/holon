@@ -31,13 +31,16 @@ Early. Philosophy first, hardware second. See:
 - [`docs/LANDSCAPE.md`](docs/LANDSCAPE.md) — what exists in AI-first hardware and where the gap is
 - [`docs/DIRECTION.md`](docs/DIRECTION.md) — working notes on hardware, OS, and software stack
 - [`docs/V0-REPURPOSE.md`](docs/V0-REPURPOSE.md) — the first deck: a laptop + $12 of microcontroller, useful day one
+- [`docs/IMAGE-PIPELINE.md`](docs/IMAGE-PIPELINE.md) — the image pipeline with a soul: reproducible builds where the machine knows what mind it carries
 
 ## Try it
 
-The v0 deck client is a single stdlib-only Python file — no dependencies, runs on bare metal:
+The v0 deck client is a single stdlib-only Python file — no dependencies, runs on bare metal. Local-first by default — **the deck is its own hub**:
 
 ```sh
-python3 deck/holon_deck.py --url https://your-hub:7750 --user you   # talks to PRE Secure
+python3 deck/holon_deck.py --local-pre                        # local PRE 2.0 instance (port 7749)
+python3 deck/holon_deck.py --url https://your-hub:7750 --user you   # scale-up to a fleet harness
+python3 deck/holon_deck.py --reflex-url http://127.0.0.1:8080       # reflex layer only (M5)
 ```
 
 It speaks the harness's WebSocket protocol directly: talk to your agent, answer approval requests with `y`/`n` (the software shadow of the physical approval key), set tiers with `/tier`. See [`docs/V0-REPURPOSE.md`](docs/V0-REPURPOSE.md) for the hardware plan that turns those prompts into buttons.

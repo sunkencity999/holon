@@ -6,6 +6,18 @@
 
 Prove the entire holon philosophy — embodiment-first comms hardware, consent as physical affordance, layered cognition — using hardware that already exists. No industrial design, no custom PCBs, no waiting. A laptop (or any Linux box) plus **one $12 microcontroller** becomes a deck the moment it can talk to a mind and *mean* yes when it approves something.
 
+## Local-first is the default (revised 2026-12-16)
+
+The deck does **not** phone home to a hub by default — **the deck is its own hub.** holon installs a local [PRE 2.0](https://github.com/sunkencity999/pre) instance (the Personal Reasoning Engine: individual, not team-shaped; "runs entirely on your hardware by default. No cloud required"), whose web GUI listens on `127.0.0.1:7749` with an auto-minted bearer token at `~/.pre/auth-token` (0600). The filesystem permission *is* the auth: entering your system is the only credential a deck needs — no SSO, no accounts, no outside networks. PRE Secure (team fork) remains available via `--url` for owners who run a fleet harness; the hub at Joby becomes an optional scale-up, not a dependency.
+
+The deck client's three modes now mirror the layered cognition directly:
+
+```sh
+python3 deck/holon_deck.py --local-pre                      # the deck is its own hub (default)
+python3 deck/holon_deck.py --url https://hub:7750 ...       # scale-up to a fleet harness
+python3 deck/holon_deck.py --reflex-url http://127.0.0.1:8080  # M5: spinal cord only
+```
+
 ## The trick that makes v0 trivial: HID is the universal button language
 
 The comms hardware doesn't need drivers, because **any USB microcontroller can emulate a keyboard.** A QT Py RP2040 / Seeed XIAO / Pro Micro (~$5–12) running CircuitPython presents itself as a USB HID device. The "buttons" are keystrokes:
@@ -57,7 +69,7 @@ Total new hardware cost: **under $20.** The philosophy costs nothing extra.
 - [x] **M2 — live link** *(2026-12-16)*: `holon_deck.py`'s MiniWS connected to presd.az.joby.aero over wss with cookie auth, streamed a full agent turn (432 tokens generated, 18% of a 131k context), and PRE greeted holon v0 by name. Observed event grammar: `hello`, `presence`, `route` (tier+model — the tier knob's LED source), `token`, `done` (with stats), `team_activity`. Note: auth was a borrowed browser cookie; device identity is now the top open item (see below).
 - [ ] **M3 — buttons exist**: XIAO + two buttons + encoder flashed with CircuitPython HID; keystrokes drive M1's prompt
 - [ ] **M4 — senses**: mic array in, whisper-class transcription into the same prompt (the PTT button gates *when* audio is captured — hardware-enforced push-to-talk)
-- [ ] **M5 — reflex layer**: llama.cpp server on the deck itself; `holon_deck.py` grows a `--reflex` backend so the deck keeps talking when the hub is unreachable (PHILOSOPHY.md §4, demonstrated)
+- [~] **M5 — reflex layer** *(backend built 2026-12-16)*: `holon_deck.py --reflex-url` speaks OpenAI-compatible streaming chat against any local small-model server (llama-server / LM Studio / Ollama) with a reflex-layer system prompt and trimmed context. Remaining: stand up an actual small Qwen model on-deck and demo the degradation handoff (full mind → reflex → back).
 - [ ] **M6 — the case**: *now* we allow ourselves to care about how it looks
 
 ## What v0 deliberately does NOT do
