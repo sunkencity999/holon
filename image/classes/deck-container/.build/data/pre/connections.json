@@ -1,0 +1,11 @@
+{
+  "_provider": {
+    "active": "openai",
+    "openai": {
+      "base_url": "http://host.docker.internal:1234/v1",
+      "api_key": "local",
+      "model": "holon",
+      "max_tokens": 4096
+    }
+  }
+}

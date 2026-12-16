@@ -1,0 +1,72 @@
+# holon deck-container — compose soul for the container class.
+# Two tiers, one command: `mind` (the model server, optional profile) and
+# `harness` (PRE + deck client). Any Docker host with a MODEL_FILE becomes
+# a full holondeck; without one it's a reflex-capable anchor.
+services:
+  mind:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    profiles: ["mind"]           # enabled by install.sh when a model is configured
+    restart: unless-stopped
+    volumes:
+      - ${MODEL_DIR:-./models}:/models:ro
+    command:
+      - "-m"
+      - "/models/${MODEL_FILE:-model.gguf}"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8080"
+      - "-c"
+      - "${MIND_CTX:-32768}"
+
+  ambient:
+    # The riced surface: a chat-first dashboard with beautiful typography
+    # and inline approval prompts. Optional — the deck boots fine without it.
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: ["ambient"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${AMBIENT_PORT:-7750}:7750"
+    volumes:
+      - ${DATA_DIR:-./data/pre}:/root/.pre:ro
+    environment:
+      AMBIENT_PRE_PORT: "${PRE_WEB_PORT:-7749}"
+    command: ["python3", "/opt/ambient/server.py"]
+    depends_on:
+      - harness
+
+  harness:
+    build:
+      context: .                 # install.sh stages web/ + holon_deck.py here
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    extra_hosts:
+      # Lets the container reach an inference engine standing on the host
+      # (Ollama, LM Studio, llama.cpp) via host.docker.internal — the deck
+      # meets the machine where it already is. Native on macOS/Docker
+      # Desktop; this mapping makes it work on Linux too.
+      - "host.docker.internal:host-gateway"
+    ports:
+      # Sovereignty default: the harness answers only to this machine.
+      # Open it to the LAN (change to "7749:7749") when the deck is a
+      # separate device reaching its own hub over the wire.
+      - "127.0.0.1:${PRE_WEB_PORT:-7749}:7749"
+    volumes:
+      # The token file lives on the host, owner-readable — the filesystem
+      # permission IS the auth, container or not. DATA_DIR is pinned to the
+      # install directory by install.sh so compose's working dir can't drift.
+      - ${DATA_DIR:-./data/pre}:/root/.pre
+    environment:
+      # Inside the container PRE must answer on all interfaces — Docker's
+      # port-forward reaches it via eth0. Sovereignty is preserved by the
+      # host-side binding above (127.0.0.1 only).
+      PRE_BIND: "0.0.0.0"
+      # The mind the harness auto-wires to on boot: the containerized
+      # llama-server when present, otherwise a host engine chosen at install.
+      MIND_URL: "${ENGINE_URL:-http://mind:8080/v1}"
+      MODEL_NAME: "${MODEL_NAME:-${MODEL_FILE:-holon}}"
+      # The ambient dashboard talks to the harness from its own origin;
+      # PRE's CSWSH allowlist needs to know about it.
+      PRE_ALLOWED_ORIGINS: "http://localhost:${AMBIENT_PORT:-7750},http://127.0.0.1:${AMBIENT_PORT:-7750}"

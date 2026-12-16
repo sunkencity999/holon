@@ -6,6 +6,12 @@ set -euo pipefail
 
 mkdir -p /root/.pre /root/.holon
 
+# When a command is supplied (the ambient dashboard rides this same image),
+# run exactly that — no duplicate harness inside the companion container.
+if [[ $# -gt 0 ]]; then
+  exec "$@"
+fi
+
 echo "[holon] starting PRE harness on :${PRE_WEB_PORT:-7749} ..."
 node /opt/pre/web/server.js &
 PRE_PID=$!

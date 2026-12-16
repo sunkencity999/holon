@@ -62,6 +62,35 @@ if ! docker compose version >/dev/null 2>&1; then
   exit 1
 fi
 
+# ── Wait for the engine to actually answer ───────────────────────────
+# The CLI can be present while the daemon is still booting — or, on macOS,
+# waiting on Docker Desktop's first-launch setup. Rather than failing with
+# an opaque error later, wait here and tell the human exactly what to do.
+docker_engine_ready() { docker info >/dev/null 2>&1; }
+if ! docker_engine_ready; then
+  if [[ "$OS" == "Darwin" ]]; then
+    echo "[holon] Docker CLI found, but the engine isn't answering yet."
+    command -v open >/dev/null 2>&1 && open -a Docker 2>/dev/null || true
+    echo "[holon] waiting for the Docker engine (up to 5 minutes) ..."
+    echo "        if Docker Desktop shows a first-launch setup, complete it —"
+    echo "        this script continues on its own once the engine is up."
+  else
+    echo "[holon] Docker CLI found, but the daemon isn't running. Trying to start it ..."
+    sudo -n systemctl start docker 2>/dev/null || systemctl --user start docker 2>/dev/null || true
+  fi
+  _ready=0
+  for _ in $(seq 1 150); do
+    if docker_engine_ready; then _ready=1; break; fi
+    sleep 2
+  done
+  if [[ $_ready -ne 1 ]]; then
+    echo "[holon] Docker engine still isn't responding after waiting." >&2
+    echo "        Start it (Docker Desktop / 'sudo systemctl start docker') and re-run." >&2
+    exit 1
+  fi
+  echo "[holon] Docker engine is up ✓"
+fi
+
 # ── Engine detection: meet the machine where it already stands ───────
 # Probes the conventional local inference endpoints. The container reaches
 # the host via host.docker.internal (wired in compose.yaml), so an engine
@@ -129,6 +158,13 @@ choose_engine() {
       container|none) : ;;
       *) echo "unknown --engine: $ENGINE_CHOICE" >&2; exit 2 ;;
     esac
+    # Ask the engine which model it actually serves, so PRE is wired to a
+    # real identifier rather than a placeholder.
+    case "$ENGINE_NAME" in
+      ollama)   probe_engine ollama   "http://127.0.0.1:11434/" "/api/tags"  || true ;;
+      lmstudio) probe_engine lmstudio "http://127.0.0.1:1234/"  "/v1/models" || true ;;
+      llamacpp) : ;;
+    esac
     return
   fi
   if [[ ! -t 0 ]]; then
@@ -186,6 +222,7 @@ PORT="${PRE_WEB_PORT:-7749}"
 BIND="127.0.0.1"
 [[ $LAN -eq 1 ]] && BIND="0.0.0.0"
 cat > "$BUILD/.env" <<ENV
+DATA_DIR=$HERE/data/pre
 PRE_WEB_PORT=$PORT
 MODEL_FILE=${MODEL_FILE:-model.gguf}
 MODEL_DIR=${MODEL_DIR:-$HERE/models}
@@ -209,7 +246,9 @@ if [[ -n "${MODEL_FILE:-}" && ( "$PROFILE" == "mind" || -f "${MODEL_DIR:-$HERE/m
   docker compose --profile mind up -d --build
   echo "[holon] mind tier: llama-server will load ${MODEL_FILE} (first start may pull the image)"
 else
-  docker compose up -d --build
+  # The ambient dashboard rides along by default: localhost-only, and it's
+  # the surface most people actually want to look at.
+  docker compose --profile ambient up -d --build
   if [[ -n "$ENGINE_URL" ]]; then
     echo "[holon] mind: host engine ($ENGINE_NAME) — the harness auto-wires to it on boot"
   else
@@ -231,6 +270,9 @@ TOKEN=""
 echo ""
 echo "┌─ the deck is ready ✓ ───────────────────────────"
 echo "│ harness:  http://$BIND:$PORT  (PRE web GUI)"
+if [[ "$PROFILE" != "mind" ]]; then
+  echo "│ ambient:  http://127.0.0.1:${AMBIENT_PORT:-7750}  (the riced dashboard)"
+fi
 if [[ -n "$ENGINE_URL" ]]; then
   echo "│ mind:     $ENGINE_NAME via $ENGINE_URL"
 fi

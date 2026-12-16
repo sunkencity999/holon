@@ -30,7 +30,7 @@ services:
     ports:
       - "127.0.0.1:${AMBIENT_PORT:-7750}:7750"
     volumes:
-      - ./data/pre:/root/.pre:ro
+      - ${DATA_DIR:-./data/pre}:/root/.pre:ro
     environment:
       AMBIENT_PRE_PORT: "${PRE_WEB_PORT:-7749}"
     command: ["python3", "/opt/ambient/server.py"]
@@ -55,9 +55,14 @@ services:
       - "127.0.0.1:${PRE_WEB_PORT:-7749}:7749"
     volumes:
       # The token file lives on the host, owner-readable — the filesystem
-      # permission IS the auth, container or not.
-      - ./data/pre:/root/.pre
+      # permission IS the auth, container or not. DATA_DIR is pinned to the
+      # install directory by install.sh so compose's working dir can't drift.
+      - ${DATA_DIR:-./data/pre}:/root/.pre
     environment:
+      # Inside the container PRE must answer on all interfaces — Docker's
+      # port-forward reaches it via eth0. Sovereignty is preserved by the
+      # host-side binding above (127.0.0.1 only).
+      PRE_BIND: "0.0.0.0"
       # The mind the harness auto-wires to on boot: the containerized
       # llama-server when present, otherwise a host engine chosen at install.
       MIND_URL: "${ENGINE_URL:-http://mind:8080/v1}"
