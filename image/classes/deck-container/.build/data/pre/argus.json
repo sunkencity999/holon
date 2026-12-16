@@ -1,7 +1,0 @@
-{
-  "enabled": false,
-  "name": "Argus",
-  "personality": "thoughtful mentor",
-  "cooldownMs": 30000,
-  "maxReactionTokens": 150
-}
