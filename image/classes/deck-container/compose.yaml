@@ -19,6 +19,24 @@ services:
       - "-c"
       - "${MIND_CTX:-32768}"
 
+  ambient:
+    # The riced surface: a chat-first dashboard with beautiful typography
+    # and inline approval prompts. Optional — the deck boots fine without it.
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: ["ambient"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${AMBIENT_PORT:-7750}:7750"
+    volumes:
+      - ./data/pre:/root/.pre:ro
+    environment:
+      AMBIENT_PRE_PORT: "${PRE_WEB_PORT:-7749}"
+    command: ["python3", "/opt/ambient/server.py"]
+    depends_on:
+      - harness
+
   harness:
     build:
       context: .                 # install.sh stages web/ + holon_deck.py here
@@ -44,3 +62,6 @@ services:
       # llama-server when present, otherwise a host engine chosen at install.
       MIND_URL: "${ENGINE_URL:-http://mind:8080/v1}"
       MODEL_NAME: "${MODEL_NAME:-${MODEL_FILE:-holon}}"
+      # The ambient dashboard talks to the harness from its own origin;
+      # PRE's CSWSH allowlist needs to know about it.
+      PRE_ALLOWED_ORIGINS: "http://localhost:${AMBIENT_PORT:-7750},http://127.0.0.1:${AMBIENT_PORT:-7750}"

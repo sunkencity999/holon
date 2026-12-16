@@ -178,6 +178,7 @@ else
   mkdir -p "$BUILD/web" && cp -R "$BUILD/pre-src/web/." "$BUILD/web/"
 fi
 cp "$REPO_ROOT/deck/holon_deck.py" "$BUILD/holon_deck.py"
+cp -R "$HERE/ambient" "$BUILD/ambient"
 cp "$HERE/Dockerfile" "$HERE/entrypoint.sh" "$HERE/compose.yaml" "$BUILD/"
 
 # ── Configure ────────────────────────────────────────────────────────

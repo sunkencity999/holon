@@ -7,7 +7,7 @@
 FROM debian:bookworm-slim
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends nodejs npm curl ca-certificates \
+ && apt-get install -y --no-install-recommends nodejs npm python3 curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/pre/web
@@ -18,6 +18,10 @@ RUN npm install --omit=dev --no-audit --no-fund
 
 COPY holon_deck.py /usr/local/bin/holon-deck
 RUN chmod +x /usr/local/bin/holon-deck
+
+# The ambient dashboard: conversation with beautiful typography, served
+# as an optional profile. Stdlib Python — same discipline as everything else.
+COPY ambient/ /opt/ambient/
 
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
