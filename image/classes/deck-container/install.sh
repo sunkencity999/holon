@@ -2,29 +2,32 @@
 # ─────────────────────────────────────────────────────────────────────
 # holon-deck installer — the container class (deck-container)
 #
-# Identifies the host OS, ensures Docker is present, stages the build
-# context (PRE web + deck client), and brings up a holondeck:
+# Identifies the host OS, ensures Docker, detects any inference engine
+# already standing on this machine (Ollama / LM Studio / llama.cpp), and
+# brings up a holondeck wired to it. If no engine is found, it prompts
+# you to choose one for your platform — or uses its own containerized
+# mind tier, which needs nothing from the host but Docker.
 #
-#   ./install.sh                      # reflex-capable anchor (no model)
+#   ./install.sh                      # auto-detect an engine, else guide
 #   MODEL_FILE=qwen4.gguf \
-#   MODEL_DIR=/path/to/models ./install.sh --profile mind   # full local mind
+#   MODEL_DIR=/path/to/models ./install.sh --profile mind   # built-in mind
 #
 # Flags:
-#   --install-docker   attempt a Docker install when missing (Linux only;
-#                      macOS prints Homebrew instructions)
-#   --lan              bind the harness to 0.0.0.0 so other deck devices
-#                      on the network can reach this hub
+#   --engine <ollama|lmstudio|llamacpp|container|none>  skip the prompt
+#   --install-docker   attempt a Docker install when missing (Linux only)
+#   --lan              bind the harness to 0.0.0.0 for other deck devices
 # ─────────────────────────────────────────────────────────────────────
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
-INSTALL_DOCKER=0 LAN=0 PROFILE=""
+INSTALL_DOCKER=0 LAN=0 PROFILE="" ENGINE_CHOICE=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --install-docker) INSTALL_DOCKER=1; shift ;;
     --lan) LAN=1; shift ;;
     --profile) PROFILE="$2"; shift 2 ;;
+    --engine) ENGINE_CHOICE="$2"; shift 2 ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
@@ -59,6 +62,110 @@ if ! docker compose version >/dev/null 2>&1; then
   exit 1
 fi
 
+# ── Engine detection: meet the machine where it already stands ───────
+# Probes the conventional local inference endpoints. The container reaches
+# the host via host.docker.internal (wired in compose.yaml), so an engine
+# running on the host can be the deck's mind with zero duplication.
+ENGINE_URL="" ENGINE_NAME="" ENGINE_MODEL=""
+
+probe_engine() {  # $1=name $2=url $3=openai-models-path
+  local name="$1" url="$2" models_path="$3" body
+  if body=$(curl -sf --max-time 2 "$url$models_path" 2>/dev/null); then
+    ENGINE_NAME="$name"; ENGINE_URL="${url/127.0.0.1/host.docker.internal}"
+    # Best-effort: grab the first model id so PRE's provider is pre-filled.
+    ENGINE_MODEL=$(printf '%s' "$body" | python3 -c '
+import sys, json
+try:
+    d = json.load(sys.stdin)
+    items = d.get("data") or d.get("models") or []
+    print(items[0].get("id","") if items else "")
+except Exception:
+    pass' 2>/dev/null || true)
+    return 0
+  fi
+  return 1
+}
+
+detect_engines() {
+  local found=0
+  if probe_engine "ollama"   "http://127.0.0.1:11434/" "/api/tags"; then
+    echo "[holon] detected: Ollama on :11434${ENGINE_MODEL:+ (first model: $ENGINE_MODEL)}"; found=1
+  fi
+  if probe_engine "lmstudio" "http://127.0.0.1:1234/" "/v1/models"; then
+    echo "[holon] detected: LM Studio on :1234${ENGINE_MODEL:+ (first model: $ENGINE_MODEL)}"; found=1
+  fi
+  if probe_engine "llamacpp" "http://127.0.0.1:8080/" "/health"; then
+    echo "[holon] detected: llama.cpp server on :8080"; found=1
+  fi
+  return $((found == 0))
+}
+
+engine_guidance() {
+  echo ""
+  echo "[holon] no inference engine detected on this machine."
+  if [[ "$OS" == "Darwin" ]]; then
+    echo "[holon]   macOS options:"
+    echo "[holon]     • LM Studio (GUI, MTP speculative decoding support):"
+    echo "[holon]         brew install --cask lm-studio"
+    echo "[holon]     • Ollama (headless):"
+    echo "[holon]         brew install ollama && ollama serve && ollama pull qwen3:4b"
+  else
+    echo "[holon]   Linux options:"
+    echo "[holon]     • Ollama (headless, easiest):"
+    echo "[holon]         curl -fsSL https://ollama.com/install.sh | sh && ollama pull qwen3:4b"
+  fi
+  echo "[holon]     • Or use holon's own containerized mind tier — zero host"
+  echo "[holon]       dependencies, maximum sovereignty:"
+  echo "[holon]         drop a GGUF into models/ and re-run with --profile mind"
+}
+
+choose_engine() {
+  # Non-interactive: honor --engine, else auto-pick the first detected.
+  if [[ -n "$ENGINE_CHOICE" ]]; then
+    case "$ENGINE_CHOICE" in
+      ollama)   ENGINE_URL="http://host.docker.internal:11434/v1"; ENGINE_NAME="ollama" ;;
+      lmstudio) ENGINE_URL="http://host.docker.internal:1234/v1";  ENGINE_NAME="lmstudio" ;;
+      llamacpp) ENGINE_URL="http://host.docker.internal:8080/v1";  ENGINE_NAME="llamacpp" ;;
+      container|none) : ;;
+      *) echo "unknown --engine: $ENGINE_CHOICE" >&2; exit 2 ;;
+    esac
+    return
+  fi
+  if [[ ! -t 0 ]]; then
+    # No TTY and no flag: stay silent, harness-only anchor.
+    return
+  fi
+  local detected=()
+  detect_engines && true || true
+  # (detect_engines already printed what it found; re-probe quietly for the menu)
+  probe_engine "ollama"   "http://127.0.0.1:11434/" "/api/tags" 2>/dev/null && detected+=("ollama") || true
+  probe_engine "lmstudio" "http://127.0.0.1:1234/" "/v1/models" 2>/dev/null && detected+=("lmstudio") || true
+  probe_engine "llamacpp" "http://127.0.0.1:8080/" "/health"    2>/dev/null && detected+=("llamacpp") || true
+
+  if [[ ${#detected[@]} -gt 0 ]]; then
+    echo ""
+    echo "[holon] engines available on this host: ${detected[*]}"
+    read -r -p "[holon] wire the deck's mind to which one? (enter to take the first) " reply </dev/tty || reply=""
+    local pick="${reply:-${detected[0]}}"
+    case "$pick" in
+      ollama)   ENGINE_URL="http://host.docker.internal:11434/v1"; ENGINE_NAME="ollama" ;;
+      lmstudio) ENGINE_URL="http://host.docker.internal:1234/v1";  ENGINE_NAME="lmstudio" ;;
+      llamacpp) ENGINE_URL="http://host.docker.internal:8080/v1";  ENGINE_NAME="llamacpp" ;;
+    esac
+    [[ -n "$ENGINE_MODEL" ]] || ENGINE_MODEL=""
+  else
+    engine_guidance
+    read -r -p "[holon] proceed without an engine (reflex anchor)? [Y/n] " reply </dev/tty || reply="y"
+    if [[ "${reply,,}" == "n" ]]; then exit 0; fi
+  fi
+}
+
+if [[ "$PROFILE" != "mind" && -z "$ENGINE_CHOICE" ]]; then
+  choose_engine
+elif [[ -n "$ENGINE_CHOICE" && "$ENGINE_CHOICE" != "none" && "$ENGINE_CHOICE" != "container" ]]; then
+  choose_engine
+fi
+
 # ── Stage the build context ──────────────────────────────────────────
 BUILD="$HERE/.build"
 mkdir -p "$BUILD" "$HERE/data/pre" "${MODEL_DIR:-$HERE/models}"
@@ -82,6 +189,8 @@ PRE_WEB_PORT=$PORT
 MODEL_FILE=${MODEL_FILE:-model.gguf}
 MODEL_DIR=${MODEL_DIR:-$HERE/models}
 MIND_CTX=${MIND_CTX:-32768}
+ENGINE_URL=${ENGINE_URL:-}
+MODEL_NAME=${ENGINE_MODEL:-${MODEL_FILE:-holon}}
 ENV
 # The compose port binding honors LAN via an override file.
 if [[ $LAN -eq 1 ]]; then
@@ -100,8 +209,12 @@ if [[ -n "${MODEL_FILE:-}" && ( "$PROFILE" == "mind" || -f "${MODEL_DIR:-$HERE/m
   echo "[holon] mind tier: llama-server will load ${MODEL_FILE} (first start may pull the image)"
 else
   docker compose up -d --build
-  echo "[holon] no model configured — running harness-only (reflex anchor)."
-  echo "        Drop a GGUF into ${MODEL_DIR:-$HERE/models}, set MODEL_FILE, re-run with --profile mind."
+  if [[ -n "$ENGINE_URL" ]]; then
+    echo "[holon] mind: host engine ($ENGINE_NAME) — the harness auto-wires to it on boot"
+  else
+    echo "[holon] no engine wired — running harness-only (reflex anchor)."
+    echo "        Re-run with --engine, or drop a GGUF into ${MODEL_DIR:-$HERE/models} and use --profile mind."
+  fi
 fi
 
 # ── Wait for the deck to answer ──────────────────────────────────────
@@ -117,6 +230,9 @@ TOKEN=""
 echo ""
 echo "┌─ the deck is ready ✓ ───────────────────────────"
 echo "│ harness:  http://$BIND:$PORT  (PRE web GUI)"
+if [[ -n "$ENGINE_URL" ]]; then
+  echo "│ mind:     $ENGINE_NAME via $ENGINE_URL"
+fi
 if [[ -n "$TOKEN" ]]; then
   echo "│ token:    data/pre/auth-token (0600 — the auth IS the permission)"
 else

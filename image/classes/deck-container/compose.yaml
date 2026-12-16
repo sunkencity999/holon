@@ -24,6 +24,12 @@ services:
       context: .                 # install.sh stages web/ + holon_deck.py here
       dockerfile: Dockerfile
     restart: unless-stopped
+    extra_hosts:
+      # Lets the container reach an inference engine standing on the host
+      # (Ollama, LM Studio, llama.cpp) via host.docker.internal — the deck
+      # meets the machine where it already is. Native on macOS/Docker
+      # Desktop; this mapping makes it work on Linux too.
+      - "host.docker.internal:host-gateway"
     ports:
       # Sovereignty default: the harness answers only to this machine.
       # Open it to the LAN (change to "7749:7749") when the deck is a
@@ -34,5 +40,7 @@ services:
       # permission IS the auth, container or not.
       - ./data/pre:/root/.pre
     environment:
-      MIND_URL: "http://mind:8080/v1"
-      MODEL_NAME: "${MODEL_FILE:-holon}"
+      # The mind the harness auto-wires to on boot: the containerized
+      # llama-server when present, otherwise a host engine chosen at install.
+      MIND_URL: "${ENGINE_URL:-http://mind:8080/v1}"
+      MODEL_NAME: "${MODEL_NAME:-${MODEL_FILE:-holon}}"
