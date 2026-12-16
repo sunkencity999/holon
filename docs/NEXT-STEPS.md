@@ -77,4 +77,17 @@ PRE ships two interfaces: a native CLI (`engine/pre`, linenoise-based — but ma
 
 This keeps the philosophy intact at every hardware strata: the agent is always the interface; screens are optional organs.
 
+## Ricing the container — making the infra itself interesting
+
+The container is deliberately boring underneath (debian:bookworm-slim, one harness process) — ricing goes on *top* of it, as optional layers that never compromise the soul:
+
+1. **`ambient` compose profile — the terminal dashboard.** A ttyd-served TUI showing exactly what the QT Py shows, scaled up: connection state, tier, active sensors, recent observations, token spend. One `docker compose --profile ambient up` and the host's browser gets a living status surface. The same information language as the NeoPixel — one design, two resolutions.
+2. **The big button, implemented.** The envisioned desktop is real once the encoder exists: its push action opens the PRE web GUI (or the ambient dashboard when no screen is near). Conversation by default, dashboard on demand — the button is the transition between them.
+3. **Theme as manifest.** The mind manifest grows a `[presence]` section beyond `default_surface`: accent color, LED language on/off, dashboard profile. Ricing becomes *configuration with taste* — the deck's personality is declared in the same file that declares its mind.
+4. **The rule that keeps ricing honest:** every layer is optional and additive. The container must boot to a working deck with `docker compose up` alone — no profiles, no themes, no dashboard. Beauty is earned at runtime, never required at build time.
+
+## The distro answer (for the record)
+
+Debian bookworm in both classes: `debian:bookworm-slim` for the container, debootstrap `bookworm` for the flashed image. One soul, two delivery mechanisms — and because the container class ships as an image, the host OS stops mattering: Docker Desktop on Windows (WSL2) and macOS runs the identical image; Linux runs it natively.
+
 The deck stops being a document soon. 🐦‍⬛
