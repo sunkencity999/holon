@@ -1,0 +1,239 @@
+#!/usr/bin/env bash
+# ─────────────────────────────────────────────────────────────────────
+# holon — open the deck.
+#
+#   holon                  bring the deck up if it is down, and open it full-screen
+#   holon talk [words…]    talk to it in this terminal instead
+#   holon doctor           check it, end to end
+#   holon look [name]      say which look it wears, or change it (plain, yako)
+#   holon status           is it up, and where
+#   holon stop             stop its containers (holon starts them again)
+#   holon install […]      build or rebuild it (the class installer; see its --help)
+#
+# Opening:
+#   --window           a window of its own, not full-screen
+#   --kiosk            full-screen with no way out but closing it — a deck with no desktop
+#   --tab              in your usual browser instead
+#   --theme <name>     wear a look for this one opening, without keeping it
+#   --dry-run          say what would be done, and do none of it
+#
+# The dashboard gets a browser window of its own with its own profile
+# (~/.holon/browser): it remembers that this page may use the microphone,
+# and knows nothing else about you. Any Chromium-family browser will do;
+# HOLON_BROWSER names one. Without one, the page opens in your usual browser.
+#
+# Env: HOLON_BROWSER  HOLON_HOME (~/.holon)
+#      HOLON_WAIT (90: seconds to wait for a deck that is starting)
+#
+# Written for bash 3.2, because that is what macOS ships.
+# ─────────────────────────────────────────────────────────────────────
+set -euo pipefail
+
+# Where this script really lives, however it was reached: a link to it in
+# ~/bin is the expected way to put `holon` on the PATH.
+SELF="${BASH_SOURCE[0]}"
+while [[ -L "$SELF" ]]; do
+  at="$(cd -P "$(dirname "$SELF")" && pwd)"
+  SELF="$(readlink "$SELF")"
+  [[ "$SELF" == /* ]] || SELF="$at/$SELF"
+done
+ROOT="$(cd -P "$(dirname "$SELF")" && pwd)"
+CLASS_DIR="${HOLON_CLASS_DIR:-$ROOT/image/classes/deck-container}"
+BUILD="$CLASS_DIR/.build"
+HOLON_HOME="${HOLON_HOME:-$HOME/.holon}"
+WAIT="${HOLON_WAIT:-90}"
+
+say()  { echo "[holon] $*"; }
+die()  { echo "[holon] $*" >&2; exit 1; }
+usage() { sed -n '2,/^# Written for bash/p' "$SELF" | sed 's/^# \{0,1\}//'; }
+case "$WAIT" in ""|*[!0-9]*) die "HOLON_WAIT must be a number of seconds: $WAIT" ;; esac
+
+MODE="fullscreen" THEME="" DRY_RUN=0 CMD=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --window)  MODE="window"; shift ;;
+    --kiosk)   MODE="kiosk"; shift ;;
+    --tab)     MODE="tab"; shift ;;
+    --theme)   [[ $# -ge 2 ]] || die "--theme needs a name"; THEME="$2"; shift 2 ;;
+    --dry-run) DRY_RUN=1; shift ;;
+    -h|--help|help) usage; exit 0 ;;
+    open)      [[ -z "$CMD" ]] || die "unknown argument: $1 (try --help)"; CMD="open"; shift ;;
+    talk|doctor|look|status|stop|install)
+               [[ -z "$CMD" ]] || die "unknown argument: $1 (try --help)"; CMD="$1"; shift; break ;;
+    *) die "unknown argument: $1 (try --help)" ;;
+  esac
+done
+CMD="${CMD:-open}"
+# A look's name goes into an address and into JSON: letters, digits, hyphens.
+look_name() { case "$1" in ""|*[!a-z0-9-]*|[!a-z]*) return 1 ;; esac; }
+[[ -z "$THEME" ]] || look_name "$THEME" || die "not a look's name: $THEME"
+
+# What the installer wrote down about this deck, if there is one.
+env_of() {
+  local v=""
+  if [[ -f "$BUILD/.env" ]]; then v="$(sed -n "s/^$1=//p" "$BUILD/.env" | head -1)"; fi
+  echo "${v:-$2}"
+}
+AMBIENT="$(env_of AMBIENT_PORT "${AMBIENT_PORT:-7750}")"
+case "$AMBIENT" in ""|*[!0-9]*) die "the deck's dashboard port is not a number: $AMBIENT" ;; esac
+BASE="http://127.0.0.1:$AMBIENT"
+
+command -v curl >/dev/null 2>&1 || die "holon needs curl"
+answers() { curl -fsS -m 3 -o /dev/null "$BASE/identity" 2>/dev/null; }
+installed() { [[ -f "$BUILD/.env" ]]; }
+not_installed() {
+  echo "[holon] no deck has been built here yet. Build one:" >&2
+  echo "[holon]     $ROOT/holon install" >&2
+  exit 2
+}
+docker_ready() {
+  command -v docker >/dev/null 2>&1 || die "the deck runs in Docker, and docker is not on this machine's PATH."
+  docker info >/dev/null 2>&1 && return 0
+  # On a Mac the engine is an app that may simply not be open yet.
+  if [[ "$(uname -s)" == "Darwin" && -d /Applications/Docker.app ]]; then
+    say "Docker Desktop is not running — starting it ..."
+    open -ga Docker || true
+    local waited=0
+    while [[ $waited -lt $WAIT ]]; do
+      docker info >/dev/null 2>&1 && return 0
+      sleep 2; waited=$((waited + 2))
+    done
+  fi
+  die "Docker is not running. Start it, then run holon again."
+}
+# The deck up and answering, or a plain statement of why not.
+ensure_up() {
+  answers && return 0
+  installed || not_installed
+  docker_ready
+  say "the deck is down — starting it ..."
+  (cd "$BUILD" && docker compose up -d) >/dev/null || die "the deck did not start:  cd $BUILD && docker compose up -d"
+  local waited=0
+  while [[ $waited -lt $WAIT ]]; do
+    answers && return 0
+    sleep 1; waited=$((waited + 1))
+  done
+  die "the deck's containers started, but its dashboard did not answer at $BASE within ${WAIT}s.
+        Look:  cd $BUILD && docker compose ps && docker compose logs --tail 30 ambient"
+}
+
+# ── a browser to give the deck a window of its own ───────────────────
+BROWSER=""
+find_browser() {
+  local name base
+  if [[ -n "${HOLON_BROWSER:-}" ]]; then
+    if [[ -e "$HOLON_BROWSER" ]]; then BROWSER="$HOLON_BROWSER"; return 0; fi
+    BROWSER="$(command -v "$HOLON_BROWSER" 2>/dev/null || true)"
+    [[ -n "$BROWSER" ]] || die "HOLON_BROWSER names nothing that is here: $HOLON_BROWSER"
+    return 0
+  fi
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    for name in "Google Chrome" "Chromium" "Brave Browser" "Microsoft Edge" "Vivaldi"; do
+      for base in /Applications "$HOME/Applications"; do
+        if [[ -d "$base/$name.app" ]]; then BROWSER="$base/$name.app"; return 0; fi
+      done
+    done
+  else
+    for name in google-chrome google-chrome-stable chromium chromium-browser brave-browser microsoft-edge vivaldi; do
+      if command -v "$name" >/dev/null 2>&1; then BROWSER="$(command -v "$name")"; return 0; fi
+    done
+  fi
+  return 1
+}
+
+open_deck() {
+  local url="$BASE/" profile="$HOLON_HOME/browser" state="up" how
+  [[ -z "$THEME" ]] || url="$url?theme=$THEME"
+  if ! answers; then
+    installed || not_installed
+    state="down"
+  fi
+  if [[ "$MODE" != "tab" ]] && ! find_browser; then
+    say "no Chromium-family browser here to give the deck its own window — using your usual browser."
+    say "(set HOLON_BROWSER to name one)"
+    MODE="tab"
+  fi
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "PLAN deck=$state url=$url mode=$MODE browser=${BROWSER:-default} profile=$profile"
+    exit 0
+  fi
+  [[ "$state" == "up" ]] || ensure_up
+
+  if [[ "$MODE" == "tab" ]]; then
+    if [[ "$(uname -s)" == "Darwin" ]]; then open "$url"
+    elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$url" >/dev/null 2>&1 &
+    else say "open this in a browser:  $url"; exit 0
+    fi
+    say "the deck is open in your browser:  $url"
+    exit 0
+  fi
+
+  # One window is enough: two would be two conversations with the same mind.
+  if command -v pgrep >/dev/null 2>&1 && pgrep -f -- "--user-data-dir=$profile" >/dev/null 2>&1; then
+    say "the deck's window is already open. (Close it and run holon again for a fresh one.)"
+    exit 0
+  fi
+  mkdir -p "$profile"
+  local flags
+  flags=("--app=$url" "--user-data-dir=$profile" "--no-first-run" "--no-default-browser-check")
+  case "$MODE" in
+    fullscreen) flags+=("--start-fullscreen"); how="full-screen" ;;
+    kiosk)      flags+=("--kiosk"); how="as a kiosk" ;;
+    *)          how="in a window" ;;
+  esac
+  case "$BROWSER" in
+    *.app) open -na "$BROWSER" --args "${flags[@]}" ;;
+    *)     ( "$BROWSER" "${flags[@]}" >/dev/null 2>&1 & ) ;;
+  esac
+  say "the deck is open $how:  $url"
+  [[ "$MODE" != "fullscreen" ]] || say "(leave full-screen the way your browser does — on a Mac, ⌃⌘F)"
+}
+
+look() {
+  [[ $# -le 1 ]] || die "holon look takes one name"
+  if [[ $# -eq 1 ]]; then look_name "$1" || die "not a look's name: $1"; fi
+  ensure_up
+  local out code
+  if [[ $# -eq 0 ]]; then
+    out="$(curl -fsS -m 5 "$BASE/settings")" || die "the dashboard did not answer at $BASE"
+    echo "$out" | sed -n 's/.*"theme": *"\([^"]*\)".*/\1/p' | grep . \
+      || die "this deck was built before it had looks. Rebuild it:  $ROOT/holon install"
+    return 0
+  fi
+  out="$(curl -sS -m 5 -X PUT -H 'Content-Type: application/json' --data "{\"theme\": \"$1\"}" \
+              -w '\n%{http_code}' "$BASE/settings")" || die "the dashboard did not answer at $BASE"
+  code="${out##*$'\n'}"
+  if [[ "$code" == "200" ]]; then
+    say "the deck wears $1 from its next opening. (An open window: reload it.)"
+  else
+    die "$(echo "${out%$'\n'*}" | sed -n 's/.*"error": *"\([^"]*\)".*/\1/p' | grep . || echo "the dashboard refused that (HTTP $code)")"
+  fi
+}
+
+status() {
+  if answers; then
+    say "the deck is up:  $BASE/"
+    say "look: $(curl -fsS -m 5 "$BASE/settings" 2>/dev/null | sed -n 's/.*"theme": *"\([^"]*\)".*/\1/p' | grep . || echo "plain (this deck was built before it had looks)")"
+  elif installed; then
+    say "the deck is down. (holon starts it.)"
+  else
+    not_installed
+  fi
+  if installed && command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    (cd "$BUILD" && docker compose ps) || true
+  fi
+}
+
+case "$CMD" in
+  open)    open_deck ;;
+  talk)    exec python3 "$ROOT/deck/holon_deck.py" "$@" ;;
+  doctor)  exec python3 "$ROOT/deck/holon_deck.py" --doctor "$@" ;;
+  look)    look "$@" ;;
+  status)  [[ $# -eq 0 ]] || die "holon status takes no arguments"; status ;;
+  stop)    [[ $# -eq 0 ]] || die "holon stop takes no arguments"
+           installed || not_installed
+           docker_ready
+           (cd "$BUILD" && docker compose stop)
+           say "the deck is stopped. (holon starts it again.)" ;;
+  install) exec "$CLASS_DIR/install.sh" "$@" ;;
+esac

@@ -117,10 +117,13 @@
   #settings .note.warn { color: var(--ask); }
   #settings .note:empty { display: none; }
   #settings label { display: inline-flex; gap: .35rem; align-items: center; cursor: pointer; }
+  #looks { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
   #settings input { accent-color: var(--accent); }
   #settings.grabbing #bind { outline: 1px dashed var(--accent); outline-offset: .3rem; border-radius: .3rem; }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 </style>
+<!-- A theme, when the deck wears one. Empty on the plain page. -->
+<style id="theme">/*HOLON_THEME_CSS*/</style>
 </head>
 <body data-presence="offline">
 <header>
@@ -135,8 +138,8 @@
   </button>
   <button id="go" type="submit">send</button>
 </form>
-<div id="talkbar"><span id="talkhint" aria-live="polite"></span><button id="talkset" type="button">talk key</button></div>
-<section id="settings" hidden aria-label="talk key">
+<div id="talkbar"><span id="talkhint" aria-live="polite"></span><button id="talkset" type="button">settings</button></div>
+<section id="settings" hidden aria-label="settings">
   <div class="panel">
     <div class="row"><span class="what">talk key</span><span id="bind"></span><button id="rebind" type="button">change</button></div>
     <p id="bindnote" class="note"></p>
@@ -145,6 +148,7 @@
       <label><input type="radio" name="rel" value="fill"> put it in the box</label>
     </div>
     <div class="row"><span class="what">ears</span><span id="ears"></span></div>
+    <div class="row" id="lookrow" hidden><span class="what">look</span><span id="looks"></span></div>
     <div class="row"><span class="what"></span><button id="setdone" type="button">done</button></div>
   </div>
 </section>
@@ -179,6 +183,21 @@ function paint() {
   document.title = (p === "asking" ? "● " : "") + "holon — " + p;
   paintTalk();
 }
+
+// ── for a theme ────────────────────────────────────────────────────────
+// A theme may rearrange this page and draw on it; it may not change what
+// the page does. What it needs to know arrives as events on the document:
+//   holon:paint     the state below, whenever it may have changed
+//   holon:event     each message from the harness, after it was handled
+//   holon:identity  what the deck is and what mind it carries
+//   holon:mic       { stream } while the microphone is open, { stream: null } after
+const tell = (name, detail) => document.dispatchEvent(new CustomEvent("holon:" + name, { detail }));
+window.holon = {
+  state: () => ({ presence: presence(), link: S.link, busy: S.busy, activity: S.activity, mind: S.mind,
+                  tier: S.tier, talk: V.state, held: V.held, ears: V.ears, settings: V.set, grabbing: !!V.grab }),
+  identity: null,
+  refresh: () => { identify(); hearCheck(); },
+};
 
 // ── rendering ──────────────────────────────────────────────────────────
 function nearBottom() { return log.scrollHeight - log.scrollTop - log.clientHeight < 80; }
@@ -315,6 +334,7 @@ function identify() {
   fetch("/identity").then((r) => r.json()).then((id) => {
     const mind = id.mind || {};
     S.mind = (id.live && id.live.model) || mind.model || "";
+    window.holon.identity = id; tell("identity", id);
     if (mind.url && mind.reachable === false && !identify.warned) {
       identify.warned = true;
       meta("the harness could not reach its mind at " + mind.url + " when it started", "warn");
@@ -366,6 +386,7 @@ function onEvent(m) {
     case "session_history": showHistory(m.messages); break;
   }
   paint();
+  tell("event", m);
 }
 function connect() {
   ws = new WebSocket(HOLON.ws);
@@ -500,6 +521,7 @@ function paintTalk() {
     : MOD.test(V.set.ptt.code) ? "Held on its own it talks. Pressed with another key it is still a modifier." : "";
   for (const r of document.querySelectorAll('input[name="rel"]')) r.checked = r.value === V.set.ptt_release;
   $("ears").textContent = V.ears.available ? (V.ears.name || "ready") : (V.ears.reason || "none");
+  tell("paint", window.holon.state());
 }
 
 function hearCheck() {
@@ -574,6 +596,7 @@ async function talkStart() {
   V.t0 = performance.now(); V.state = "recording";
   V.cap = setTimeout(() => { V.held = false; talkStop(false); }, TALK_MAX);
   note(""); paint();
+  tell("mic", { stream });
 }
 function talkStop(discard) {
   clearTimeout(V.cap);
@@ -582,6 +605,7 @@ function talkStop(discard) {
   const keep = !discard && performance.now() - V.t0 >= TALK_MIN;
   V.rec = V.stream = V.chunks = null;
   V.state = keep ? "transcribing" : "idle";
+  tell("mic", { stream: null });
   rec.onstop = async () => {
     stream.getTracks().forEach((t) => t.stop());            // the microphone closes here
     if (!keep) return;
@@ -682,6 +706,22 @@ $("rebind").addEventListener("click", (e) => {
 for (const r of document.querySelectorAll('input[name="rel"]')) {
   r.addEventListener("change", () => { if (r.checked) save({ ptt_release: r.value }); });
 }
+// The look: plain, or a theme this deck carries. Chosen here, kept by the
+// deck, and worn from the next load — the page is served already dressed.
+if ((HOLON.themes || []).length > 1) {
+  $("lookrow").hidden = false;
+  for (const t of HOLON.themes) {
+    const label = el("label"), r = el("input");
+    r.type = "radio"; r.name = "look"; r.value = t.name; r.checked = t.name === HOLON.theme;
+    r.addEventListener("change", async () => {
+      if (!r.checked) return;
+      await save({ theme: t.name });
+      if (V.set.theme === t.name) location.replace(location.pathname);
+    });
+    label.append(r, " " + t.label);
+    $("looks").appendChild(label);
+  }
+}
 
 // A link may carry words (#say=…) but never speak them: it fills the box and
 // stops. Anything that can navigate this browser could otherwise talk to the
@@ -698,5 +738,6 @@ paint();
 hearCheck();
 connect();
 </script>
+<script nonce="__NONCE__">/*HOLON_THEME_JS*/</script>
 </body>
 </html>

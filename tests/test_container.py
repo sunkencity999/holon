@@ -13,6 +13,7 @@ import threading
 import unittest
 import unittest.mock
 import urllib.error
+import urllib.parse
 import urllib.request
 
 sys.dont_write_bytecode = True  # tests must not leave __pycache__ in what gets staged
@@ -398,6 +399,24 @@ class Installer(unittest.TestCase):
         code, _, out = self.plan("--voice-model", "enormous-v9", env={"VOICE_DIR": os.path.join(self.tmp, "voice")})
         self.assertNotEqual(code, 0)
         self.assertIn("unknown --voice-model", out)
+
+    def test_a_deck_can_be_installed_wearing_a_look(self):
+        code, plan, out = self.plan("--engine", "none")
+        self.assertEqual((code, plan["theme"]), (0, "plain"), out)        # plain unless asked
+        code, plan, out = self.plan("--engine", "none", "--theme", "yako")
+        self.assertEqual((code, plan["theme"]), (0, "yako"), out)
+        self.assertIn("look:      yako", out)
+        code, plan, out = self.plan("--engine", "none", env={"HOLON_THEME": "yako"})
+        self.assertEqual((code, plan["theme"]), (0, "yako"), out)
+        for bad in ("neon", "../yako", "Yako", "yako.css", ""):
+            code, _, out = self.plan("--engine", "none", "--theme", bad)
+            self.assertEqual(code, 1, bad)
+            self.assertIn("this deck has: plain, yako", out, bad)         # the refusal says what there is
+        # What the installer writes down is what the dashboard is started with.
+        with open(os.path.join(CLASS, "compose.yaml")) as f:
+            self.assertIn('HOLON_THEME: "${HOLON_THEME:-plain}"', f.read())
+        with open(os.path.join(CLASS, "install.sh")) as f:
+            self.assertIn("\nHOLON_THEME=$THEME\n", f.read())
 
     def test_your_own_voice_model_file_is_accepted(self):
         vdir = os.path.join(self.tmp, "voice")
@@ -796,6 +815,143 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(self.call("GET", "/settings")[1]["ptt"]["code"], "Space")
         self.assertEqual(self.get("/")[0], 200)
 
+    # ── looks ──
+
+    def test_the_deck_has_a_plain_look_and_names_the_others(self):
+        server = self.fresh_settings()
+        self.assertEqual(list(server.themes())[0], "plain")
+        self.assertEqual(server.themes()["yako"], "夜光 yakō")           # read from the stylesheet's first line
+        status, headers, body = self.get("/")
+        self.assertIn('"theme": "plain"', body)
+        self.assertIn('{"name": "yako", "label": "\\u591c\\u5149 yak\\u014d"}', body)
+        self.assertIn('<style id="theme"></style>', body)                # plain wears nothing
+        self.assertNotIn("data-theme", body)
+        self.assertNotIn("HOLON_THEME", body)
+
+    def test_a_look_can_be_tried_without_being_kept(self):
+        server = self.fresh_settings()
+        status, headers, body = self.get("/?theme=yako")
+        self.assertEqual(status, 200)
+        self.assertIn('"theme": "yako"', body)
+        self.assertIn('body[data-theme="yako"]', body)                    # the stylesheet, written into the page
+        self.assertIn('document.body.dataset.theme = "yako"', body)       # and the script
+        # The policy is the plain page's: one nonce, and the theme's script
+        # runs under it; nothing is loaded by address.
+        csp = headers["Content-Security-Policy"]
+        nonce = csp.split("script-src 'nonce-")[1].split("'")[0]
+        plain = self.get("/")[1]["Content-Security-Policy"]
+        self.assertEqual(csp.replace(nonce, "N"), plain.replace(plain.split("script-src 'nonce-")[1].split("'")[0], "N"))
+        self.assertEqual(body.count(f'<script nonce="{nonce}">'), 2)
+        self.assertEqual(body.count("<script"), 2)
+        self.assertNotIn("src=", body.split("<body")[0])
+        self.assertNotIn("__NONCE__", body)
+        # Trying is not choosing.
+        self.assertIn('"theme": "plain"', self.get("/")[2])
+        self.assertEqual(self.call("GET", "/settings")[1]["theme"], "plain")
+        self.assertFalse(os.path.exists(server.SETTINGS_PATH))
+        for junk in ("nonsense", "../../etc/passwd", "YAKO", "yako.css", ""):
+            status, _, body = self.get("/?theme=" + urllib.parse.quote(junk))
+            self.assertEqual(status, 200, junk)
+            self.assertIn('"theme": "plain"', body, junk)
+            self.assertNotIn("root:", body)
+
+    def test_a_chosen_look_is_kept_by_the_deck(self):
+        server = self.fresh_settings()
+        status, saved = self.put_settings({"theme": "yako"})
+        self.assertEqual((status, saved["theme"]), (200, "yako"))
+        self.assertIn('"theme": "yako"', self.get("/")[2])
+        with open(server.SETTINGS_PATH) as f:
+            self.assertEqual(json.load(f)["theme"], "yako")
+        self.assertEqual(self.put_settings({"ptt": {"code": "F9"}})[1]["theme"], "yako")   # another change leaves it
+        for bad in ("nope", "../yako", "", 5, None, ["yako"]):
+            status, err = self.put_settings({"theme": bad})
+            self.assertEqual(status, 400, bad)
+            self.assertIn("plain, yako", err["error"])                    # the refusal says what there is
+        self.assertEqual(self.put_settings({"theme": "yako"}, Origin="https://evil.example")[0], 403)
+        self.assertEqual(self.put_settings({"theme": "plain"})[1]["theme"], "plain")
+        self.assertIn('"theme": "plain"', self.get("/")[2])
+
+    def test_the_installers_look_stands_until_someone_chooses(self):
+        server = self.fresh_settings()
+        self.addCleanup(os.environ.pop, "HOLON_THEME", None)
+        os.environ["HOLON_THEME"] = "yako"
+        self.assertEqual(self.call("GET", "/settings")[1]["theme"], "yako")
+        self.assertIn('"theme": "yako"', self.get("/")[2])
+        self.put_settings({"ptt_release": "fill"})                        # a change to something else
+        with open(server.SETTINGS_PATH) as f:
+            self.assertNotIn("theme", json.load(f))                       # does not write the look down
+        os.environ["HOLON_THEME"] = "plain"
+        self.assertEqual(self.call("GET", "/settings")[1]["theme"], "plain")   # so the installer still decides
+        os.environ["HOLON_THEME"] = "yako"
+        self.put_settings({"theme": "plain"})                             # until somebody chooses
+        self.assertEqual(self.call("GET", "/settings")[1]["theme"], "plain")
+        self.assertIn('"theme": "plain"', self.get("/")[2])
+        os.environ["HOLON_THEME"] = "no-such-look"                        # a look this deck does not have
+        os.unlink(server.SETTINGS_PATH)
+        self.assertEqual(self.call("GET", "/settings")[1]["theme"], "plain")
+        self.assertEqual(self.get("/")[0], 200)
+
+    def test_a_look_that_is_gone_or_unsafe_is_not_worn(self):
+        server = self.fresh_settings()
+        looks = tempfile.mkdtemp(prefix="looks-", dir=self.tmp)
+        self.addCleanup(setattr, server, "THEME_DIR", server.THEME_DIR)
+        server.THEME_DIR = looks
+        files = {
+            "fine.css": "/* label: Fine </b> */\nbody[data-theme=fine] { color: red }",
+            "fine.js": "document.body.dataset.theme = 'fine';",
+            "shut.css": "body { color: red } </STYLE><script>alert(1)</script>",       # closes its tag
+            "bare.css": "body { color: blue }",
+            "bare.js": "var a = '</script><script>alert(2)//';",                       # so does this
+            "note.css": "body { color: green } <!-- hidden",
+            "marks.css": "/* __NONCE__ /*HOLON_CONFIG*/null /*HOLON_THEME_JS*/ */",    # the page's own marks
+            "Bad Name.css": "body {}", "plain.css": "body { display: none }", "UP.css": "body {}",
+            "lone.js": "alert(3)", "notes.txt": "nothing",
+        }
+        for name, text in files.items():
+            with open(os.path.join(looks, name), "w") as f:
+                f.write(text)
+        self.assertEqual(server.themes(), {"plain": "plain", "bare": "bare", "fine": "Fine </b>", "marks": "marks",
+                                           "note": "note", "shut": "shut"})
+        plain = self.get("/")[2]
+        for name in ("shut", "bare", "note"):
+            status, headers, body = self.get("/?theme=" + name)
+            self.assertEqual(status, 200, name)
+            self.assertIn('"theme": "plain"', body, name)                 # the page says it is plain, and is
+            self.assertNotIn("alert(", body, name)
+            self.assertEqual(body.count("<script"), 2, name)
+        status, _, body = self.get("/?theme=fine")
+        self.assertIn('"theme": "fine"', body)
+        self.assertIn("body[data-theme=fine] { color: red }", body)
+        self.assertIn("document.body.dataset.theme = 'fine';", body)
+        self.assertIn('"label": "Fine <\\/b>"', body)                  # a label is data: it cannot close the script it rides in
+        # What a theme is written into the page with is not read again for marks.
+        status, headers, body = self.get("/?theme=marks")
+        self.assertIn("/* __NONCE__ /*HOLON_CONFIG*/null /*HOLON_THEME_JS*/ */", body)
+        self.assertEqual(body.count("tok123"), plain.count("tok123"))
+        # A look that was chosen and then removed: the deck goes back to plain.
+        self.assertEqual(self.put_settings({"theme": "fine"})[0], 200)
+        os.unlink(os.path.join(looks, "fine.css"))
+        self.assertEqual(self.call("GET", "/settings")[1]["theme"], "plain")
+        self.assertIn('"theme": "plain"', self.get("/")[2])
+        self.assertEqual(self.put_settings({"ptt_release": "fill"})[0], 200)
+        server.THEME_DIR = os.path.join(looks, "missing")                 # no themes directory at all
+        self.assertEqual(server.themes(), {"plain": "plain"})
+        self.assertEqual(self.get("/?theme=fine")[0], 200)
+
+    def test_the_look_this_deck_ships_can_be_worn(self):
+        import server
+        css, script = server.theme_parts("yako")
+        self.assertTrue(css and script)
+        # Every rule is under the mark the script sets last, so a script that
+        # fails half-way leaves the plain page, not a half-dressed one.
+        rules = [line for line in css.splitlines() if line.rstrip().endswith("{") and not line.startswith(("@", " "))]
+        self.assertTrue(rules)
+        for line in rules:
+            self.assertTrue(line.startswith('body[data-theme="yako"]'), line)
+        self.assertLess(script.index("root.append(top"), script.index('document.body.dataset.theme = "yako"'))
+        for text in (css, script):
+            self.assertNotRegex(text, r"https?://|url\(|@import|\bfetch\(|XMLHttpRequest|localStorage|\beval\(")
+
     # ── ears ──
 
     def wav(self, seconds=0.25):
@@ -843,7 +999,9 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(failed, [])
         with open(server.SETTINGS_PATH) as f:
             stored = json.load(f)                         # still JSON
-        self.assertEqual(stored, self.call("GET", "/settings")[1])
+        answered = self.call("GET", "/settings")[1]
+        self.assertEqual(answered.pop("theme"), "plain")
+        self.assertEqual(stored, answered)                # a look nobody chose is not written down
         self.assertIn(stored["ptt"]["code"], keys)        # one of the keys that was asked for
         self.assertEqual(stored["ptt_release"], "fill")   # and the other change was not lost
 
@@ -954,6 +1112,17 @@ class DashboardInBrowser(unittest.TestCase):
                            capture_output=True, text=True, timeout=180, env=env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("checks passed", r.stdout)
+
+    def test_and_behaves_the_same_wearing_a_look(self):
+        # Every check again, with the deck dressed: a look may move the
+        # page's parts, never change what they do.
+        env = dict(os.environ, HOLON_PUPPETEER=PUPPETEER, HOLON_CHROME=CHROME, HOLON_PYTHON=sys.executable,
+                   HOLON_DASH_THEME="yako")
+        r = subprocess.run(["node", os.path.join(HERE, "browser", "dashboard.js")],
+                           capture_output=True, text=True, timeout=180, env=env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("checks passed", r.stdout)
+        self.assertIn("the deck starts in the look it was given", r.stdout)
 
 
 if __name__ == "__main__":

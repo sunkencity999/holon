@@ -1,0 +1,282 @@
+"""The launcher: one command that brings the deck up and opens it.
+
+Nothing here touches a real deck or a real browser. The deck is the real
+dashboard server on a spare port, started by a stand-in for docker; the
+browser is a script that writes down what it was asked to do."""
+
+import json
+import os
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.request
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, ".."))
+HOLON = os.path.join(ROOT, "holon")
+SERVER = os.path.join(ROOT, "image", "classes", "deck-container", "ambient", "server.py")
+
+
+def spare_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def script(path, text):
+    with open(path, "w") as f:
+        f.write(text)
+    os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+    return path
+
+
+def wait_for(cond, timeout=10.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+class Launcher(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="holon-launch-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.port = spare_port()
+        self.cls = os.path.join(self.tmp, "class")           # a deck class directory of our own
+        self.build = os.path.join(self.cls, ".build")
+        self.home = os.path.join(self.tmp, "home")
+        self.asked = os.path.join(self.tmp, "browser.asked")
+        self.browser = script(os.path.join(self.tmp, "browser"),
+                              f'#!/bin/sh\nprintf "%s\\n" "$@" > "{self.asked}.tmp" && mv "{self.asked}.tmp" "{self.asked}"\n')
+        self.env = {"PATH": os.environ["PATH"], "HOME": self.tmp, "HOLON_CLASS_DIR": self.cls,
+                    "HOLON_HOME": self.home, "HOLON_BROWSER": self.browser, "AMBIENT_PORT": str(self.port),
+                    "HOLON_WAIT": "15"}
+
+    def built(self):
+        """As the installer leaves it: a build directory that names the port."""
+        os.makedirs(self.build)
+        with open(os.path.join(self.build, ".env"), "w") as f:
+            f.write(f"COMPOSE_FILE=compose.yaml\nAMBIENT_PORT={self.port}\nVOICE_NAME=\"whisper.cpp · base.en\"\n")
+
+    def deck(self):
+        """The real dashboard, on the spare port, with nothing behind it."""
+        env = dict(os.environ, AMBIENT_PORT=str(self.port), AMBIENT_BIND="127.0.0.1", AMBIENT_HARNESS="http://127.0.0.1:1",
+                   HOLON_TOKEN_FILE="/nonexistent", HOLON_IDENTITY_FILE="/nonexistent", HOLON_STT_URL="",
+                   HOLON_SETTINGS_FILE=os.path.join(self.tmp, "state", "settings.json"))
+        env.pop("HOLON_THEME", None)
+        p = subprocess.Popen([sys.executable, SERVER], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(p.wait, 5)
+        self.addCleanup(p.terminate)
+        self.assertTrue(wait_for(self.answering), "the dashboard did not start")
+        return p
+
+    def answering(self):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/identity", timeout=2):
+                return True
+        except OSError:
+            return False
+
+    def run_it(self, *args, **env):
+        return subprocess.run(["/bin/bash", HOLON, *args], capture_output=True, text=True, timeout=60,
+                              env={**self.env, **env})
+
+    def asked_for(self):
+        self.assertTrue(wait_for(lambda: os.path.exists(self.asked)), "the browser was never asked")
+        with open(self.asked) as f:
+            return f.read().split("\n")[:-1]
+
+    # ── opening ──
+
+    def test_it_opens_the_deck_in_a_window_of_its_own_full_screen(self):
+        self.built()
+        self.deck()
+        r = self.run_it()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("full-screen", r.stdout)
+        asked = self.asked_for()
+        self.assertIn(f"--app=http://127.0.0.1:{self.port}/", asked)
+        self.assertIn("--start-fullscreen", asked)
+        # Its own profile: the page's microphone permission lives there, and
+        # nothing of the user's own browser does.
+        self.assertIn(f"--user-data-dir={self.home}/browser", asked)
+        self.assertTrue(os.path.isdir(os.path.join(self.home, "browser")))
+        self.assertIn("--no-first-run", asked)
+
+    def test_the_ways_of_opening(self):
+        self.built()
+        self.deck()
+        for args, has, lacks in ((["--window"], [], ["--start-fullscreen", "--kiosk"]),
+                                 (["open", "--kiosk"], ["--kiosk"], ["--start-fullscreen"]),
+                                 (["--theme", "yako"], [f"--app=http://127.0.0.1:{self.port}/?theme=yako", "--start-fullscreen"], [])):
+            if os.path.exists(self.asked):
+                os.unlink(self.asked)
+            r = self.run_it(*args)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            asked = self.asked_for()
+            for flag in has:
+                self.assertIn(flag, asked, args)
+            for flag in lacks:
+                self.assertNotIn(flag, asked, args)
+
+    def test_it_says_what_it_would_do_and_does_none_of_it(self):
+        self.built()
+        self.deck()
+        r = self.run_it("--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), f"PLAN deck=up url=http://127.0.0.1:{self.port}/ mode=fullscreen "
+                                           f"browser={self.browser} profile={self.home}/browser")
+        r = self.run_it("--tab", "--theme", "yako", "--dry-run")
+        self.assertIn(f"url=http://127.0.0.1:{self.port}/?theme=yako mode=tab browser=default", r.stdout)
+        time.sleep(0.3)
+        self.assertFalse(os.path.exists(self.asked))
+        self.assertFalse(os.path.exists(self.home))
+
+    def test_one_window_is_enough(self):
+        self.built()
+        self.deck()
+        # Something already running with the deck's profile: its window.
+        open_already = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)",
+                                         f"--user-data-dir={self.home}/browser"])
+        self.addCleanup(open_already.wait, 5)
+        self.addCleanup(open_already.terminate)
+        self.assertTrue(wait_for(lambda: subprocess.run(["pgrep", "-f", "--", f"--user-data-dir={self.home}/browser"],
+                                                        capture_output=True).returncode == 0))
+        r = self.run_it()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("already open", r.stdout)
+        time.sleep(0.3)
+        self.assertFalse(os.path.exists(self.asked))
+
+    # ── a deck that is not up ──
+
+    def test_a_deck_that_was_never_built_is_said_plainly(self):
+        for args in ([], ["--dry-run"], ["look"], ["status"], ["stop"]):
+            r = self.run_it(*args)
+            self.assertEqual(r.returncode, 2, args)
+            self.assertIn("no deck has been built here yet", r.stderr)
+            self.assertIn("holon install", r.stderr)
+        self.assertFalse(os.path.exists(self.asked))
+
+    def docker(self, starts_deck):
+        """A stand-in for docker: says the engine is running, writes down what
+        it was asked and where, and — if told to — "starts the deck"."""
+        bin_dir = os.path.join(self.tmp, "bin")
+        os.makedirs(bin_dir)
+        log = os.path.join(self.tmp, "docker.asked")
+        start = ""
+        if starts_deck:
+            start = (f'AMBIENT_PORT={self.port} AMBIENT_BIND=127.0.0.1 AMBIENT_HARNESS=http://127.0.0.1:1 HOLON_STT_URL= '
+                     f'HOLON_TOKEN_FILE=/nonexistent HOLON_IDENTITY_FILE=/nonexistent '
+                     f'HOLON_SETTINGS_FILE="{self.tmp}/state/settings.json" '
+                     f'nohup "{sys.executable}" "{SERVER}" >/dev/null 2>&1 &\n  echo $! > "{self.tmp}/deck.pid"\n')
+        script(os.path.join(bin_dir, "docker"),
+               f'#!/bin/sh\necho "$(pwd -P) :: $*" >> "{log}"\nif [ "$1 $2 $3" = "compose up -d" ]; then\n  :\n  {start}fi\nexit 0\n')
+        return log, {"PATH": bin_dir + os.pathsep + self.env["PATH"]}
+
+    def stop_started_deck(self):
+        try:
+            with open(os.path.join(self.tmp, "deck.pid")) as f:
+                os.kill(int(f.read()), 15)
+        except (OSError, ValueError):
+            pass
+
+    def test_a_deck_that_is_down_is_started_and_then_opened(self):
+        self.built()
+        log, env = self.docker(starts_deck=True)
+        self.addCleanup(self.stop_started_deck)
+        self.assertFalse(self.answering())
+        r = self.run_it(**env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("the deck is down — starting it", r.stdout)
+        with open(log) as f:
+            asked = f.read()
+        # In the directory the installer left, where compose finds this deck's .env.
+        self.assertIn(f"{os.path.realpath(self.build)} :: compose up -d", asked)
+        self.assertTrue(self.answering())
+        self.assertIn(f"--app=http://127.0.0.1:{self.port}/", self.asked_for())
+
+    def test_a_deck_that_does_not_come_up_is_not_opened(self):
+        self.built()
+        log, env = self.docker(starts_deck=False)
+        r = self.run_it(HOLON_WAIT="2", **env)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("did not answer", r.stderr)
+        self.assertIn("docker compose logs", r.stderr)          # and says where to look
+        self.assertFalse(os.path.exists(self.asked))
+
+    def test_a_browser_that_is_not_here_is_said_plainly(self):
+        self.built()
+        self.deck()
+        r = self.run_it("--dry-run", HOLON_BROWSER="no-such-browser-anywhere")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("HOLON_BROWSER names nothing that is here", r.stderr)
+
+    # ── the look ──
+
+    def test_the_look_can_be_read_and_changed(self):
+        self.built()
+        self.deck()
+        r = self.run_it("look")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "plain"), r.stderr)
+        r = self.run_it("look", "yako")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(os.path.join(self.tmp, "state", "settings.json")) as f:
+            self.assertEqual(json.load(f)["theme"], "yako")           # kept by the deck
+        self.assertEqual(self.run_it("look").stdout.strip(), "yako")
+        self.assertIn("look: yako", self.run_it("status").stdout)
+        r = self.run_it("look", "nope")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("plain, yako", r.stderr)                        # the deck's own refusal, passed on
+        for bad in ('x"y', "../yako", "Yako", "-x", ""):
+            r = self.run_it("look", bad)
+            self.assertEqual(r.returncode, 1, bad)
+            self.assertIn("not a look's name", r.stderr, bad)
+        self.assertEqual(self.run_it("look").stdout.strip(), "yako")  # the refusals changed nothing
+
+    # ── the rest ──
+
+    def test_it_is_found_through_a_link(self):
+        # The expected way onto the PATH: a link in ~/bin.
+        link_dir = os.path.join(self.tmp, "links", "deep")
+        os.makedirs(link_dir)
+        os.symlink(HOLON, os.path.join(self.tmp, "links", "holon-real"))
+        os.symlink(os.path.join("..", "holon-real"), os.path.join(link_dir, "holon"))     # a relative link to a link
+        r = subprocess.run([os.path.join(link_dir, "holon"), "--help"], capture_output=True, text=True, timeout=20,
+                           env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("holon — open the deck.", r.stdout)
+        r = subprocess.run([os.path.join(link_dir, "holon"), "talk", "--help"], capture_output=True, text=True,
+                           timeout=20, env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("--doctor", r.stdout)                           # the deck client's own help: it found the repo
+
+    def test_nonsense_is_refused(self):
+        for args, why in ((["frobnicate"], "unknown argument"), (["--theme"], "--theme needs a name"),
+                          (["--theme", "Ya ko"], "not a look's name"), (["open", "open"], "unknown argument"),
+                          (["status", "now"], "takes no arguments")):
+            r = self.run_it(*args)
+            self.assertEqual(r.returncode, 1, args)
+            self.assertIn(why, r.stderr, args)
+        r = self.run_it(HOLON_WAIT="soon")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("HOLON_WAIT", r.stderr)
+
+    def test_the_launcher_is_clean_shell(self):
+        self.assertEqual(subprocess.run(["/bin/bash", "-n", HOLON], capture_output=True).returncode, 0)
+        self.assertTrue(os.access(HOLON, os.X_OK))
+        if shutil.which("shellcheck"):
+            r = subprocess.run(["shellcheck", "-S", "warning", HOLON], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -28,6 +28,8 @@
 #                            (any language); default by class
 #   --voice-endpoint <url>   a transcription service elsewhere instead
 #   --no-voice               no ears: a deck you type to
+# The look — what the dashboard wears until someone chooses in the page:
+#   --theme <name>     plain (the default), or a look in ambient/themes: yako
 # Reach:
 #   --lan              publish the harness on every interface (see warning)
 #   --bind <addr>      also publish the harness on one address, e.g. a wired link
@@ -40,6 +42,7 @@
 #      VOICE_DIR  VOICE_LANG  HOLON_VOICE_MIRROR  PRE_SRC (a PRE checkout)
 #      PRE_REF  HOLON_EXTRA_ORIGINS (browser origins allowed at the harness)
 #      HOLON_TURN_WAIT (180: seconds the closing check waits for a first answer)
+#      HOLON_THEME (the same as --theme)
 #
 # Written for bash 3.2, because that is what macOS ships.
 # ─────────────────────────────────────────────────────────────────────
@@ -56,6 +59,7 @@ usage() { sed -n '2,/^# Written for bash/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,
 INSTALL_DOCKER=0 LAN=0 MIND=0 DRY_RUN=0 NO_VOICE=0
 ENGINE_CHOICE="" ENDPOINT_URL="" MODEL_CHOICE="" BIND_ADDR=""
 CLASS_CHOICE="" ACCEL_CHOICE="" NET_CHOICE="" VOICE_ENDPOINT="" VOICE_CHOICE="${VOICE_MODEL:-}"
+THEME="${HOLON_THEME:-plain}"
 need() { [[ $# -ge 2 ]] || die "$1 needs a value"; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -73,6 +77,7 @@ while [[ $# -gt 0 ]]; do
     --no-voice) NO_VOICE=1; shift ;;
     --voice-model)    need "$@"; VOICE_CHOICE="$2"; shift 2 ;;
     --voice-endpoint) need "$@"; VOICE_ENDPOINT="$2"; shift 2 ;;
+    --theme)    need "$@"; THEME="$2"; shift 2 ;;
     --dry-run)  DRY_RUN=1; shift ;;
     -h|--help)  usage; exit 0 ;;
     *) die "unknown argument: $1 (try --help)" ;;
@@ -90,6 +95,14 @@ sources=0
 case "$CLASS_CHOICE" in ""|thin|mid|full) ;; *) die "unknown --class: $CLASS_CHOICE (thin, mid, full)" ;; esac
 case "$ACCEL_CHOICE" in ""|cpu|cuda|vulkan) ;; nvidia) ACCEL_CHOICE=cuda ;; *) die "unknown --accel: $ACCEL_CHOICE (cpu, cuda, vulkan)" ;; esac
 case "$NET_CHOICE" in ""|bridge|host) ;; *) die "unknown --net: $NET_CHOICE (bridge, host)" ;; esac
+# A look is a stylesheet this deck carries; anything else is refused here
+# rather than quietly ignored by the dashboard later.
+looks() { local f n out="plain"; for f in "$HERE"/ambient/themes/*.css; do [[ -f "$f" ]] || continue; n="${f##*/}"; out="$out, ${n%.css}"; done; echo "$out"; }
+case "$THEME" in
+  plain) ;;
+  ""|*[!a-z0-9-]*|[!a-z]*) die "unknown --theme: $THEME (this deck has: $(looks))" ;;
+  *) [[ -f "$HERE/ambient/themes/$THEME.css" ]] || die "unknown --theme: $THEME (this deck has: $(looks))" ;;
+esac
 
 PORT="${PRE_WEB_PORT:-7749}"
 AMBIENT="${AMBIENT_PORT:-7750}"
@@ -691,10 +704,11 @@ if [[ $DRY_RUN -eq 1 ]]; then
     *)        echo "  voice:     $VOICE_NAME (~$(voice_mb "$VOICE_MODEL") MB, fetched once into $VOICE_DIR)" ;;
   esac
   echo "  harness:   $BIND:$PORT${BIND_ALSO:+ and $BIND_ALSO:$PORT}      ambient: 127.0.0.1:$AMBIENT"
+  echo "  look:      $THEME"
   echo "  profiles:  $PROFILES"
   echo "  compose:   $COMPOSE_FILES"
   echo "  PRE from:  $PRE_FROM"
-  echo "PLAN engine=${ENGINE_NAME:-none} url=${ENGINE_URL:-} model=${ENGINE_MODEL:-} bind=$REACH profiles=${PROFILES// /,} os=$BODY_OS arch=$BODY_ARCH class=$BODY_CLASS net=$NET accel=$ACCEL voice=$voice_plan voice_url=${VOICE_URL:-} mind_image=$MIND_IMAGE mind_ctx=$MIND_CTX compose=$COMPOSE_FILES"
+  echo "PLAN engine=${ENGINE_NAME:-none} url=${ENGINE_URL:-} model=${ENGINE_MODEL:-} bind=$REACH profiles=${PROFILES// /,} os=$BODY_OS arch=$BODY_ARCH class=$BODY_CLASS net=$NET accel=$ACCEL voice=$voice_plan voice_url=${VOICE_URL:-} mind_image=$MIND_IMAGE mind_ctx=$MIND_CTX compose=$COMPOSE_FILES theme=$THEME"
   exit 0
 fi
 
@@ -802,6 +816,7 @@ VOICE_LANG=$VOICE_LANG
 VOICE_THREADS=$VOICE_THREADS
 VOICE_URL=$VOICE_URL
 VOICE_NAME="$VOICE_NAME"
+HOLON_THEME=$THEME
 ENV
 
 # ── Bring up the deck ────────────────────────────────────────────────
@@ -901,6 +916,7 @@ echo "│ body:     $BODY_OS/$BODY_ARCH · ${BODY_RAM} GB · $BODY_CORES cores �
 echo "│ harness:  http://$HEALTH_HOST:$PORT   (PRE web GUI)"
 [[ "$REACH" == "127.0.0.1" ]] || echo "│           and on $REACH:$PORT — beyond this machine, with no login"
 echo "│ ambient:  http://127.0.0.1:$AMBIENT   (the dashboard)"
+[[ "$THEME" == "plain" ]] || echo "│           wearing $THEME, until someone chooses another look in its settings"
 if [[ -n "$ENGINE_URL" ]]; then
   echo "│ mind:     $ENGINE_MODEL"
   echo "│           via $(engine_label "$ENGINE_NAME") at $ENGINE_URL"
@@ -929,8 +945,9 @@ else
   fi
 fi
 echo "│"
-echo "│ talk:     python3 $REPO_ROOT/deck/holon_deck.py"
-echo "│ check:    python3 $REPO_ROOT/deck/holon_deck.py --doctor"
+echo "│ open:     $REPO_ROOT/holon          (the dashboard, full-screen)"
+echo "│ talk:     $REPO_ROOT/holon talk     (in this terminal)"
+echo "│ check:    $REPO_ROOT/holon doctor"
 echo "└──────────────────────────────────────────────────"
 
 if [[ -z "$ENGINE_URL" ]]; then

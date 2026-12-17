@@ -8,6 +8,11 @@ key. The browser talks to the harness directly over WebSocket; this server
 hands the page its connection details and the deck's identity, keeps the
 deck's few interface settings, and carries speech to the deck's ears.
 
+The page has one look of its own — plain — and may wear another: a theme is
+a stylesheet and an optional script in themes/, written into the page when
+it is served. A theme changes how the deck looks, never what it does: the
+plain page underneath is the whole deck, and stays the default.
+
 It answers only to its own machine. Requests whose Host header is not a
 loopback name are refused — that is what stops a page elsewhere on the web
 from reaching it by pointing a DNS name at 127.0.0.1 — and the page may not
@@ -15,10 +20,11 @@ be framed, so an approve button cannot be dressed up as something else.
 Requests that change or carry something (settings, audio) must also come
 from this page itself, not from another site open in the same browser.
 
-  GET  /            the page
+  GET  /            the page (?theme=<name> to try a look without keeping it)
   GET  /identity    what the deck is, and what mind it carries
   GET  /voice       whether the deck has ears right now
-  GET  /settings    interface settings (the talk key, what releasing it does)
+  GET  /settings    interface settings (the talk key, what releasing it does,
+                    the look)
   PUT  /settings    change them
   POST /transcribe  a WAV recording in, {"text": ...} out
 
@@ -37,6 +43,8 @@ Env:
   HOLON_STT_MODEL      "model" field sent with each request (default whisper-1;
                        whisper.cpp ignores it)
   HOLON_SETTINGS_FILE  where settings live (default /var/lib/holon/settings.json)
+  HOLON_THEME          the look a deck starts with, until someone chooses one
+                       in the page (default plain)
   HOLON_TOKEN_FILE     bearer token file; only matters if the harness enforces one
   HOLON_IDENTITY_FILE  the deck's self-description (default ~/.pre/holon-deck.json)
 """
@@ -66,6 +74,9 @@ STT_TIMEOUT = float(os.environ.get("HOLON_STT_TIMEOUT", "60"))
 ALLOWED_HOSTS = {"localhost", "127.0.0.1"} | {
     h.strip().lower() for h in os.environ.get("AMBIENT_HOSTS", "").split(",") if h.strip()}
 SESSION = "web:general"  # the harness's default conversation — shared with its own GUI
+THEME_DIR = os.path.join(HERE, "themes")
+THEME_NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")
+PLAIN = "plain"          # the page as it is, with nothing added
 
 # A minute of 16 kHz mono speech is under 2 MiB; nothing longer is a
 # push-to-talk utterance.
@@ -78,6 +89,7 @@ MAX_SETTINGS = 4096
 DEFAULT_SETTINGS = {
     "ptt": {"code": "Space", "ctrl": True, "alt": False, "shift": False, "meta": False},
     "ptt_release": "send",   # "send": the utterance ships on release; "fill": it lands in the box
+    "theme": PLAIN,          # or the name of a theme in themes/
 }
 MODIFIERS = ("ctrl", "alt", "shift", "meta")
 KEY_CODE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,31}")
@@ -114,6 +126,62 @@ def read_identity():
     return read_json(IDENTITY_PATH)
 
 
+# ── themes ─────────────────────────────────────────────────────────────
+# themes/<name>.css is the look; themes/<name>.js, if there is one, may
+# rearrange the page and draw on it. Both are written into the page under
+# its own nonce, so the content policy stays as strict as it is for the
+# plain page: nothing is loaded by address, from here or anywhere else.
+
+def themes():
+    """{name: label} for every look this deck can wear, plain first."""
+    found = {PLAIN: PLAIN}
+    try:
+        names = sorted(os.listdir(THEME_DIR))
+    except OSError:
+        names = []
+    for name in names:
+        stem, ext = os.path.splitext(name)
+        if ext != ".css" or not THEME_NAME.fullmatch(stem) or stem == PLAIN:
+            continue
+        label = stem
+        try:
+            with open(os.path.join(THEME_DIR, name), encoding="utf-8") as f:
+                # The first line may name the theme:  /* label: 夜光 yakō */
+                m = re.match(r"\s*/\*\s*label:\s*(.{1,40}?)\s*\*/", f.readline())
+            if m:
+                label = m.group(1)
+        except (OSError, ValueError):
+            continue
+        found[stem] = label
+    return found
+
+
+def default_theme():
+    name = os.environ.get("HOLON_THEME", "").strip().lower()
+    return name if name in themes() else PLAIN
+
+
+def theme_parts(name):
+    """(css, js) of a theme, or two empty strings for plain — and for a
+    theme that is missing, unreadable, or could close the tag it is written
+    into. A look that cannot be worn safely is not worn."""
+    if name == PLAIN or name not in themes():
+        return "", ""
+    parts = []
+    for ext, closer in ((".css", "</style"), (".js", "</script")):
+        try:
+            with open(os.path.join(THEME_DIR, name + ext), encoding="utf-8") as f:
+                text = f.read()
+        except FileNotFoundError:
+            text = ""
+        except (OSError, ValueError):
+            return "", ""
+        if closer in text.lower() or "<!--" in text:
+            return "", ""
+        parts.append(text)
+    return parts[0], parts[1]
+
+
 def live_provider():
     """What the harness is wired to right now — it may have been changed in
     its GUI since the deck booted."""
@@ -140,6 +208,11 @@ def clean_settings(raw):
     if not isinstance(raw, dict):
         raise ValueError("settings must be a JSON object")
     out = json.loads(json.dumps(DEFAULT_SETTINGS))
+    out["theme"] = default_theme()
+    if "theme" in raw:
+        if not isinstance(raw["theme"], str) or raw["theme"] not in themes():
+            raise ValueError("this deck has no look by that name (it has: " + ", ".join(themes()) + ")")
+        out["theme"] = raw["theme"]
     if "ptt" in raw:
         ptt = raw["ptt"]
         if not isinstance(ptt, dict) or not isinstance(ptt.get("code"), str):
@@ -161,10 +234,13 @@ def clean_settings(raw):
 
 
 def load_settings():
+    stored = read_json(SETTINGS_PATH)
+    if stored.get("theme") not in themes():
+        stored.pop("theme", None)                 # a theme that was removed: back to the deck's default
     try:
-        return clean_settings(read_json(SETTINGS_PATH))
+        return clean_settings(stored)
     except ValueError:
-        return json.loads(json.dumps(DEFAULT_SETTINGS))   # a damaged file is not a broken deck
+        return clean_settings({})                 # a damaged file is not a broken deck
 
 
 # One change at a time. Each request has a thread of its own, and a change is
@@ -196,8 +272,11 @@ def change_settings(change):
     if not isinstance(change, dict):
         raise ValueError("settings must be a JSON object")
     with SETTINGS_LOCK:
+        chosen = "theme" in change or read_json(SETTINGS_PATH).get("theme") in themes()
         settings = clean_settings({**load_settings(), **change})
-        save_settings(settings)
+        # A look nobody has chosen is not written down: the deck's default
+        # (HOLON_THEME) keeps deciding it until somebody does.
+        save_settings(settings if chosen else {k: v for k, v in settings.items() if k != "theme"})
     return settings
 
 
@@ -330,9 +409,9 @@ class Handler(BaseHTTPRequestHandler):
         host = self._host()
         if host is None:
             return
-        path = self.path.split("?", 1)[0]
+        path, _, query = self.path.partition("?")
         if path in ("/", "/index.html"):
-            self._page(host)
+            self._page(host, urllib.parse.parse_qs(query).get("theme", [""])[0])
         elif path == "/identity":
             identity = read_identity()
             self._json(200, {"deck": identity.get("deck"), "body": identity.get("body"),
@@ -405,7 +484,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, {"text": text})
 
     # ── the page ──
-    def _page(self, host):
+    def _page(self, host, try_theme=""):
         try:
             with open(os.path.join(HERE, "index.html"), encoding="utf-8") as f:
                 page = f.read()
@@ -413,12 +492,26 @@ class Handler(BaseHTTPRequestHandler):
             self._send(500, "text/plain; charset=utf-8", b"holon: index.html is missing\n")
             return
         token = read_token()
+        settings, looks = load_settings(), themes()
+        # ?theme= tries a look for this one page load; the deck's setting stands.
+        theme = try_theme if try_theme in looks else settings["theme"]
+        css, script = theme_parts(theme)
+        if not css:
+            theme = PLAIN
         config = {"ws": f"ws://{host}:{PRE_PORT}/" + (f"?token={token}" if token else ""),
-                  "session": SESSION, "settings": load_settings()}
+                  "session": SESSION, "settings": settings, "theme": theme,
+                  "themes": [{"name": name, "label": label} for name, label in looks.items()]}
         nonce = secrets.token_urlsafe(16)
-        # "</" cannot appear inside a <script>; nothing else in JSON can end one.
-        page = page.replace("/*HOLON_CONFIG*/null", json.dumps(config).replace("</", "<\\/"))
-        page = page.replace("__NONCE__", nonce)
+        fill = {
+            # "</" cannot appear inside a <script>; nothing else in JSON can end one.
+            "/*HOLON_CONFIG*/null": json.dumps(config).replace("</", "<\\/"),
+            "/*HOLON_THEME_CSS*/": css,
+            "/*HOLON_THEME_JS*/": script,
+            "__NONCE__": nonce,
+        }
+        # One pass over the template: what is written in is never read again
+        # for further marks.
+        page = re.sub("|".join(re.escape(mark) for mark in fill), lambda m: fill[m.group(0)], page)
         csp = ("default-src 'none'; "
                f"script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; "
                f"connect-src 'self' ws://{host}:{PRE_PORT}; "

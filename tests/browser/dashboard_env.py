@@ -17,6 +17,8 @@ os.environ.update(AMBIENT_PRE_PORT=str(pre.port), AMBIENT_HARNESS=f"http://127.0
                   HOLON_TOKEN_FILE="/nonexistent", HOLON_IDENTITY_FILE="/nonexistent",
                   HOLON_STT_URL=ears.url, HOLON_STT_NAME="whisper.cpp · fake",
                   HOLON_SETTINGS_FILE=os.path.join(state, "settings.json"))
+if os.environ.get("HOLON_DASH_THEME"):          # the whole run, wearing a look
+    os.environ["HOLON_THEME"] = os.environ["HOLON_DASH_THEME"]
 import server
 httpd = server.serve(0, "127.0.0.1")
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -55,8 +57,11 @@ class Spy(BaseHTTPRequestHandler):
             server.STT_URL = ears.url
             data = True
         elif url.path == "/settings-file":
-            with open(server.SETTINGS_PATH) as f:
-                data = json.load(f)
+            try:
+                with open(server.SETTINGS_PATH) as f:
+                    data = json.load(f)
+            except OSError:
+                data = None
         else:
             data = pre.received
         body = json.dumps(data).encode()

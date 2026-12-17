@@ -1,0 +1,353 @@
+/* label: 夜光 yakō */
+/*
+  夜光 (yakō, "night glow") — the deck as a late-1980s anime cockpit display:
+  phosphor on near-black, scanlines, dot-matrix kanji, hard neon, and one
+  large control in the middle of it.
+
+  Everything here is dress. The plain page underneath is the whole deck;
+  yako.js moves its parts into this layout and draws around them, and
+  every rule below applies only once it has (body[data-theme="yako"]).
+
+  Nothing is fetched: no fonts, no images. The type is whatever the machine
+  has, and every number on screen is one the deck measured.
+*/
+
+body[data-theme="yako"] {
+  --yk-bg: #05060c; --yk-deep: #080a14; --yk-panel: #0a0d1a; --yk-line: #1c2647;
+  --yk-ink: #d9e4ff; --yk-dim: #6c7aa8; --yk-faint: #38436b;
+  --yk-cy: #36e6ff; --yk-mg: #ff3d8b; --yk-am: #ffb02e; --yk-gr: #5dff9e;
+  --yk-vi: #b48cff; --yk-rd: #ff4438;
+  --yk-p: var(--yk-dim);            /* the colour of the present state; set by yako.js */
+  --yk-jp: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", "Noto Sans JP",
+           "Yu Gothic", "Meiryo", sans-serif;
+  --yk-tech: "DIN Condensed", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow",
+             "Helvetica Neue", sans-serif;
+  --yk-mono: ui-monospace, "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
+  --bg: var(--yk-bg); --panel: var(--yk-panel); --ink: var(--yk-ink); --dim: var(--yk-dim);
+  --accent: var(--yk-cy); --line: var(--yk-line); --ask: var(--yk-rd); --act: var(--yk-vi);
+
+  display: block; height: 100%; overflow: hidden;
+  background:
+    radial-gradient(120% 80% at 22% 38%, rgba(54, 230, 255, .07), transparent 60%),
+    radial-gradient(90% 70% at 85% 100%, rgba(255, 61, 139, .08), transparent 60%),
+    var(--yk-bg);
+  color: var(--yk-ink);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* The tube: scanlines over everything, and a darker rim. Neither takes a click. */
+body[data-theme="yako"]::before, body[data-theme="yako"]::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 40;
+}
+body[data-theme="yako"]::before {
+  background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, .26) 0, rgba(0, 0, 0, .26) 1px, transparent 1px, transparent 3px);
+}
+body[data-theme="yako"]::after {
+  background: radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, .55) 100%);
+}
+
+body[data-theme="yako"] > header { display: none; }       /* its parts live in the top bar now */
+body[data-theme="yako"] #yk {
+  height: 100%; display: grid; gap: 0 1.1rem; padding: 0 1.2rem;
+  grid-template-columns: 17.5rem minmax(0, 1.3fr) minmax(23rem, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "top top top" "side core comm" "foot foot foot";
+}
+/* Each of the three panels sits under a heading of the same cut. */
+body[data-theme="yako"] .yk-head {
+  display: flex; align-items: baseline; gap: .6rem; padding: 0 .1rem .45rem; border-bottom: 1px solid var(--yk-line);
+  font: 700 .66rem/1 var(--yk-tech); letter-spacing: .26em; color: var(--yk-dim); text-transform: uppercase;
+  position: relative; z-index: 1; flex-shrink: 0;
+}
+body[data-theme="yako"] .yk-head b { font: 800 .86rem/1 var(--yk-jp); letter-spacing: .1em; color: var(--yk-mg); }
+body[data-theme="yako"] .yk-head i { margin-left: auto; font: normal .62rem/1 var(--yk-mono); letter-spacing: .08em; color: var(--yk-dim); text-transform: none; }
+
+/* ── top bar ───────────────────────────────────────────────────────── */
+body[data-theme="yako"] .yk-top {
+  grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  padding: .7rem 0 .6rem; border-bottom: 1px solid var(--yk-line); position: relative;
+}
+body[data-theme="yako"] .yk-top::after {       /* a ruler under the bar */
+  content: ""; position: absolute; left: 0; right: 0; bottom: -5px; height: 4px;
+  background: repeating-linear-gradient(to right, var(--yk-faint) 0, var(--yk-faint) 1px, transparent 1px, transparent 12px);
+  opacity: .7;
+}
+body[data-theme="yako"] .yk-brand { display: flex; align-items: flex-end; gap: .8rem; min-width: 0; }
+body[data-theme="yako"] .yk-logo {
+  display: block; transform: skewX(-9deg); transform-origin: bottom left;
+  filter: drop-shadow(0 0 7px rgba(255, 61, 139, .7));
+}
+body[data-theme="yako"] .yk-word {
+  font: 700 1.05rem/1 var(--yk-tech); letter-spacing: .42em; color: var(--yk-ink); padding-bottom: .12rem;
+}
+body[data-theme="yako"] .yk-serial {
+  font: .66rem/1.2 var(--yk-mono); color: var(--yk-dim); letter-spacing: .06em; padding-bottom: .16rem;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+body[data-theme="yako"] .yk-topright { display: flex; align-items: center; gap: 1rem; min-width: 0; }
+body[data-theme="yako"] .yk-topright > :not(#presence) { flex-shrink: 0; }
+body[data-theme="yako"] .yk-clock { font: 1.05rem/1 var(--yk-mono); letter-spacing: .08em; color: var(--yk-ink); }
+body[data-theme="yako"] .yk-date { font: .66rem/1 var(--yk-mono); color: var(--yk-dim); letter-spacing: .08em; }
+body[data-theme="yako"] .yk-date b { font-family: var(--yk-jp); font-weight: 700; color: var(--yk-ink); }
+body[data-theme="yako"] #presence {
+  font: .7rem/1 var(--yk-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--yk-dim);
+  border: 1px solid var(--yk-p); padding: .34rem .6rem; gap: .45rem; max-width: 26rem; min-width: 0;
+  background: rgba(10, 13, 26, .8);
+}
+body[data-theme="yako"] #presence #dot { background: var(--yk-p); opacity: 1; border-radius: 0; box-shadow: 0 0 8px var(--yk-p); }
+body[data-theme="yako"] #presence #state { color: var(--yk-p) !important; }
+body[data-theme="yako"] #presence #mind { text-transform: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body[data-theme="yako"] #yk-full {
+  font: 700 .68rem/1 var(--yk-tech); letter-spacing: .16em; color: var(--yk-dim); background: none; cursor: pointer;
+  border: 1px solid var(--yk-line); padding: .38rem .55rem;
+}
+body[data-theme="yako"] #yk-full b { font-family: var(--yk-jp); letter-spacing: .05em; margin-right: .35em; }
+body[data-theme="yako"] #yk-full:hover { color: var(--yk-cy); border-color: var(--yk-cy); }
+
+/* ── the core: one large control ──────────────────────────────────── */
+body[data-theme="yako"] .yk-core {
+  grid-area: core; min-height: 0; display: flex; flex-direction: column; align-items: stretch;
+  padding: 1rem 0 .8rem; gap: .6rem; position: relative; overflow: hidden;
+}
+body[data-theme="yako"] .yk-core::before {    /* a floor of light running to a horizon */
+  content: ""; position: absolute; left: -40%; right: -40%; bottom: -2%; height: 46%; z-index: 0;
+  background:
+    repeating-linear-gradient(to right, rgba(255, 61, 139, .6) 0, rgba(255, 61, 139, .6) 1px, transparent 1px, transparent 2.6rem),
+    repeating-linear-gradient(to bottom, rgba(255, 61, 139, .6) 0, rgba(255, 61, 139, .6) 1px, transparent 1px, transparent 2.6rem);
+  transform: perspective(26rem) rotateX(68deg); transform-origin: bottom center;
+  -webkit-mask-image: linear-gradient(to top, #000 0, transparent 92%); mask-image: linear-gradient(to top, #000 0, transparent 92%);
+  opacity: .55; pointer-events: none;
+}
+body[data-theme="yako"] .yk-stage {
+  position: relative; z-index: 1; flex: 1 1 auto; min-height: 12rem; display: grid; place-items: center;
+}
+body[data-theme="yako"] #yk-ring { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+body[data-theme="yako"] .yk-readout {
+  position: relative; z-index: 2; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: .55rem;
+}
+body[data-theme="yako"] #yk-kanji { display: block; filter: drop-shadow(0 0 9px var(--yk-p)); }
+body[data-theme="yako"] #yk-en {
+  font: 700 .82rem/1 var(--yk-tech); letter-spacing: .5em; text-indent: .5em; text-transform: uppercase; color: var(--yk-p);
+}
+body[data-theme="yako"] .yk-small { gap: .35rem; }
+body[data-theme="yako"] .yk-small #yk-sub { display: none; }       /* the talk bar under the ring says it */
+body[data-theme="yako"] .yk-small #yk-en { font-size: .68rem; letter-spacing: .4em; text-indent: .4em; }
+body[data-theme="yako"] #yk-sub {
+  font: .64rem/1.3 var(--yk-mono); letter-spacing: .08em; color: var(--yk-dim); text-align: center; max-width: 16rem;
+}
+/* The talk button, grown to the size of the ring: hold it and speak. */
+body[data-theme="yako"] #mic {
+  position: absolute; z-index: 3; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: var(--yk-hit, 16rem); height: var(--yk-hit, 16rem); min-width: 0; padding: 0; border-radius: 50%;
+  background: none; border: 1px solid transparent; color: transparent; cursor: pointer;
+  align-items: flex-end; -webkit-tap-highlight-color: transparent;
+}
+body[data-theme="yako"] #mic svg { width: 1.15rem; height: 1.15rem; margin-bottom: 9%; color: var(--yk-dim); stroke: currentColor; }
+body[data-theme="yako"] #mic:hover svg, body[data-theme="yako"] #mic:focus-visible svg { color: var(--yk-cy); }
+body[data-theme="yako"] #mic:focus-visible { outline: none; border-color: var(--yk-cy); }
+body[data-theme="yako"] #mic.live, body[data-theme="yako"] #mic.live:hover { background: none; border-color: transparent; }
+body[data-theme="yako"] #mic.live svg { color: var(--yk-mg); filter: drop-shadow(0 0 6px var(--yk-mg)); }
+body[data-theme="yako"] #mic.deaf { opacity: 1; cursor: default; }
+body[data-theme="yako"] #mic.deaf svg { color: var(--yk-faint); }
+
+/* The annunciator: every presence there is, and the one that is lit. */
+body[data-theme="yako"] .yk-ann { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .3rem; }
+body[data-theme="yako"] .yk-ann span {
+  display: flex; flex-direction: column; align-items: center; gap: .28rem; padding: .4rem .1rem .36rem;
+  border: 1px solid var(--yk-line); background: rgba(8, 10, 20, .86); color: var(--yk-faint);
+  font: 700 .56rem/1 var(--yk-tech); letter-spacing: .16em; text-transform: uppercase; white-space: nowrap; overflow: hidden;
+}
+body[data-theme="yako"] .yk-ann b { font: 700 .76rem/1 var(--yk-jp); letter-spacing: .04em; }
+body[data-theme="yako"] .yk-ann span.on {
+  color: var(--c); border-color: var(--c); background: color-mix(in srgb, var(--c) 13%, #05060c);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--c) 35%, transparent), inset 0 0 10px color-mix(in srgb, var(--c) 16%, transparent);
+  text-shadow: 0 0 8px var(--c);
+}
+
+body[data-theme="yako"] #talkbar {
+  position: relative; z-index: 1; width: auto; max-width: none; margin: 0; padding: .1rem .2rem 0;
+  font: .7rem/1.5 var(--yk-mono); letter-spacing: .06em; color: var(--yk-dim); align-items: center;
+}
+body[data-theme="yako"] #talkhint::before { content: "通話 "; font-family: var(--yk-jp); font-weight: 700; color: var(--yk-faint); }
+body[data-theme="yako"] #talkhint.live { color: var(--yk-mg); }
+body[data-theme="yako"] #talkhint.warn { color: var(--yk-am); }
+body[data-theme="yako"] #talkbar button, body[data-theme="yako"] #settings button {
+  font: 700 .68rem/1 var(--yk-tech); letter-spacing: .16em; text-transform: uppercase; text-decoration: none;
+  color: var(--yk-dim); border: 1px solid var(--yk-line); padding: .34rem .55rem;
+}
+body[data-theme="yako"] #talkset::before { content: "設定 "; font-family: var(--yk-jp); letter-spacing: .05em; }
+body[data-theme="yako"] #talkbar button:hover, body[data-theme="yako"] #settings button:hover { color: var(--yk-cy); border-color: var(--yk-cy); }
+body[data-theme="yako"] kbd {
+  font: .92em var(--yk-mono); color: var(--yk-cy); background: rgba(54, 230, 255, .08);
+  border: 1px solid rgba(54, 230, 255, .45); border-radius: 0; padding: .05rem .4rem;
+}
+
+/* ── readouts: what the deck measured of itself ───────────────────── */
+body[data-theme="yako"] .yk-side { grid-area: side; min-height: 0; display: flex; flex-direction: column; padding: 1rem 0 .8rem; overflow: hidden; }
+body[data-theme="yako"] .yk-gauges { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; align-content: start; padding-top: .8rem; min-height: 0; }
+body[data-theme="yako"] .yk-g {
+  background: var(--yk-line); padding: 1px; min-width: 0;
+  clip-path: polygon(0 0, calc(100% - .7rem) 0, 100% .7rem, 100% 100%, .7rem 100%, 0 calc(100% - .7rem));
+}
+body[data-theme="yako"] .yk-g > div {
+  background: rgba(8, 10, 20, .94); padding: .5rem .65rem .55rem; height: 100%;
+  clip-path: polygon(0 0, calc(100% - .7rem) 0, 100% .7rem, 100% 100%, .7rem 100%, 0 calc(100% - .7rem));
+}
+body[data-theme="yako"] .yk-g h3 {
+  display: flex; align-items: baseline; gap: .45rem; margin-bottom: .35rem;
+  font: 700 .66rem/1 var(--yk-tech); letter-spacing: .26em; color: var(--yk-dim); text-transform: uppercase;
+}
+body[data-theme="yako"] .yk-g h3 b { font: 800 .82rem/1 var(--yk-jp); letter-spacing: .08em; color: var(--yk-cy); }
+body[data-theme="yako"] .yk-g h3 i { margin-left: auto; font: normal .6rem/1 var(--yk-mono); letter-spacing: .08em; color: var(--yk-faint); }
+body[data-theme="yako"] .yk-g[data-ok="no"] h3 b, body[data-theme="yako"] .yk-g[data-ok="no"] h3 i { color: var(--yk-rd); }
+body[data-theme="yako"] .yk-g[data-ok="warn"] h3 b, body[data-theme="yako"] .yk-g[data-ok="warn"] h3 i { color: var(--yk-am); }
+body[data-theme="yako"] .yk-g dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .12rem .6rem; font: .68rem/1.35 var(--yk-mono); }
+body[data-theme="yako"] .yk-g dt { color: var(--yk-faint); letter-spacing: .1em; }
+body[data-theme="yako"] .yk-g dd { color: var(--yk-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body[data-theme="yako"] .yk-g .yk-big {
+  font: .76rem/1.25 var(--yk-mono); color: var(--yk-ink); margin-bottom: .3rem; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+body[data-theme="yako"] .yk-bar { height: .38rem; margin-top: .4rem; background: rgba(28, 38, 71, .8); position: relative; overflow: hidden; }
+body[data-theme="yako"] .yk-bar i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--yk-cy); box-shadow: 0 0 8px var(--yk-cy); transition: width .25s linear; }
+body[data-theme="yako"] .yk-bar::after {      /* a bar made of cells, not a smooth one */
+  content: ""; position: absolute; inset: 0;
+  background: repeating-linear-gradient(to right, transparent 0, transparent 5px, var(--yk-deep) 5px, var(--yk-deep) 7px);
+}
+body[data-theme="yako"] .yk-bar.hot i { background: var(--yk-mg); box-shadow: 0 0 8px var(--yk-mg); transition: width .06s linear; }
+body[data-theme="yako"] .yk-bar.full i { background: var(--yk-am); box-shadow: 0 0 8px var(--yk-am); }
+body[data-theme="yako"] .yk-minds ul { list-style: none; margin: 0; padding: 0; font: .66rem/1.5 var(--yk-mono); color: var(--yk-dim); }
+body[data-theme="yako"] .yk-minds li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 1.1em; position: relative; }
+body[data-theme="yako"] .yk-minds li.on { color: var(--yk-cy); }
+body[data-theme="yako"] .yk-minds li.on::before { content: "▶"; position: absolute; left: 0; color: var(--yk-mg); font-size: .8em; top: .15em; }
+body[data-theme="yako"] .yk-minds li.more { color: var(--yk-faint); }
+
+/* ── the conversation ─────────────────────────────────────────────── */
+body[data-theme="yako"] .yk-comm {
+  grid-area: comm; min-height: 0; display: flex; flex-direction: column; padding: 1rem 0 .8rem;
+}
+body[data-theme="yako"] main {
+  width: auto; max-width: none; flex: 1; min-height: 0; padding: 1rem .9rem 1rem .1rem; gap: .95rem;
+  scrollbar-width: thin; scrollbar-color: var(--yk-line) transparent;
+}
+body[data-theme="yako"] .turn { font-size: 1rem; line-height: 1.62; color: var(--yk-ink); max-width: 52rem;
+                                  border-left: 2px solid rgba(54, 230, 255, .35); padding-left: .85rem; }
+body[data-theme="yako"] .turn.streaming { border-left-color: var(--yk-gr); }
+body[data-theme="yako"] .turn.streaming::after { content: "█"; color: var(--yk-gr); }
+body[data-theme="yako"] .turn.you {
+  align-self: flex-start; text-align: left; max-width: 52rem; color: var(--yk-cy); font: .86rem/1.5 var(--yk-mono);
+  border-left: 0; padding-left: 1.25em; text-indent: -1.25em;      /* the mark hangs; the words line up */
+}
+body[data-theme="yako"] .turn.you::before { content: "▶ "; color: var(--yk-mg); }
+body[data-theme="yako"] .turn.old { opacity: .5; }
+body[data-theme="yako"] .turn strong { color: #fff; }
+body[data-theme="yako"] .turn code { background: rgba(54, 230, 255, .08); color: var(--yk-cy); border-radius: 0; }
+body[data-theme="yako"] .turn pre { background: var(--yk-deep); border: 1px solid var(--yk-line); border-left: 2px solid var(--yk-vi); border-radius: 0; }
+body[data-theme="yako"] .turn pre code { background: none; color: var(--yk-ink); }
+body[data-theme="yako"] .turn blockquote { border-left: 2px solid var(--yk-faint); color: var(--yk-dim); }
+body[data-theme="yako"] .turn a { color: var(--yk-cy); }
+body[data-theme="yako"] .meta { font: .68rem/1.5 var(--yk-mono); color: var(--yk-faint); letter-spacing: .03em; }
+body[data-theme="yako"] .meta.tool { color: var(--yk-vi); }
+body[data-theme="yako"] .meta.warn { color: var(--yk-am); }
+
+/* An approval is the one thing on this screen that must not be missed. */
+body[data-theme="yako"] .ask {
+  border: 1px solid var(--yk-rd); border-radius: 0; background: rgba(20, 6, 8, .92); padding: 1.3rem 1rem .85rem;
+  position: relative; max-width: 52rem; box-shadow: 0 0 24px rgba(255, 68, 56, .18);
+}
+body[data-theme="yako"] .ask::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: .5rem;
+  background: repeating-linear-gradient(-45deg, var(--yk-am) 0, var(--yk-am) .6rem, #120a02 .6rem, #120a02 1.2rem);
+}
+body[data-theme="yako"] .ask h2 { font: 700 .7rem/1 var(--yk-tech); letter-spacing: .26em; color: var(--yk-rd); }
+body[data-theme="yako"] .ask:not(.closed) h2::before { content: "承認要求 "; font: 800 .9rem/1 var(--yk-jp); letter-spacing: .08em; }
+body[data-theme="yako"] .ask .what { font: 1rem var(--yk-mono); color: #fff; }
+body[data-theme="yako"] .ask dt { color: var(--yk-dim); }
+body[data-theme="yako"] .ask .ttl { background: var(--yk-line); height: 3px; }
+body[data-theme="yako"] .ask .ttl i { background: var(--yk-am); box-shadow: 0 0 8px var(--yk-am); }
+body[data-theme="yako"] .ask button {
+  font: 700 .8rem/1 var(--yk-tech); letter-spacing: .2em; text-transform: uppercase; border-radius: 0;
+  border: 1px solid var(--yk-line); color: var(--yk-ink); padding: .6rem 1.1rem; margin-right: .7rem;
+}
+body[data-theme="yako"] .ask button.yes::before { content: "承認 "; font: 800 .9rem/1 var(--yk-jp); letter-spacing: .05em; }
+body[data-theme="yako"] .ask button.no::before { content: "拒否 "; font: 800 .9rem/1 var(--yk-jp); letter-spacing: .05em; }
+body[data-theme="yako"] .ask button.yes { border-color: var(--yk-gr); color: var(--yk-gr); }
+body[data-theme="yako"] .ask button.no { border-color: var(--yk-rd); color: var(--yk-rd); }
+body[data-theme="yako"] .ask button.yes:hover { background: var(--yk-gr); color: var(--yk-bg); border-color: var(--yk-gr); }
+body[data-theme="yako"] .ask button.no:hover { background: var(--yk-rd); color: var(--yk-bg); border-color: var(--yk-rd); }
+body[data-theme="yako"] .ask.closed { border-color: var(--yk-line); box-shadow: none; background: var(--yk-panel); }
+body[data-theme="yako"] .ask.closed::before { background: var(--yk-line); }
+body[data-theme="yako"] .ask.closed h2 { color: var(--yk-dim); }
+
+/* The line you type on. */
+body[data-theme="yako"] form {
+  width: auto; max-width: none; padding: .7rem 0 0; border-top: 1px solid var(--yk-line); gap: .6rem; align-items: stretch;
+}
+body[data-theme="yako"] form::before {
+  content: "入力"; align-self: center; font: 800 .8rem/1 var(--yk-jp); letter-spacing: .1em; color: var(--yk-mg);
+  writing-mode: vertical-rl; padding: 0 .1rem;
+}
+body[data-theme="yako"] textarea {
+  background: rgba(8, 10, 20, .9); color: var(--yk-ink); border: 1px solid var(--yk-line); border-radius: 0;
+  font: 1rem/1.4 ui-sans-serif, system-ui, sans-serif; caret-color: var(--yk-mg);
+}
+body[data-theme="yako"] textarea::placeholder { color: var(--yk-faint); }
+body[data-theme="yako"] textarea:focus { border-color: var(--yk-cy); box-shadow: 0 0 0 1px rgba(54, 230, 255, .25), 0 0 18px rgba(54, 230, 255, .12); }
+body[data-theme="yako"] #go {
+  font: 700 .74rem/1 var(--yk-tech); letter-spacing: .2em; text-transform: uppercase; border-radius: 0;
+  border: 1px solid var(--yk-cy); color: var(--yk-cy); min-width: 6.4rem; background: rgba(54, 230, 255, .06);
+}
+body[data-theme="yako"] #go::before { content: attr(data-jp) " "; font: 800 .86rem/1 var(--yk-jp); letter-spacing: .05em; }
+body[data-theme="yako"] #go:hover { background: var(--yk-cy); color: var(--yk-bg); }
+body[data-theme="yako"] #go[data-jp="中止"] { border-color: var(--yk-rd); color: var(--yk-rd); background: rgba(255, 68, 56, .06); }
+body[data-theme="yako"] #go[data-jp="中止"]:hover { background: var(--yk-rd); color: var(--yk-bg); }
+
+body[data-theme="yako"] #settings { width: auto; max-width: none; padding: .7rem 0 0; font-size: .82rem; }
+body[data-theme="yako"] #settings .panel { border: 1px solid var(--yk-line); border-radius: 0; background: rgba(8, 10, 20, .94); }
+body[data-theme="yako"] #settings .what { font: 700 .66rem/1 var(--yk-tech); letter-spacing: .2em; text-transform: uppercase; color: var(--yk-dim); }
+body[data-theme="yako"] #settings input { accent-color: var(--yk-mg); }
+body[data-theme="yako"] #settings.grabbing #bind { outline: 1px dashed var(--yk-mg); }
+
+/* ── the foot: is everything well, and what was the last turn ─────── */
+body[data-theme="yako"] .yk-foot {
+  grid-area: foot; display: flex; align-items: center; justify-content: space-between; gap: 1.2rem;
+  padding: .5rem 0 .6rem; border-top: 1px solid var(--yk-line);
+  font: .66rem/1 var(--yk-mono); letter-spacing: .08em; color: var(--yk-dim); white-space: nowrap; min-width: 0;
+}
+body[data-theme="yako"] #yk-well { display: flex; align-items: baseline; gap: .55rem; color: var(--yk-gr); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+body[data-theme="yako"] #yk-well b { font: 800 .8rem/1 var(--yk-jp); letter-spacing: .1em; }
+body[data-theme="yako"] #yk-well[data-ok="warn"] { color: var(--yk-am); }
+body[data-theme="yako"] #yk-well[data-ok="no"] { color: var(--yk-rd); animation: yk-blink 1.1s steps(1) infinite; }
+body[data-theme="yako"] #yk-last { overflow: hidden; text-overflow: ellipsis; }
+@keyframes yk-blink { 50% { opacity: .35; } }
+
+/* ── a window of middling width: the readouts go under the core ──── */
+@media (max-width: 84rem) {
+  body[data-theme="yako"] #yk { grid-template-columns: minmax(22rem, 31rem) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto;
+                                 grid-template-areas: "top top" "core comm" "side comm" "foot foot"; }
+  body[data-theme="yako"] .yk-side { padding: 0 0 .8rem; }
+  body[data-theme="yako"] .yk-side .yk-head, body[data-theme="yako"] .yk-minds { display: none; }
+  body[data-theme="yako"] .yk-gauges { grid-template-columns: 1fr 1fr; padding-top: 0; }
+  body[data-theme="yako"] .yk-core { padding-bottom: .6rem; }
+}
+/* ── a narrow window: the core on top, the readouts put away ──────── */
+@media (max-width: 62rem) {
+  body[data-theme="yako"] #yk { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(11rem, 34vh) minmax(0, 1fr) auto;
+                                 grid-template-areas: "top" "core" "comm" "foot"; }
+  body[data-theme="yako"] .yk-side, body[data-theme="yako"] .yk-ann, body[data-theme="yako"] .yk-serial, body[data-theme="yako"] .yk-date,
+  body[data-theme="yako"] .yk-word, body[data-theme="yako"] .yk-core .yk-head { display: none; }
+  body[data-theme="yako"] .yk-brand { flex-shrink: 0; }
+  body[data-theme="yako"] .yk-core { padding: .5rem 0 .3rem; }
+  body[data-theme="yako"] .yk-comm { padding-top: .4rem; }
+}
+@media (max-height: 46rem) {
+  body[data-theme="yako"] .yk-ann b { display: none; }
+  body[data-theme="yako"] .yk-minds { display: none; }
+}
+@media (max-height: 56rem) and (max-width: 84rem) {      /* short as well: the readouts keep their headline only */
+  body[data-theme="yako"] .yk-g dl { display: none; }
+  body[data-theme="yako"] .yk-g h3 { margin-bottom: .2rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body[data-theme="yako"] #yk-well[data-ok="no"] { animation: none; }
+}

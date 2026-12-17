@@ -9,6 +9,7 @@ const puppeteer = require(process.env.HOLON_PUPPETEER);
 const { spawn } = require("child_process");
 const http = require("http");
 const get = (url) => new Promise((res, rej) => http.get(url, (r) => { let b = ""; r.on("data", (c) => b += c); r.on("end", () => res(JSON.parse(b))); }).on("error", rej));
+const THEME = process.env.HOLON_DASH_THEME || "";       // run every check with the deck wearing this look
 const results = [];
 const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok   " : "  FAIL ") + name + (ok || detail === undefined ? "" : "  → " + JSON.stringify(detail))); };
 
@@ -229,6 +230,48 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
       (await hint()) === "hold V to talk" && await page.$eval('input[name="rel"][value="fill"]', (n) => n.checked), await hint());
     await page.$eval("#box", (b) => b.blur());
     check("and the ears are found again", (await hold(["KeyV"])) && (await page.$eval("#box", (b) => b.value)) === "back again", await page.$eval("#box", (b) => b.value));
+
+    // A look is dress: the same page, the same parts, somewhere else on the screen.
+    const worn = () => page.evaluate(() => document.body.dataset.theme || "plain");
+    if (THEME) {
+      check("the deck starts in the look it was given", await worn() === THEME, await worn());
+      const parts = await page.evaluate(() => ["presence", "mic", "talkbar", "log", "f", "box", "go", "settings"].map((id) =>
+        document.querySelectorAll("#" + id).length === 1 && !!document.getElementById(id).closest("#yk")));
+      check("the look moved the page's parts and replaced none", parts.every(Boolean), parts);
+      check("the plain header is put away, not left behind", await page.$eval("body > header", (n) => getComputedStyle(n).display === "none"));
+      const lit = await page.$$eval(".yk-ann .on", (ns) => ns.map((n) => n.textContent));
+      check("one lamp is lit, and it is the presence the page reports", lit.length === 1 && lit[0].endsWith(await presence()), lit);
+      const read = await page.$eval(".yk-gauges", (n) => n.innerText);
+      check("the readouts show what the deck knows", read.includes("fake-mind") && read.includes("whisper.cpp · fake") && /harness · up/i.test(read), read);
+      // This deck has no identity file: nothing was measured of its body.
+      const body = await page.$$eval(".yk-g", (ns) => ns.map((n) => n.innerText).find((t) => /BODY/.test(t)) || "");
+      check("and a dash where nothing was measured, not a number", body.includes("—") && !/\d/.test(body), body);
+      const drawn = await page.$eval("#yk-kanji", (c) => { const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; });
+      check("the state is written large", drawn > 200, drawn);
+      await page.setViewport({ width: 700, height: 800 });
+      await pause(300);
+      const fits = await page.evaluate(() => ["mic", "box", "go", "talkset"].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; }));
+      check("in a narrow window everything you act with is still on screen", fits.every(Boolean), fits);
+      await page.setViewport({ width: 900, height: 800 });
+    } else {
+      check("the plain page wears nothing", await worn() === "plain" && !(await page.$("#yk")));
+    }
+    // choosing a look, from the page
+    const choose = async (name) => {
+      if (await page.$eval("#settings", (n) => n.hidden)) await page.click("#talkset");
+      await Promise.all([page.waitForNavigation({ timeout: 8000 }), page.click(`input[name="look"][value="${name}"]`)]);
+      await until("listening");
+    };
+    const other = THEME ? "plain" : "yako";
+    check("the settings offer the looks this deck has", JSON.stringify(await page.$$eval('input[name="look"]', (ns) => ns.map((n) => n.value))) === '["plain","yako"]');
+    await choose(other);
+    check("choosing a look dresses the page", await worn() === other, await worn());
+    check("and the deck keeps the choice", (await get(spy + "/settings-file")).theme === other, await get(spy + "/settings-file"));
+    check("the talk key came through the change", (await hint()) === "hold V to talk", await hint());
+    await page.$eval("#box", (b) => b.blur());
+    check("and still talks", (await hold(["KeyV"])) && (await page.$eval("#box", (b) => b.value)) === "back again", await page.$eval("#box", (b) => b.value));
+    await choose(THEME || "plain");
+    check("choosing the first look again undoes it", await worn() === (THEME || "plain"), await worn());
 
     // The browser logs the one failed request the vanished-ears check causes on purpose.
     const unexpected = errors.filter((e) => !/status of 503/.test(e));

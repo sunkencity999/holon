@@ -1,0 +1,447 @@
+// 夜光 yakō — the layout and the drawing; the look itself is yako.css.
+//
+// This script moves the plain page's own parts into a cockpit layout and
+// draws around them. It adds no behaviour: the box, the talk button, the
+// approvals and the settings are the page's, handlers and all, only somewhere
+// else on the screen. It learns what to show from the page's holon:* events.
+//
+// Every figure it shows is one the deck measured or the harness reported.
+// Where there is nothing to show it shows a dash, never a made-up number.
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const make = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  };
+  const JP = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", "Noto Sans JP", "Yu Gothic", "Meiryo", sans-serif';
+  // One colour and one word per presence: the page's vocabulary, restated.
+  const HUE = { offline: "#6c7aa8", listening: "#36e6ff", hearing: "#ff3d8b", thinking: "#ffb02e",
+                speaking: "#5dff9e", acting: "#b48cff", asking: "#ff4438" };
+  const WORD = { offline: "回線断", listening: "待機中", hearing: "聴取中", thinking: "思考中",
+                 speaking: "応答中", acting: "実行中", asking: "承認待ち" };
+  const FAINT = "#38436b";
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const rgba = (hex, a) => { const [r, g, b] = rgb(hex); return `rgba(${r}, ${g}, ${b}, ${a})`; };
+  const num = (n) => (typeof n === "number" && isFinite(n) ? n.toLocaleString("en-US") : "—");
+  const dash = (v) => (v == null || v === "" ? "—" : String(v));
+
+  // ── the layout ──────────────────────────────────────────────────────
+  const log = $("log"), form = $("f"), mic = $("mic"), go = $("go"), box = $("box");
+  const root = make("div"); root.id = "yk";
+
+  const top = make("div", "yk-top"), brand = make("div", "yk-brand"), right = make("div", "yk-topright");
+  const logo = make("canvas", "yk-logo"), serial = make("span", "yk-serial");
+  logo.setAttribute("aria-hidden", "true");
+  const date = make("span", "yk-date"), clock = make("span", "yk-clock");
+  const full = make("button"); full.id = "yk-full"; full.type = "button";
+  full.append(make("b", "", "全画面"), "FULL");
+  brand.append(logo, make("span", "yk-word", "HOLON"), serial);
+  right.append($("presence"), date, clock, full);
+  top.append(brand, right);
+
+  const heading = (jp, enName) => {
+    const h = make("div", "yk-head"), note = make("i");
+    h.append(make("b", "", jp), enName, note);
+    return [h, note];
+  };
+  const [coreHead, coreNote] = heading("存在", "PRESENCE");
+  const [sideHead] = heading("機体状況", "DECK STATUS");
+  const [commHead, commNote] = heading("交信記録", "COMM LOG");
+
+  const core = make("div", "yk-core"), stage = make("div", "yk-stage");
+  const ring = make("canvas"); ring.id = "yk-ring"; ring.setAttribute("aria-hidden", "true");
+  const readout = make("div", "yk-readout");
+  const kanji = make("canvas"); kanji.id = "yk-kanji"; kanji.setAttribute("aria-hidden", "true");
+  const en = make("div"); en.id = "yk-en";
+  const sub = make("div"); sub.id = "yk-sub";
+  readout.append(kanji, en, sub);
+  stage.append(ring, readout, mic);
+
+  function gauge(jp, enName) {
+    const g = make("section", "yk-g"), inner = make("div"), h = make("h3"), tag = make("i");
+    const big = make("div", "yk-big"), dl = make("dl"), bar = make("div", "yk-bar"), fill = make("i");
+    h.append(make("b", "", jp), enName, tag);
+    bar.append(fill);
+    inner.append(h, big, dl, bar);
+    g.append(inner);
+    return {
+      el: g, bar, fill,
+      set(bigText, rows, ok, tagText) {
+        big.textContent = bigText; big.hidden = !bigText;
+        tag.textContent = tagText || "";
+        g.dataset.ok = ok || "yes";
+        dl.textContent = "";
+        for (const [k, v] of rows) dl.append(make("dt", "", k), make("dd", "", dash(v)));
+      },
+    };
+  }
+  const G = { body: gauge("機体", "BODY"), mind: gauge("頭脳", "MIND"), ears: gauge("聴覚", "EARS"), link: gauge("回線", "LINK") };
+  G.body.bar.hidden = G.link.bar.hidden = true;
+  // What else the engine serves, as the deck found it when it started.
+  const minds = make("section", "yk-g yk-minds"), mindsIn = make("div"), mindsH = make("h3"), mindsN = make("i"), mindsL = make("ul");
+  mindsH.append(make("b", "", "搭載"), "ON THIS ENGINE", mindsN);
+  mindsIn.append(mindsH, mindsL); minds.append(mindsIn);
+  const side = make("div", "yk-side"), gauges = make("div", "yk-gauges");
+  gauges.append(G.mind.el, G.link.el, G.ears.el, G.body.el, minds);
+  side.append(sideHead, gauges);
+
+  // The annunciator: every presence the deck has, and the one it is in, lit.
+  const ann = make("div", "yk-ann"), lamps = {};
+  ann.setAttribute("aria-hidden", "true");      // #state says it, politely, to a screen reader
+  for (const p of ["listening", "hearing", "thinking", "speaking", "acting", "asking", "offline"]) {
+    const lamp = make("span");
+    lamp.style.setProperty("--c", HUE[p]);
+    lamp.append(make("b", "", WORD[p]), p);
+    ann.append(lamp); lamps[p] = lamp;
+  }
+  core.append(coreHead, stage, ann, $("talkbar"));
+
+  const comm = make("div", "yk-comm");
+  comm.append(commHead, log, form, $("settings"));
+
+  const foot = make("div", "yk-foot"), well = make("span"), last = make("span");
+  well.id = "yk-well"; last.id = "yk-last";
+  foot.append(well, last);
+
+  root.append(top, side, core, comm, foot);
+  document.body.insertBefore(root, document.body.firstChild);
+  document.body.dataset.theme = "yako";       // from here on yako.css applies
+  if (document.activeElement === document.body) box.focus();
+
+  // ── dot-matrix type ─────────────────────────────────────────────────
+  // Text as a display of the period would show it: drawn small, every dot
+  // made fully on or fully off, and scaled up without smoothing. The glyphs
+  // are the machine's own; no font is shipped or fetched.
+  const pad = document.createElement("canvas");
+  // Too small for dots to make a character, the text is drawn as it is.
+  function plain(canvas, text, px, hex) {
+    const r = Math.min(window.devicePixelRatio || 1, 2), c = canvas.getContext("2d"), font = `700 ${px * r}px ${JP}`;
+    c.font = font;
+    const w = Math.ceil(c.measureText(text).width) + 2, h = Math.ceil(px * r * 1.25);
+    canvas.width = w; canvas.height = h;
+    canvas.style.width = w / r + "px"; canvas.style.height = h / r + "px";
+    c.font = font; c.textBaseline = "middle"; c.fillStyle = hex;
+    c.fillText(text, 1, h / 2 + px * r * 0.04);
+  }
+  function dots(canvas, text, px, cell, colour, weight) {
+    const o = pad.getContext("2d", { willReadFrequently: true });
+    const font = `${weight || 500} ${px}px ${JP}`;
+    o.font = font;
+    const w = Math.max(1, Math.ceil(o.measureText(text).width) + 2), h = Math.ceil(px * 1.25);
+    pad.width = w; pad.height = h;
+    o.font = font; o.textBaseline = "middle"; o.fillStyle = "#fff";
+    o.fillText(text, 1, h / 2 + px * 0.04);
+    const lit = o.getImageData(0, 0, w, h).data;
+    const r = Math.min(window.devicePixelRatio || 1, 2), step = Math.round(cell * r);
+    const dot = step < 3 ? step : step - Math.max(1, Math.round(step / 3.2));     // too fine for a gap: solid
+    canvas.width = w * step; canvas.height = h * step;
+    canvas.style.width = (w * step) / r + "px"; canvas.style.height = (h * step) / r + "px";
+    const c = canvas.getContext("2d");
+    for (let y = 0; y < h; y++) {
+      const [cr, cg, cb] = colour(y / (h - 1 || 1));
+      c.fillStyle = `rgb(${cr}, ${cg}, ${cb})`;
+      for (let x = 0; x < w; x++) if (lit[(y * w + x) * 4 + 3] > 104) c.fillRect(x * step, y * step, dot, dot);
+    }
+  }
+  const flat = (hex) => { const c = rgb(hex); return () => c; };
+  // The name, in the colours of a title card: hot pink running down to amber.
+  dots(logo, "ホロン", 13, 3, (t) => { const a = rgb("#ff3d8b"), b = rgb("#ffb02e"); return a.map((v, i) => Math.round(v + (b[i] - v) * t)); }, 800);
+
+  // ── what is known ───────────────────────────────────────────────────
+  const K = {
+    st: window.holon.state(), id: window.holon.identity,
+    tier: "", rate: "", tokens: null, secs: null, ctx: null, turns: 0, t0: 0,
+    level: 0, ripples: [], drawn: "",
+  };
+
+  function wordSize() {
+    const d = Math.min(stage.clientWidth, stage.clientHeight);
+    const glyph = Math.max(22, Math.floor(0.86 * 0.52 * d / 4));     // four characters across the inner ring
+    if (glyph < 48) return [glyph, 0];                                // no room for a character made of dots
+    const cell = Math.floor(glyph / 24);                              // a 24-dot character, as kanji ROMs had
+    return [Math.round(glyph / cell), cell];
+  }
+  function paintWord(force) {
+    const p = K.st.presence, [px, cell] = wordSize(), key = [p, px, cell, window.devicePixelRatio].join();
+    if (!force && key === K.drawn) return;
+    K.drawn = key;
+    if (cell) dots(kanji, WORD[p] || p, px, cell, flat(HUE[p] || HUE.offline));
+    else plain(kanji, WORD[p] || p, px, HUE[p] || HUE.offline);
+  }
+
+  function paint() {
+    const st = K.st, p = st.presence, id = K.id || {};
+    document.body.style.setProperty("--yk-p", HUE[p] || HUE.offline);
+    paintWord(false);
+    en.textContent = p;
+    for (const name in lamps) lamps[name].classList.toggle("on", name === p);
+    const key = $("bind").textContent;
+    sub.textContent = st.grabbing ? "キー選択 · press the key to talk with"
+      : st.talk === "arming" ? "マイク起動中 · opening the microphone"
+      : st.talk === "recording" ? "聴取中 · let go when you are done"
+      : st.talk === "transcribing" ? "文字起こし中 · turning that into words"
+      : !st.link ? "再接続中 · reconnecting"
+      : p === "asking" ? "承認か拒否か · approve or deny, in the log"
+      : !st.ears.available ? "入力のみ · type to talk"
+      : p === "listening" ? "押して話す · hold " + key + ", or hold here" : "";
+    go.dataset.jp = go.textContent === "stop" ? "中止" : "送信";
+
+    // 機体 — the machine underneath, as the installer measured it.
+    const b = id.body || {};
+    G.body.set(b.os ? b.os + " / " + dash(b.arch) : "", [["MEM", b.ram_gb ? b.ram_gb + " GB · " + dash(b.cores) + " cores" : ""],
+                    ["CLASS", b.class], ["NET", b.docker ? b.docker + " · " + dash(b.net) : ""]],
+               "yes", b.accel ? String(b.accel).toUpperCase() : "");
+
+    // 頭脳 — the mind, as measured at boot and as the harness is wired now.
+    const m = id.mind, live = id.live || {};
+    const wired = !!m && m.reachable && m.served && m.wired !== false;
+    const mindTag = !K.id ? "" : !m ? "NO MIND" : !m.reachable ? "UNREACHABLE" : !m.served ? "NO SUCH MODEL" : m.wired === false ? "NOT WIRED" : "WIRED";
+    const c = K.ctx || {};
+    G.mind.set(st.mind || (m && m.model) || (K.id ? "no mind wired" : ""),
+               [["ENGINE", (m && m.engine) || live.provider], ["CONTEXT", m && m.context ? num(m.context) + " tok" : ""],
+                ["IN USE", c.used != null ? num(c.used) + (c.pct != null ? " · " + c.pct + "%" : "") : ""]],
+               !K.id || wired ? "yes" : "no", mindTag);
+    G.mind.fill.style.width = (c.pct != null ? Math.max(0, Math.min(100, c.pct)) : 0) + "%";
+    G.mind.bar.classList.toggle("full", c.pct != null && c.pct >= 80);
+
+    // 聴覚 — the ears, and the microphone while it is open.
+    const e = st.ears || {};
+    G.ears.set(e.available ? (e.name || "ready") : (e.reason || "no ears"),
+               [["STATE", !e.available ? "none" : st.talk === "arming" ? "opening" : st.talk === "recording" ? "hearing"
+                          : st.talk === "transcribing" ? "transcribing" : "ready"],
+                ["KEY", key], ["RELEASE", st.settings.ptt_release === "fill" ? "to the box" : "send"]],
+               e.available ? "yes" : "warn", e.available ? (st.talk === "recording" ? "MIC OPEN" : "MIC CLOSED") : "NONE");
+    G.ears.bar.classList.add("hot");
+
+    // 回線 — the link to the harness, and how the last turn went.
+    G.link.set(st.link ? "harness · up" : "harness · down", [["RATE", K.rate ? K.rate + " tok/s" : ""],
+                    ["LAST", K.secs != null ? K.secs.toFixed(1) + " s" + (K.tokens != null ? " · " + num(K.tokens) + " tok" : "") : ""],
+                    ["TURNS", K.turns]],
+               st.link ? "yes" : "no", (K.tier || (st.busy ? st.tier : "") || "").toUpperCase());
+
+    const served = (m && Array.isArray(m.models) ? m.models : []).map(String), shown = served.slice(0, 8);
+    minds.hidden = !served.length;
+    mindsN.textContent = served.length ? served.length + " served" : "";
+    mindsL.textContent = "";
+    for (const name of shown) mindsL.append(make("li", name === (m && m.model) ? "on" : "", name));
+    if (served.length > shown.length) mindsL.append(make("li", "more", "+ " + (served.length - shown.length) + " more"));
+
+    commNote.textContent = st.busy ? "turn in progress" : "";
+    if (!st.busy) coreNote.textContent = "";
+    const d = id.deck || {};
+    serial.textContent = ["DECK-CONTAINER", d.holon_rev ? "HOLON " + d.holon_rev : "", d.pre_rev && d.pre_rev !== "unknown" ? "PRE " + d.pre_rev : "",
+                          d.built_at ? "BUILT " + String(d.built_at).slice(0, 10) : ""].filter(Boolean).join(" · ");
+
+    // Is everything well? Only what was measured is claimed.
+    let ok = "yes", jp = "全系統正常", say = "all systems nominal";
+    if (!st.link) { ok = "no"; jp = "回線断"; say = "link down — reconnecting"; }
+    else if (K.id && !wired) { ok = "no"; jp = "頭脳応答なし"; say = m ? "the mind did not answer when the deck started" : "no mind is wired"; }
+    else if (!K.id) { ok = "warn"; jp = "確認中"; say = "reading the deck"; }
+    else if (!e.available) { ok = "warn"; jp = "聴覚なし"; say = "no ears — typing only"; }
+    well.dataset.ok = ok;
+    well.textContent = ""; well.append(make("b", "", jp), say.toUpperCase());
+    last.textContent = K.secs == null ? "" : "前回 LAST TURN  " + [K.tier, K.tokens != null ? num(K.tokens) + " tok" : "", K.rate ? K.rate + " tok/s" : "",
+      K.secs.toFixed(1) + " s", c.pct != null ? "ctx " + c.pct + "%" : ""].filter(Boolean).join(" · ");
+    if (still.matches) draw(performance.now());
+  }
+
+  document.addEventListener("holon:paint", (ev) => {
+    const was = K.st.busy;
+    K.st = ev.detail;
+    if (K.st.busy && !was) K.t0 = performance.now();
+    paint();
+  });
+  document.addEventListener("holon:identity", (ev) => { K.id = ev.detail; paint(); });
+  document.addEventListener("holon:event", (ev) => {
+    const m = ev.detail || {};
+    if (m.type === "route" && K.st.busy) K.tier = m.tier || "";
+    else if (m.type === "token") {
+      const now = performance.now();
+      if (!K.ripples.length || now - K.ripples[K.ripples.length - 1] > 140) K.ripples.push(now);
+    } else if (m.type === "done") {
+      const s = m.stats || {};
+      K.turns += 1;
+      K.secs = K.t0 ? (performance.now() - K.t0) / 1000 : null;
+      K.tokens = s.eval_count != null ? s.eval_count : null;
+      K.rate = s.tok_s ? String(s.tok_s) : "";
+      if (m.context && typeof m.context === "object") K.ctx = m.context;
+      paint();
+    }
+  });
+
+  // The microphone's level, while the page has it open — and only then.
+  let audio = null, scope = null, wave = null;
+  document.addEventListener("holon:mic", (ev) => {
+    const stream = ev.detail && ev.detail.stream;
+    if (audio) { audio.close().catch(() => {}); audio = scope = wave = null; }
+    K.level = 0; G.ears.fill.style.width = "0%";
+    if (!stream) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      audio = new AC();
+      scope = audio.createAnalyser(); scope.fftSize = 256;
+      audio.createMediaStreamSource(stream).connect(scope);
+      wave = new Uint8Array(scope.fftSize);
+    } catch { audio = scope = wave = null; }     // no meter; the recording is the page's and goes on
+  });
+
+  // ── the clock ───────────────────────────────────────────────────────
+  const two = (n) => String(n).padStart(2, "0");
+  function tick() {
+    const n = new Date();
+    clock.textContent = two(n.getHours()) + ":" + two(n.getMinutes()) + ":" + two(n.getSeconds());
+    date.textContent = "";
+    date.append(n.getFullYear() + "." + two(n.getMonth() + 1) + "." + two(n.getDate()) + " ", make("b", "", "日月火水木金土"[n.getDay()] + "曜"));
+  }
+  tick(); setInterval(tick, 1000);
+  setInterval(() => { if (K.st.busy && K.t0) coreNote.textContent = "T+ " + ((performance.now() - K.t0) / 1000).toFixed(1) + " s"; }, 100);
+  full.addEventListener("click", () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+  });
+
+  // ── the ring ────────────────────────────────────────────────────────
+  // One instrument for every state: it turns slowly while the deck waits,
+  // follows your voice while it hears, sweeps while the mind works, sends a
+  // ring outward for what the mind says, steps while it acts, and stands
+  // still behind hazard stripes while an approval waits.
+  const g2 = ring.getContext("2d");
+  let W = 1, H = 1, dpr = 1, rotA = 0, rotB = 0, rotC = 0, then = 0;
+  const SPIN = { offline: [0, 0, 0], listening: [0.1, -0.16, 0.05], hearing: [0.22, -0.3, 0.1], thinking: [1.3, -2.1, 0.7],
+                 speaking: [0.45, -0.6, 0.2], acting: [0, -0.9, 0.3], asking: [0, 0, 0] };
+
+  function fit() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.max(1, stage.clientWidth); H = Math.max(1, stage.clientHeight);
+    ring.width = Math.round(W * dpr); ring.height = Math.round(H * dpr);
+    document.body.style.setProperty("--yk-hit", Math.round(Math.min(W, H) * 0.6) + "px");
+    readout.classList.toggle("yk-small", Math.min(W, H) < 440);
+    readout.style.maxWidth = Math.round(Math.min(W, H) * 0.45) + "px";
+    paintWord(false);
+    draw(performance.now());
+  }
+  function stroke(r, a0, a1, width, colour, glow) {
+    g2.beginPath(); g2.arc(W / 2, H / 2, r, a0, a1);
+    g2.lineWidth = width; g2.strokeStyle = colour;
+    g2.shadowColor = colour; g2.shadowBlur = glow || 0;
+    g2.stroke(); g2.shadowBlur = 0;
+  }
+  function draw(now) {
+    const t = now / 1000, dt = then ? Math.min(0.1, t - then) : 0; then = t;
+    const p = K.st.presence, hue = HUE[p] || HUE.offline, spin = still.matches ? [0, 0, 0] : (SPIN[p] || SPIN.offline);
+    rotA += dt * spin[0]; rotB += dt * spin[1]; rotC += dt * spin[2];
+    g2.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g2.clearRect(0, 0, W, H);
+    const cx = W / 2, cy = H / 2, R = Math.max(40, Math.min(W, H) / 2 - 8);
+    g2.lineCap = "butt";
+
+    // The frame: brackets at the corners of the stage.
+    g2.strokeStyle = FAINT; g2.lineWidth = 1; g2.beginPath();
+    const k = 14;
+    for (const [x, y, sx, sy] of [[1, 1, 1, 1], [W - 1, 1, -1, 1], [1, H - 1, 1, -1], [W - 1, H - 1, -1, -1]]) {
+      g2.moveTo(x + sx * k, y); g2.lineTo(x, y); g2.lineTo(x, y + sy * k);
+    }
+    g2.stroke();
+
+    // The dial: a tick every three degrees, longer every fifteen and thirty.
+    for (let i = 0; i < 120; i++) {
+      const a = (i * Math.PI) / 60, major = i % 10 === 0, mid = i % 5 === 0;
+      const r0 = R * (major ? 0.9 : mid ? 0.935 : 0.955), ca = Math.cos(a), sa = Math.sin(a);
+      g2.beginPath(); g2.moveTo(cx + ca * r0, cy + sa * r0); g2.lineTo(cx + ca * R * 0.975, cy + sa * R * 0.975);
+      g2.lineWidth = major ? 1.6 : 1; g2.strokeStyle = major ? rgba(hue, 0.9) : mid ? rgba(hue, 0.45) : FAINT;
+      g2.stroke();
+    }
+    stroke(R, 0, Math.PI * 2, 1, FAINT);
+
+    // The mind's sweep.
+    if (p === "thinking" && !still.matches && g2.createConicGradient) {
+      const sweep = g2.createConicGradient(rotA * 1.6, cx, cy);
+      sweep.addColorStop(0, rgba(hue, 0)); sweep.addColorStop(0.78, rgba(hue, 0)); sweep.addColorStop(1, rgba(hue, 0.3));
+      g2.beginPath(); g2.arc(cx, cy, R * 0.88, 0, Math.PI * 2); g2.arc(cx, cy, R * 0.54, 0, Math.PI * 2, true);
+      g2.fillStyle = sweep; g2.fill();
+    }
+
+    // What the mind is saying, as rings going outward.
+    K.ripples = K.ripples.filter((born) => now - born < 1100);
+    if (p === "speaking" || K.ripples.length) {
+      for (const born of K.ripples) {
+        const age = (now - born) / 1100;
+        stroke(R * (0.54 + 0.42 * age), 0, Math.PI * 2, 1.5, rgba(HUE.speaking, 0.55 * (1 - age)));
+      }
+    }
+
+    // The outer ring: three arcs — or blocks, or hazard stripes.
+    const breathe = still.matches ? 1 : 0.78 + 0.22 * Math.sin(t * 2.2);
+    const thick = R * 0.045 * (p === "hearing" ? 1 + K.level * 2.2 : 1);
+    if (p === "asking") {
+      const lit = still.matches || Math.floor(t * 2) % 2 === 0;
+      for (let i = 0; i < 36; i++) {
+        const a = (i * Math.PI) / 18;
+        if (i % 2 === 0) stroke(R * 0.8, a, a + Math.PI / 18, R * 0.07, i % 4 === 0 ? rgba(HUE.asking, lit ? 1 : 0.4) : rgba(HUE.thinking, lit ? 0.9 : 0.35), lit ? 14 : 0);
+      }
+    } else if (p === "acting") {
+      const head = still.matches ? 0 : Math.floor(t * 7) % 12;
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI) / 6 - Math.PI / 2, behind = (head - i + 12) % 12;
+        stroke(R * 0.8, a + 0.05, a + Math.PI / 6 - 0.05, R * 0.05, rgba(hue, behind < 5 ? 1 - behind * 0.19 : 0.14), behind === 0 ? 16 : 0);
+      }
+    } else {
+      if (p === "offline") g2.setLineDash([R * 0.03, R * 0.03]);
+      for (let i = 0; i < 3; i++) {
+        const a = rotA + (i * Math.PI * 2) / 3;
+        stroke(R * 0.8, a, a + Math.PI * 0.56, thick, rgba(hue, p === "offline" ? 0.5 : breathe), p === "offline" ? 0 : 14);
+      }
+      g2.setLineDash([]);
+    }
+
+    // Two finer rings inside it, turning the other way and slower.
+    g2.setLineDash([R * 0.018, R * 0.034]); g2.lineDashOffset = -rotB * R * 0.69;
+    stroke(R * 0.69, 0, Math.PI * 2, 1.5, rgba(hue, 0.55));
+    g2.setLineDash([]); g2.lineDashOffset = 0;
+    for (let i = 0; i < 4; i++) {
+      const a = rotC + (i * Math.PI) / 2;
+      stroke(R * 0.61, a, a + Math.PI / 5, R * 0.014, rgba(hue, 0.8));
+    }
+    stroke(R * 0.53, 0, Math.PI * 2, 1, rgba(hue, 0.3));
+
+    // Your voice, while the talk key is down: the microphone's own signal.
+    if (scope && wave) {
+      scope.getByteTimeDomainData(wave);
+      let sum = 0;
+      g2.beginPath();
+      for (let i = 0; i <= wave.length; i++) {
+        const v = (wave[i % wave.length] - 128) / 128, a = (i / wave.length) * Math.PI * 2 - Math.PI / 2;
+        const r = R * (0.565 + v * 0.16);
+        sum += v * v;
+        if (i) g2.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); else g2.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+      }
+      g2.lineWidth = 2; g2.strokeStyle = HUE.hearing; g2.shadowColor = HUE.hearing; g2.shadowBlur = 12; g2.stroke(); g2.shadowBlur = 0;
+      const level = Math.min(1, Math.sqrt(sum / wave.length) * 3.2);
+      K.level = level > K.level ? level : K.level * 0.9 + level * 0.1;
+      G.ears.fill.style.width = Math.round(K.level * 100) + "%";
+    }
+
+    // Four marks at the compass points.
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 - Math.PI / 2, ca = Math.cos(a), sa = Math.sin(a), r1 = R * 0.975, r2 = R * 0.9, w = 5;
+      g2.beginPath();
+      g2.moveTo(cx + ca * r2, cy + sa * r2);
+      g2.lineTo(cx + ca * r1 - sa * w, cy + sa * r1 + ca * w);
+      g2.lineTo(cx + ca * r1 + sa * w, cy + sa * r1 - ca * w);
+      g2.closePath(); g2.fillStyle = hue; g2.fill();
+    }
+  }
+  function loop(now) {
+    if (!document.hidden && !still.matches) draw(now);
+    requestAnimationFrame(loop);
+  }
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(stage); else window.addEventListener("resize", fit);
+  still.addEventListener("change", () => draw(performance.now()));
+  fit(); paint();
+  window.holon.refresh();       // the deck's identity, link or no link
+  requestAnimationFrame(loop);
+})();
