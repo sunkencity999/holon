@@ -2,330 +2,549 @@
 # ─────────────────────────────────────────────────────────────────────
 # holon-deck installer — the container class (deck-container)
 #
-# Identifies the host OS, ensures Docker, detects any inference engine
-# already standing on this machine (Ollama / LM Studio / llama.cpp), and
-# brings up a holondeck wired to it. If no engine is found, it prompts
-# you to choose one for your platform — or uses its own containerized
-# mind tier, which needs nothing from the host but Docker.
+# Identifies the host, ensures Docker, finds a mind for the deck — an
+# inference engine already standing on this machine, an OpenAI-compatible
+# endpoint elsewhere on your network, or holon's own containerized mind —
+# and brings up the harness and the ambient dashboard wired to it. Then it
+# checks, from inside the container, that the mind actually answers.
 #
-#   ./install.sh                      # auto-detect an engine, else guide
-#   MODEL_FILE=qwen4.gguf \
-#   MODEL_DIR=/path/to/models ./install.sh --profile mind   # built-in mind
+#   ./install.sh                          auto-detect an engine, else guide
+#   ./install.sh --endpoint http://10.0.0.5:8080     a mind on your network
+#   MODEL_FILE=small.gguf ./install.sh --mind        holon's own mind tier
+#   ./install.sh --dry-run                show the plan, change nothing
 #
 # Flags:
-#   --engine <ollama|lmstudio|llamacpp|container|none>  skip the prompt
-#   --endpoint <url>   an OpenAI-compatible endpoint on your network — the
-#                      mind can live on another machine in the house
-#   --model <id>       model id for --endpoint (else probed from /models)
-#   --install-docker   attempt a Docker install when missing (Linux only)
-#   --lan              bind the harness to 0.0.0.0 for other deck devices
+#   --engine <ollama|lmstudio|llamacpp|container|none>   skip detection
+#   --endpoint <url>   any OpenAI-compatible endpoint (/v1 appended if absent)
+#   --model <id>       model id to wire (else: a loaded model, else the first)
+#   --mind             containerized mind tier (also: --profile mind)
+#   --lan              publish the harness on every interface (see warning)
+#   --bind <addr>      publish the harness on one address, e.g. a wired link
+#   --install-docker   install Docker when missing (Linux only)
+#   --dry-run          resolve everything, print the plan, touch nothing
+#
+# Env: PRE_WEB_PORT (7749)  AMBIENT_PORT (7750)  MODEL_DIR  MODEL_FILE
+#      MIND_CTX (32768)  MIND_IMAGE  PRE_SRC (a PRE checkout)  PRE_REF
+#      HOLON_EXTRA_ORIGINS (browser origins allowed to reach the harness)
+#
+# Written for bash 3.2, because that is what macOS ships.
 # ─────────────────────────────────────────────────────────────────────
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
-INSTALL_DOCKER=0 LAN=0 PROFILE="" ENGINE_CHOICE="" ENDPOINT_URL="" MODEL_CHOICE=""
+
+say()  { echo "[holon] $*"; }
+warn() { echo "[holon] $*" >&2; }
+die()  { echo "[holon] $*" >&2; exit 1; }
+usage() { sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+
+INSTALL_DOCKER=0 LAN=0 MIND=0 DRY_RUN=0
+ENGINE_CHOICE="" ENDPOINT_URL="" MODEL_CHOICE="" BIND_ADDR=""
+need() { [[ $# -ge 2 ]] || die "$1 needs a value"; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --install-docker) INSTALL_DOCKER=1; shift ;;
-    --lan) LAN=1; shift ;;
-    --profile) PROFILE="$2"; shift 2 ;;
-    --engine) ENGINE_CHOICE="$2"; shift 2 ;;
-    --endpoint) ENDPOINT_URL="$2"; shift 2 ;;
-    --model) MODEL_CHOICE="$2"; shift 2 ;;
-    *) echo "unknown arg: $1" >&2; exit 2 ;;
+    --lan)      LAN=1; shift ;;
+    --bind)     need "$@"; BIND_ADDR="$2"; shift 2 ;;
+    --mind)     MIND=1; shift ;;
+    --profile)  need "$@"; [[ "$2" == "mind" ]] || die "unknown --profile: $2 (only 'mind')"; MIND=1; shift 2 ;;
+    --engine)   need "$@"; ENGINE_CHOICE="$2"; shift 2 ;;
+    --endpoint) need "$@"; ENDPOINT_URL="$2"; shift 2 ;;
+    --model)    need "$@"; MODEL_CHOICE="$2"; shift 2 ;;
+    --dry-run)  DRY_RUN=1; shift ;;
+    -h|--help)  usage; exit 0 ;;
+    *) die "unknown argument: $1 (try --help)" ;;
   esac
 done
+
+# A deck has one mind at a time; say so rather than silently preferring one.
+sources=0
+[[ -n "$ENDPOINT_URL" ]] && sources=$((sources + 1))
+[[ $MIND -eq 1 ]] && sources=$((sources + 1))
+[[ -n "$ENGINE_CHOICE" ]] && sources=$((sources + 1))
+[[ $sources -le 1 ]] || die "choose one source for the mind: --endpoint, --engine or --mind"
+[[ -z "$BIND_ADDR" || $LAN -eq 0 ]] || die "choose one: --lan (every interface) or --bind <addr> (one)"
+
+PORT="${PRE_WEB_PORT:-7749}"
+AMBIENT="${AMBIENT_PORT:-7750}"
+DATA_DIR="$HERE/data/pre"
+MODEL_DIR="${MODEL_DIR:-$HERE/models}"
+MODEL_FILE="${MODEL_FILE:-}"
+PRE_REPO="${PRE_REPO:-https://github.com/sunkencity999/pre}"
+PROBE_TIMEOUT="${HOLON_PROBE_TIMEOUT:-3}"
+BUILD="$HERE/.build"
+
+# Prompts only make sense with a human at a terminal.
+INTERACTIVE=0
+if [[ -t 0 && $DRY_RUN -eq 0 ]]; then INTERACTIVE=1; fi
 
 # ── Identify the host ────────────────────────────────────────────────
 OS="$(uname -s)"
 DISTRO="unknown"
+# shellcheck disable=SC1091
 [[ -r /etc/os-release ]] && DISTRO=$(. /etc/os-release && echo "${ID:-unknown}")
 echo "┌─ holon installer (deck-container) ──────────────"
 echo "│ host OS:   $OS ($DISTRO)"
 echo "│ repo:      $REPO_ROOT"
 echo "└──────────────────────────────────────────────────"
 
+command -v curl >/dev/null 2>&1 || die "curl is required"
+
 # ── Docker, or instructions to get it ────────────────────────────────
-if ! command -v docker >/dev/null 2>&1; then
-  if [[ "$OS" == "Darwin" ]]; then
-    echo "[holon] Docker not found. On macOS:" >&2
-    echo "         brew install --cask docker   (then open Docker.app once)" >&2
-    exit 1
-  fi
-  if [[ $INSTALL_DOCKER -eq 1 ]]; then
-    echo "[holon] installing Docker ($DISTRO) ..."
+ensure_docker() {
+  if ! command -v docker >/dev/null 2>&1; then
+    if [[ "$OS" == "Darwin" ]]; then
+      die "Docker not found. On macOS:  brew install --cask docker   (then open Docker.app once)"
+    fi
+    [[ $INSTALL_DOCKER -eq 1 ]] || die "Docker not found. Re-run with --install-docker, or install it yourself."
+    say "installing Docker ($DISTRO) ..."
     curl -fsSL https://get.docker.com | sh
-  else
-    echo "[holon] Docker not found. Re-run with --install-docker, or install it manually." >&2
-    exit 1
   fi
-fi
+  docker compose version >/dev/null 2>&1 || die "the 'docker compose' plugin is required but missing."
 
-if ! docker compose version >/dev/null 2>&1; then
-  echo "[holon] 'docker compose' plugin is required but missing." >&2
-  exit 1
-fi
-
-# ── Wait for the engine to actually answer ───────────────────────────
-# The CLI can be present while the daemon is still booting — or, on macOS,
-# waiting on Docker Desktop's first-launch setup. Rather than failing with
-# an opaque error later, wait here and tell the human exactly what to do.
-docker_engine_ready() { docker info >/dev/null 2>&1; }
-if ! docker_engine_ready; then
-  if [[ "$OS" == "Darwin" ]]; then
-    echo "[holon] Docker CLI found, but the engine isn't answering yet."
-    command -v open >/dev/null 2>&1 && open -a Docker 2>/dev/null || true
-    echo "[holon] waiting for the Docker engine (up to 5 minutes) ..."
-    echo "        if Docker Desktop shows a first-launch setup, complete it —"
-    echo "        this script continues on its own once the engine is up."
-  else
-    echo "[holon] Docker CLI found, but the daemon isn't running. Trying to start it ..."
-    sudo -n systemctl start docker 2>/dev/null || systemctl --user start docker 2>/dev/null || true
+  # The CLI can be present while the daemon is still booting — or, on macOS,
+  # waiting on Docker Desktop's first-launch setup. Wait here and say so,
+  # rather than failing opaquely later.
+  if ! docker info >/dev/null 2>&1; then
+    if [[ "$OS" == "Darwin" ]]; then
+      say "Docker CLI found, but the engine isn't answering yet."
+      open -a Docker 2>/dev/null || true
+      say "waiting for the Docker engine (up to 5 minutes) ..."
+      echo "        if Docker Desktop shows a first-launch setup, complete it —"
+      echo "        this script continues on its own once the engine is up."
+    else
+      say "Docker CLI found, but the daemon isn't running. Trying to start it ..."
+      sudo -n systemctl start docker 2>/dev/null || systemctl --user start docker 2>/dev/null || true
+    fi
+    local i
+    for i in $(seq 1 150); do
+      docker info >/dev/null 2>&1 && break
+      [[ $i -lt 150 ]] || die "the Docker engine still isn't responding. Start it and re-run."
+      sleep 2
+    done
+    say "Docker engine is up ✓"
   fi
-  _ready=0
-  for _ in $(seq 1 150); do
-    if docker_engine_ready; then _ready=1; break; fi
-    sleep 2
-  done
-  if [[ $_ready -ne 1 ]]; then
-    echo "[holon] Docker engine still isn't responding after waiting." >&2
-    echo "        Start it (Docker Desktop / 'sudo systemctl start docker') and re-run." >&2
-    exit 1
-  fi
-  echo "[holon] Docker engine is up ✓"
-fi
-
-# ── Engine detection: meet the machine where it already stands ───────
-# Probes the conventional local inference endpoints. The container reaches
-# the host via host.docker.internal (wired in compose.yaml), so an engine
-# running on the host can be the deck's mind with zero duplication.
-ENGINE_URL="" ENGINE_NAME="" ENGINE_MODEL=""
-
-probe_engine() {  # $1=name $2=url $3=openai-models-path
-  local name="$1" url="$2" models_path="$3" body
-  if body=$(curl -sf --max-time 2 "$url$models_path" 2>/dev/null); then
-    ENGINE_NAME="$name"; ENGINE_URL="${url/127.0.0.1/host.docker.internal}"
-    # Best-effort: grab the first model id so PRE's provider is pre-filled.
-    ENGINE_MODEL=$(printf '%s' "$body" | python3 -c '
-import sys, json
-try:
-    d = json.load(sys.stdin)
-    items = d.get("data") or d.get("models") or []
-    print(items[0].get("id","") if items else "")
-except Exception:
-    pass' 2>/dev/null || true)
-    return 0
-  fi
-  return 1
 }
 
-detect_engines() {
-  local found=0
-  if probe_engine "ollama"   "http://127.0.0.1:11434/" "/api/tags"; then
-    echo "[holon] detected: Ollama on :11434${ENGINE_MODEL:+ (first model: $ENGINE_MODEL)}"; found=1
+# ── Finding a mind ───────────────────────────────────────────────────
+# Everything here is a question asked of an OpenAI-compatible /v1 base URL.
+# None of these functions set globals; resolve_mind does, in one place.
+
+engine_port() {
+  case "$1" in
+    ollama)   echo "${HOLON_OLLAMA_PORT:-11434}" ;;
+    lmstudio) echo "${HOLON_LMSTUDIO_PORT:-1234}" ;;
+    llamacpp) echo "${HOLON_LLAMACPP_PORT:-8080}" ;;
+  esac
+}
+engine_label() {
+  case "$1" in
+    ollama) echo "Ollama" ;; lmstudio) echo "LM Studio" ;; llamacpp) echo "llama.cpp server" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# engine_ids <base> — the model ids served there, one per line. Fails unless
+# the answer is an OpenAI-style model list: LM Studio answers 200 to *any*
+# path, so a status code alone proves nothing.
+engine_ids() {
+  local body
+  body=$(curl -s --max-time "$PROBE_TIMEOUT" "$1/models" 2>/dev/null) || return 1
+  case "$body" in *'"data"'*) ;; *) return 1 ;; esac
+  printf '%s' "$body" | tr -d '\n' \
+    | grep -o '"id"[[:space:]]*:[[:space:]]*"[^"]*"' \
+    | sed 's/^"id"[[:space:]]*:[[:space:]]*"\(.*\)"$/\1/' || true
+}
+
+# engine_loaded <base> — a model already in memory, where the engine can say
+# (LM Studio's native API). Wiring to it avoids loading a second one.
+engine_loaded() {
+  command -v python3 >/dev/null 2>&1 || return 0
+  curl -s --max-time "$PROBE_TIMEOUT" "${1%/v1}/api/v0/models" 2>/dev/null | python3 -c '
+import json, sys
+try:
+    for m in json.load(sys.stdin).get("data") or []:
+        if m.get("state") == "loaded" and m.get("type") in ("llm", "vlm"):
+            print(m["id"])
+            break
+except Exception:
+    pass' 2>/dev/null || true
+}
+
+ask() {  # ask <prompt> — one line from the terminal, empty if there is none
+  local reply=""
+  read -r -p "$1" reply </dev/tty || reply=""
+  printf '%s' "$reply"
+}
+
+# choose_model <base> — print the model id to wire. Status 1: not an engine;
+# 2: an engine with no models.
+choose_model() {
+  local base="$1" ids loaded count
+  ids=$(engine_ids "$base") || return 1
+  if [[ -n "$MODEL_CHOICE" ]]; then
+    if [[ -n "$ids" ]] && ! printf '%s\n' "$ids" | grep -qxF "$MODEL_CHOICE"; then
+      warn "note: that engine does not list a model called \"$MODEL_CHOICE\" — wiring it as asked"
+    fi
+    printf '%s' "$MODEL_CHOICE"
+    return 0
   fi
-  if probe_engine "lmstudio" "http://127.0.0.1:1234/" "/v1/models"; then
-    echo "[holon] detected: LM Studio on :1234${ENGINE_MODEL:+ (first model: $ENGINE_MODEL)}"; found=1
+  [[ -n "$ids" ]] || return 2
+  loaded=$(engine_loaded "$base")
+  if [[ -n "$loaded" ]]; then printf '%s' "$loaded"; return 0; fi
+  count=$(printf '%s\n' "$ids" | wc -l | tr -d ' ')
+  if [[ $INTERACTIVE -eq 1 && $count -gt 1 ]]; then
+    {
+      echo "[holon] that engine serves $count models:"
+      printf '%s\n' "$ids" | head -12 | awk '{ printf "          %d) %s\n", NR, $0 }'
+    } >&2
+    local pick
+    pick=$(ask "[holon] which one is the deck's mind? [1] ")
+    case "$pick" in
+      ''|*[!0-9]*) pick=1 ;;
+    esac
+    printf '%s' "$(printf '%s\n' "$ids" | sed -n "${pick}p")"
+    return 0
   fi
-  if probe_engine "llamacpp" "http://127.0.0.1:8080/" "/health"; then
-    echo "[holon] detected: llama.cpp server on :8080"; found=1
+  printf '%s\n' "$ids" | head -1 | tr -d '\n'
+}
+
+ENGINE_NAME="" ENGINE_URL="" ENGINE_PROBE="" ENGINE_MODEL=""
+
+# wire <name> <base as this host reaches it> <base as the container reaches it>
+wire() {
+  local model rc=0
+  model=$(choose_model "$2") || rc=$?
+  case $rc in
+    0) ;;
+    2) die "$(engine_label "$1") is answering at $2 but serves no models yet — load or pull one, then re-run." ;;
+    *) return 1 ;;
+  esac
+  [[ -n "$model" ]] || die "could not determine a model id at $2 — pass --model <id>"
+  ENGINE_NAME="$1" ENGINE_PROBE="$2" ENGINE_URL="$3" ENGINE_MODEL="$model"
+}
+
+wire_local() {  # an engine on this machine's loopback, by convention port
+  local port
+  port=$(engine_port "$1")
+  wire "$1" "http://127.0.0.1:$port/v1" "http://host.docker.internal:$port/v1"
+}
+
+wire_endpoint() {
+  local typed="${ENDPOINT_URL%/}" base inside
+  case "$typed" in *://*) ;; *) typed="http://$typed" ;; esac
+  case "$typed" in
+    */v[0-9]|*/v[0-9][0-9]) base="$typed" ;;
+    *) base="$typed/v1" ;;
+  esac
+  # Inside the container "localhost" is the container itself: a loopback
+  # address typed here means this host.
+  inside="$base"
+  inside="${inside/\/\/127.0.0.1///host.docker.internal}"
+  inside="${inside/\/\/localhost///host.docker.internal}"
+  if ! wire "endpoint" "$base" "$inside"; then
+    [[ -n "$MODEL_CHOICE" ]] || die "nothing at $base answers as an OpenAI-compatible engine, so its model id
+        cannot be learned. Start it — or pass --model <id> to wire it sight unseen."
+    warn "note: $base is not answering right now — wiring it as asked (model \"$MODEL_CHOICE\")"
+    ENGINE_NAME="endpoint" ENGINE_PROBE="$base" ENGINE_URL="$inside" ENGINE_MODEL="$MODEL_CHOICE"
   fi
-  return $((found == 0))
+}
+
+wire_container() {
+  if [[ -z "$MODEL_FILE" ]]; then
+    local found count
+    found=$(cd "$MODEL_DIR" 2>/dev/null && ls -1 -- *.gguf 2>/dev/null || true)
+    count=$(printf '%s' "$found" | grep -c . || true)
+    case "$count" in
+      1) MODEL_FILE="$found" ;;
+      0) die "the containerized mind needs a model: drop a .gguf into $MODEL_DIR
+        (or set MODEL_DIR and MODEL_FILE) and re-run." ;;
+      *) die "several models in $MODEL_DIR — pick one:  MODEL_FILE=<name.gguf> ./install.sh --mind" ;;
+    esac
+  fi
+  [[ -f "$MODEL_DIR/$MODEL_FILE" ]] || die "model not found: $MODEL_DIR/$MODEL_FILE"
+  MIND=1
+  ENGINE_NAME="container" ENGINE_PROBE="" ENGINE_URL="http://mind:8080/v1"
+  ENGINE_MODEL="${MODEL_CHOICE:-$MODEL_FILE}"
+  if [[ "$OS" == "Darwin" ]]; then
+    warn "note: Docker on macOS has no GPU access — this mind runs on CPU inside the Docker VM."
+    warn "      That suits a reflex-sized model. For a large one, run it on the host"
+    warn "      (LM Studio, Ollama, llama-server) and let the deck wire to it instead."
+  fi
 }
 
 engine_guidance() {
   echo ""
-  echo "[holon] no inference engine detected on this machine."
+  say "no inference engine detected on this machine."
   if [[ "$OS" == "Darwin" ]]; then
-    echo "[holon]   macOS options:"
-    echo "[holon]     • LM Studio (GUI, MTP speculative decoding support):"
-    echo "[holon]         brew install --cask lm-studio"
-    echo "[holon]     • Ollama (headless):"
-    echo "[holon]         brew install ollama && ollama serve && ollama pull qwen3:4b"
+    say "  macOS options:"
+    say "    • LM Studio (GUI):   brew install --cask lm-studio   — then start its local server"
+    say "    • Ollama (headless): brew install ollama && ollama serve   (then: ollama pull qwen3:4b)"
   else
-    echo "[holon]   Linux options:"
-    echo "[holon]     • Ollama (headless, easiest):"
-    echo "[holon]         curl -fsSL https://ollama.com/install.sh | sh && ollama pull qwen3:4b"
+    say "  Linux options:"
+    say "    • Ollama (headless): curl -fsSL https://ollama.com/install.sh | sh && ollama pull qwen3:4b"
   fi
-  echo "[holon]     • Or point the deck at any OpenAI-compatible endpoint on your network:"
-  echo "[holon]         ./install.sh --endpoint http://10.0.0.5:8080   (your home server's mind)"
-  echo "[holon]     • Or use holon's own containerized mind tier — zero host"
-  echo "[holon]       dependencies, maximum sovereignty:"
-  echo "[holon]         drop a GGUF into models/ and re-run with --profile mind"
+  say "    • a mind elsewhere on your network:   ./install.sh --endpoint http://10.0.0.5:8080"
+  say "    • holon's own containerized mind:     drop a GGUF into models/ and use --mind"
 }
 
-# Wire the deck's mind to an OpenAI-compatible endpoint on the network —
-# a home server, a friend's box, anything that speaks /v1/chat/completions.
-wire_endpoint() {
-  local u="${ENDPOINT_URL%/}"
-  # Be forgiving: accept host:port as well as a full base URL.
-  [[ "$u" == */v1 ]] || u="$u/v1"
-  if [[ -n "$MODEL_CHOICE" ]]; then
-    ENGINE_MODEL="$MODEL_CHOICE"
-  else
-    # Ask the endpoint which model it serves — probed at the address as
-    # typed, because host.docker.internal only resolves inside containers.
-    probe_engine "custom" "$u/" "models" || true
-  fi
-  # Inside the container, "localhost" means the container itself — point it
-  # back at the host when the user typed a loopback address.
-  u="${u/\/\/127.0.0.1:///host.docker.internal:}"
-  u="${u/\/\/localhost:///host.docker.internal:}"
-  ENGINE_URL="$u"; ENGINE_NAME="openai-compatible ($ENDPOINT_URL)"
-}
-
-choose_engine() {
+resolve_mind() {
   # An explicit --endpoint wins over everything: no detection, no menu.
-  if [[ -n "$ENDPOINT_URL" ]]; then
-    wire_endpoint
-    echo "[holon] mind: OpenAI-compatible endpoint at $ENGINE_URL${ENGINE_MODEL:+ (model: $ENGINE_MODEL)}"
-    return
-  fi
-  # Non-interactive: honor --engine, else auto-pick the first detected.
-  if [[ -n "$ENGINE_CHOICE" ]]; then
-    case "$ENGINE_CHOICE" in
-      ollama)   ENGINE_URL="http://host.docker.internal:11434/v1"; ENGINE_NAME="ollama" ;;
-      lmstudio) ENGINE_URL="http://host.docker.internal:1234/v1";  ENGINE_NAME="lmstudio" ;;
-      llamacpp) ENGINE_URL="http://host.docker.internal:8080/v1";  ENGINE_NAME="llamacpp" ;;
-      container|none) : ;;
-      *) echo "unknown --engine: $ENGINE_CHOICE" >&2; exit 2 ;;
-    esac
-    # Ask the engine which model it actually serves, so PRE is wired to a
-    # real identifier rather than a placeholder.
-    case "$ENGINE_NAME" in
-      ollama)   probe_engine ollama   "http://127.0.0.1:11434/" "/api/tags"  || true ;;
-      lmstudio) probe_engine lmstudio "http://127.0.0.1:1234/"  "/v1/models" || true ;;
-      llamacpp) : ;;
-    esac
-    # The probe rewrites ENGINE_URL from its own target; restore the canonical base.
-    case "$ENGINE_NAME" in
-      ollama)   ENGINE_URL="http://host.docker.internal:11434/v1" ;;
-      lmstudio) ENGINE_URL="http://host.docker.internal:1234/v1" ;;
-      llamacpp) ENGINE_URL="http://host.docker.internal:8080/v1" ;;
-    esac
-    return
-  fi
-  if [[ ! -t 0 ]]; then
-    # No TTY and no flag: stay silent, harness-only anchor.
-    return
-  fi
-  local detected=()
-  detect_engines && true || true
-  # (a network endpoint is always an option, even with nothing local)
-  # (detect_engines already printed what it found; re-probe quietly for the menu)
-  probe_engine "ollama"   "http://127.0.0.1:11434/" "/api/tags" 2>/dev/null && detected+=("ollama") || true
-  probe_engine "lmstudio" "http://127.0.0.1:1234/" "/v1/models" 2>/dev/null && detected+=("lmstudio") || true
-  probe_engine "llamacpp" "http://127.0.0.1:8080/" "/health"    2>/dev/null && detected+=("llamacpp") || true
+  if [[ -n "$ENDPOINT_URL" ]]; then wire_endpoint; return; fi
+  if [[ $MIND -eq 1 ]]; then wire_container; return; fi
+  case "$ENGINE_CHOICE" in
+    none) return ;;
+    container) wire_container; return ;;
+    ollama|lmstudio|llamacpp)
+      wire_local "$ENGINE_CHOICE" || die "$(engine_label "$ENGINE_CHOICE") is not answering on 127.0.0.1:$(engine_port "$ENGINE_CHOICE").
+        Start it, or choose another mind with --engine / --endpoint."
+      return ;;
+    "") ;;
+    *) die "unknown --engine: $ENGINE_CHOICE (ollama, lmstudio, llamacpp, container, none)" ;;
+  esac
+  # A model sitting in the models dir with MODEL_FILE naming it is a request.
+  if [[ -n "$MODEL_FILE" && -f "$MODEL_DIR/$MODEL_FILE" ]]; then wire_container; return; fi
 
-  if [[ ${#detected[@]} -gt 0 ]]; then
-    echo ""
-    echo "[holon] engines available on this host: ${detected[*]}"
-    read -r -p "[holon] wire the deck's mind to which one? (enter for first, or paste an OpenAI-compatible endpoint URL) " reply </dev/tty || reply=""
-    if [[ "$reply" == http*://* ]]; then
-      ENDPOINT_URL="$reply"; wire_endpoint; return
+  # Auto-detect: meet the machine where it already stands.
+  local found="" e
+  for e in ollama lmstudio llamacpp; do
+    if engine_ids "http://127.0.0.1:$(engine_port "$e")/v1" >/dev/null; then
+      say "detected: $(engine_label "$e") on :$(engine_port "$e")"
+      found="$found $e"
     fi
-    local pick="${reply:-${detected[0]}}"
-    case "$pick" in
-      ollama)   ENGINE_URL="http://host.docker.internal:11434/v1"; ENGINE_NAME="ollama" ;;
-      lmstudio) ENGINE_URL="http://host.docker.internal:1234/v1";  ENGINE_NAME="lmstudio" ;;
-      llamacpp) ENGINE_URL="http://host.docker.internal:8080/v1";  ENGINE_NAME="llamacpp" ;;
-    esac
-    [[ -n "$ENGINE_MODEL" ]] || ENGINE_MODEL=""
-  else
+  done
+  found="${found# }"
+  if [[ -z "$found" ]]; then
     engine_guidance
-    read -r -p "[holon] proceed without an engine (reflex anchor)? [Y/n] " reply </dev/tty || reply="y"
-    if [[ "${reply,,}" == "n" ]]; then exit 0; fi
+    if [[ $INTERACTIVE -eq 1 ]]; then
+      case "$(ask "[holon] bring the harness up without a mind for now? [Y/n] ")" in
+        n|N|no|No|NO) exit 0 ;;
+      esac
+    fi
+    return
   fi
+  local pick="${found%% *}"
+  if [[ $INTERACTIVE -eq 1 && "$found" == *" "* ]]; then
+    local reply
+    reply=$(ask "[holon] wire the deck's mind to which one? ($found — enter for $pick, or paste an endpoint URL) ")
+    case "$reply" in
+      "") ;;
+      http://*|https://*) ENDPOINT_URL="$reply"; wire_endpoint; return ;;
+      ollama|lmstudio|llamacpp) pick="$reply" ;;
+      *) die "not one of: $found" ;;
+    esac
+  fi
+  wire_local "$pick" || die "$(engine_label "$pick") stopped answering while being wired."
 }
 
-if [[ "$PROFILE" != "mind" && -z "$ENGINE_CHOICE" ]]; then
-  choose_engine
-elif [[ -n "$ENGINE_CHOICE" && "$ENGINE_CHOICE" != "none" && "$ENGINE_CHOICE" != "container" ]]; then
-  choose_engine
-fi
+resolve_mind
 
-# ── Stage the build context ──────────────────────────────────────────
-BUILD="$HERE/.build"
-mkdir -p "$BUILD" "$HERE/data/pre" "${MODEL_DIR:-$HERE/models}"
-echo "[holon] staging build context ..."
-if [[ -d "$HOME/pre/web" ]]; then
-  cp -R "$HOME/pre/web/." "$BUILD/web/"          # local PRE checkout wins
-else
-  rm -rf "$BUILD/pre-src"
-  git clone --depth 1 https://github.com/sunkencity999/pre "$BUILD/pre-src"
-  mkdir -p "$BUILD/web" && cp -R "$BUILD/pre-src/web/." "$BUILD/web/"
-fi
-cp "$REPO_ROOT/deck/holon_deck.py" "$BUILD/holon_deck.py"
-cp -R "$HERE/ambient" "$BUILD/ambient"
-cp "$HERE/Dockerfile" "$HERE/entrypoint.sh" "$HERE/compose.yaml" "$BUILD/"
-
-# ── Configure ────────────────────────────────────────────────────────
-PORT="${PRE_WEB_PORT:-7749}"
+# ── Where the harness answers ────────────────────────────────────────
 BIND="127.0.0.1"
 [[ $LAN -eq 1 ]] && BIND="0.0.0.0"
-cat > "$BUILD/.env" <<ENV
-DATA_DIR=$HERE/data/pre
-PRE_WEB_PORT=$PORT
-MODEL_FILE=${MODEL_FILE:-model.gguf}
-MODEL_DIR=${MODEL_DIR:-$HERE/models}
-MIND_CTX=${MIND_CTX:-32768}
-ENGINE_URL=${ENGINE_URL:-}
-MODEL_NAME=${ENGINE_MODEL:-${MODEL_FILE:-holon}}
-ENV
-# The compose port binding honors LAN via an override file.
-if [[ $LAN -eq 1 ]]; then
-  cat > "$BUILD/compose.override.yaml" <<OVR
-services:
-  harness:
-    ports: ["${PORT}:${PORT}"]
-OVR
+[[ -n "$BIND_ADDR" ]] && BIND="$BIND_ADDR"
+ORIGINS="http://localhost:$AMBIENT,http://127.0.0.1:$AMBIENT,http://localhost:$PORT,http://127.0.0.1:$PORT"
+case "$BIND" in
+  127.0.0.1|0.0.0.0) ;;
+  *) ORIGINS="$ORIGINS,http://$BIND:$PORT" ;;
+esac
+[[ -n "${HOLON_EXTRA_ORIGINS:-}" ]] && ORIGINS="$ORIGINS,$HOLON_EXTRA_ORIGINS"
+if [[ "$BIND" != "127.0.0.1" ]]; then
+  warn ""
+  warn "⚠ the harness will be published on $BIND:$PORT, beyond this machine."
+  warn "  PRE does not authenticate network clients. Anyone who can reach that port can"
+  warn "  talk to the agent, and the agent runs shell commands in its container without"
+  warn "  asking. Use this only on a wire you own end to end — a direct cable, a VPN —"
+  warn "  or keep the default binding and reach the deck through an SSH tunnel instead:"
+  warn "      ssh -L $PORT:127.0.0.1:$PORT <this-machine>"
+  warn ""
 fi
 
-# ── Bring up the deck ────────────────────────────────────────────────
-echo "[holon] building and starting ..."
-cd "$BUILD"
-if [[ -n "${MODEL_FILE:-}" && ( "$PROFILE" == "mind" || -f "${MODEL_DIR:-$HERE/models}/${MODEL_FILE:-model.gguf}" ) ]]; then
-  docker compose --profile mind up -d --build
-  echo "[holon] mind tier: llama-server will load ${MODEL_FILE} (first start may pull the image)"
+# ── Where PRE comes from ─────────────────────────────────────────────
+PRE_DIR="${PRE_SRC:-}"
+if [[ -z "$PRE_DIR" && -f "$HOME/pre/web/server.js" ]]; then PRE_DIR="$HOME/pre"; fi
+if [[ -n "$PRE_DIR" ]]; then
+  [[ -f "$PRE_DIR/web/server.js" ]] || die "PRE_SRC=$PRE_DIR has no web/server.js"
+  PRE_FROM="local:$PRE_DIR"
 else
-  # The ambient dashboard rides along by default: localhost-only, and it's
-  # the surface most people actually want to look at.
-  docker compose --profile ambient up -d --build
-  if [[ -n "$ENGINE_URL" ]]; then
-    echo "[holon] mind: host engine ($ENGINE_NAME) — the harness auto-wires to it on boot"
-  else
-    echo "[holon] no engine wired — running harness-only (reflex anchor)."
-    echo "        Re-run with --engine, or drop a GGUF into ${MODEL_DIR:-$HERE/models} and use --profile mind."
+  PRE_FROM="git:$PRE_REPO${PRE_REF:+@$PRE_REF}"
+fi
+
+PROFILES="ambient"
+[[ $MIND -eq 1 ]] && PROFILES="ambient mind"
+
+if [[ $DRY_RUN -eq 1 ]]; then
+  echo ""
+  say "plan (dry run — nothing was changed)"
+  echo "  mind:      ${ENGINE_NAME:-none}${ENGINE_URL:+ → $ENGINE_URL}"
+  echo "  model:     ${ENGINE_MODEL:-—}"
+  echo "  harness:   $BIND:$PORT      ambient: 127.0.0.1:$AMBIENT"
+  echo "  profiles:  $PROFILES"
+  echo "  PRE from:  $PRE_FROM"
+  echo "PLAN engine=${ENGINE_NAME:-none} url=${ENGINE_URL:-} model=${ENGINE_MODEL:-} bind=$BIND profiles=${PROFILES// /,}"
+  exit 0
+fi
+
+ensure_docker
+
+# ── Stage the build context ──────────────────────────────────────────
+# Rebuilt from scratch each run, so nothing stale can ride into the image.
+say "staging build context ..."
+mkdir -p "$BUILD" "$DATA_DIR" "$MODEL_DIR"
+if [[ -z "$PRE_DIR" ]]; then
+  rm -rf "$BUILD/pre-src"
+  # shellcheck disable=SC2086
+  git clone --quiet --depth 1 ${PRE_REF:+--branch "$PRE_REF"} "$PRE_REPO" "$BUILD/pre-src"
+  PRE_DIR="$BUILD/pre-src"
+fi
+PRE_REV=$(git -C "$PRE_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)
+if [[ -n "$(git -C "$PRE_DIR" status --porcelain -- web 2>/dev/null | head -1)" ]]; then PRE_REV="$PRE_REV+dirty"; fi
+HOLON_REV=$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
+if [[ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null | head -1)" ]]; then HOLON_REV="$HOLON_REV+dirty"; fi
+say "PRE: $PRE_FROM @ $PRE_REV"
+
+rm -rf "$BUILD/web" "$BUILD/ambient"
+mkdir -p "$BUILD/web"
+# The host's node_modules must never enter the image: they were built for
+# this OS, not the container's. The image installs its own from the lockfile.
+tar -C "$PRE_DIR/web" --exclude node_modules --exclude .git -cf - . | tar -C "$BUILD/web" -xf -
+cp -R "$HERE/ambient" "$BUILD/ambient"
+cp "$REPO_ROOT/deck/holon_deck.py" "$BUILD/holon_deck.py"
+cp "$HERE/Dockerfile" "$HERE/.dockerignore" "$HERE/entrypoint.sh" "$HERE/mind_probe.py" "$HERE/compose.yaml" "$BUILD/"
+# Earlier installers left the LAN binding in an override file that outlived
+# --lan. The binding lives in .env now; make sure the old file is gone.
+rm -f "$BUILD/compose.override.yaml"
+
+json_str() { printf '%s' "$1" | sed 's/[\\"]/\\&/g'; }
+cat > "$BUILD/holon-build.json" <<JSON
+{"class": "deck-container", "holon_rev": "$(json_str "$HOLON_REV")", "pre_source": "$(json_str "$PRE_FROM")", "pre_rev": "$(json_str "$PRE_REV")", "built_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
+JSON
+
+cat > "$BUILD/.env" <<ENV
+DATA_DIR=$DATA_DIR
+PRE_WEB_PORT=$PORT
+AMBIENT_PORT=$AMBIENT
+HOLON_BIND=$BIND
+HOLON_ORIGINS=$ORIGINS
+ENGINE_NAME=$ENGINE_NAME
+ENGINE_URL=$ENGINE_URL
+MODEL_NAME=$ENGINE_MODEL
+MODEL_DIR=$MODEL_DIR
+MODEL_FILE=${MODEL_FILE:-model.gguf}
+MIND_CTX=${MIND_CTX:-32768}
+MIND_IMAGE=${MIND_IMAGE:-ghcr.io/ggml-org/llama.cpp:server}
+ENV
+
+# ── Bring up the deck ────────────────────────────────────────────────
+cd "$BUILD"
+say "building the image ..."
+# Build before touching anything that is running: a failed build must leave
+# the deck that is already up exactly as it was.
+# shellcheck disable=SC2046
+docker compose $(printf -- '--profile %s ' $PROFILES) build
+# Before the project had a name, compose called it "build" after this
+# directory. Retire exactly those containers — matched by where they were
+# created — so they do not hold the ports.
+old=$(docker ps -aq --filter "label=com.docker.compose.project=build" \
+                    --filter "label=com.docker.compose.project.working_dir=$BUILD" 2>/dev/null || true)
+if [[ -n "$old" ]]; then
+  say "retiring the deck's previous containers ..."
+  # shellcheck disable=SC2086
+  docker rm -f $old >/dev/null
+fi
+if [[ $MIND -eq 0 ]]; then
+  # A mind tier left running from an earlier install would keep its model in memory.
+  docker compose --profile mind rm -sf mind >/dev/null 2>&1 || true
+fi
+
+say "starting ..."
+# The identity file is rewritten at boot; clear it so we never read a stale one.
+rm -f "$DATA_DIR/holon-deck.json"
+# shellcheck disable=SC2046
+docker compose $(printf -- '--profile %s ' $PROFILES) up -d --remove-orphans
+
+# ── Wait for the deck to answer, then ask it what it found ───────────
+HEALTH_HOST="$BIND"
+[[ "$BIND" == "0.0.0.0" ]] && HEALTH_HOST="127.0.0.1"
+say "waiting for the harness ..."
+up=0
+for _ in $(seq 1 90); do
+  if curl -sf --max-time 2 "http://$HEALTH_HOST:$PORT/api/health" >/dev/null 2>&1; then up=1; break; fi
+  sleep 1
+done
+if [[ $up -ne 1 ]]; then
+  warn "the harness did not come up within 90s. Its last words:"
+  docker compose logs --tail 30 harness >&2 || true
+  exit 1
+fi
+
+IDENTITY="$DATA_DIR/holon-deck.json"
+reachable="" served=""
+if [[ -n "$ENGINE_URL" ]]; then
+  for _ in $(seq 1 40); do
+    if [[ -f "$IDENTITY" ]] && grep -q '"wired"' "$IDENTITY"; then break; fi
+    sleep 1
+  done
+  if [[ -f "$IDENTITY" ]]; then
+    grep -q '"reachable": true' "$IDENTITY" && reachable=1
+    grep -q '"served": true' "$IDENTITY" && served=1
   fi
 fi
 
-# ── Wait for the deck to answer ──────────────────────────────────────
-echo "[holon] waiting for the harness ..."
-for _ in $(seq 1 90); do
-  if curl -sf "http://$BIND:$PORT/api/health" >/dev/null 2>&1; then break; fi
-  sleep 1
-done
-
-TOKEN=""
-[[ -f "$HERE/data/pre/auth-token" ]] && TOKEN=$(cat "$HERE/data/pre/auth-token")
-
 echo ""
-echo "┌─ the deck is ready ✓ ───────────────────────────"
-echo "│ harness:  http://$BIND:$PORT  (PRE web GUI)"
-if [[ "$PROFILE" != "mind" ]]; then
-  echo "│ ambient:  http://127.0.0.1:${AMBIENT_PORT:-7750}  (the riced dashboard)"
-fi
-if [[ -n "$ENGINE_URL" ]]; then
-  echo "│ mind:     $ENGINE_NAME via $ENGINE_URL"
-fi
-if [[ -n "$TOKEN" ]]; then
-  echo "│ token:    data/pre/auth-token (0600 — the auth IS the permission)"
+if [[ -z "$ENGINE_URL" ]]; then
+  echo "┌─ the harness is up — with no mind wired ────────"
+elif [[ -n "$reachable" && -n "$served" ]]; then
+  echo "┌─ the deck is ready ✓ ───────────────────────────"
 else
-  echo "│ token:    not minted yet; check 'docker compose logs harness'"
+  echo "┌─ the deck is up, but it cannot think yet ✗ ─────"
+fi
+echo "│ harness:  http://$HEALTH_HOST:$PORT   (PRE web GUI)"
+echo "│ ambient:  http://127.0.0.1:$AMBIENT   (the dashboard)"
+if [[ -n "$ENGINE_URL" ]]; then
+  echo "│ mind:     $ENGINE_MODEL"
+  echo "│           via $(engine_label "$ENGINE_NAME") at $ENGINE_URL"
+  if [[ -z "$reachable" ]]; then
+    echo "│           ✗ the container cannot reach it"
+  elif [[ -z "$served" ]]; then
+    echo "│           ✗ reachable, but it does not serve a model by that name"
+  else
+    echo "│           ✓ answering, checked from inside the container"
+  fi
 fi
 echo "│"
-echo "│ connect a deck:"
-echo "│   HOLON_AUTH_TOKEN=\$(cat data/pre/auth-token) \\"
-echo "│     python3 $REPO_ROOT/deck/holon_deck.py --local-pre"
+echo "│ talk:     python3 $REPO_ROOT/deck/holon_deck.py"
+echo "│ check:    python3 $REPO_ROOT/deck/holon_deck.py --doctor"
 echo "└──────────────────────────────────────────────────"
+
+if [[ -z "$ENGINE_URL" ]]; then
+  say "re-run with --engine, --endpoint or --mind when there is a mind to wire."
+  exit 0
+fi
+if [[ -n "$reachable" && -n "$served" ]]; then exit 0; fi
+
+if [[ -z "$reachable" && "$ENGINE_NAME" == "container" ]]; then
+  warn "the mind tier is still loading its model, or failed to:  docker compose -p holon logs mind"
+elif [[ -z "$reachable" ]] && engine_ids "$ENGINE_PROBE" >/dev/null; then
+  # This machine can reach the engine; the container cannot.
+  if [[ "$ENGINE_URL" == *host.docker.internal* ]]; then
+    gw=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || echo 172.17.0.1)
+    warn "the engine answers on this machine's loopback, but a container cannot see the"
+    warn "host's loopback on Linux. Have the engine listen where the container can reach it:"
+    warn "    Ollama:     OLLAMA_HOST=0.0.0.0 ollama serve"
+    warn "    llama.cpp:  llama-server --host 0.0.0.0 ..."
+    warn "    LM Studio:  server settings ▸ serve on local network"
+    warn "  0.0.0.0 also exposes the engine to your LAN; binding $gw (the Docker bridge)"
+    warn "  instead keeps it private to containers. Then re-run this installer."
+  else
+    warn "this machine reaches $ENGINE_PROBE but the container does not — check that"
+    warn "Docker's network can route to it (a firewall, a VPN that excludes containers)."
+  fi
+elif [[ -z "$reachable" ]]; then
+  warn "nothing answers at $ENGINE_PROBE — from the container or from this machine."
+  warn "Start the engine; the deck will find it on its next start (docker compose -p holon restart harness)."
+else
+  warn "the engine is up but has no model called \"$ENGINE_MODEL\". Re-run with --model <id>."
+fi
+exit 1

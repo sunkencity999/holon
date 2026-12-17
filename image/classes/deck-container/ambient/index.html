@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>holon</title>
+<style>
+  :root {
+    --bg: #0e0f12; --panel: #16181d; --ink: #e8e6e1; --dim: #8a8f98;
+    --accent: #d4a373; --line: #23262c; --ask: #d9735f; --act: #7fa7c9;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font-family: ui-serif, Georgia, "Times New Roman", serif;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  header, main, form { width: 100%; max-width: 46rem; }
+  header {
+    padding: 1.4rem 1.5rem .8rem; display: flex; justify-content: space-between;
+    align-items: baseline; border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 1.05rem; font-weight: 600; letter-spacing: .04em; }
+
+  /* Presence: one vocabulary for every surface. The dot is what a single
+     LED would show; the word is the same state at a higher resolution. */
+  #presence { font-family: ui-monospace, monospace; font-size: .72rem; color: var(--dim);
+              display: flex; align-items: center; gap: .5rem; }
+  #dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--dim); opacity: .35; }
+  #mind { opacity: .75; }
+  body[data-presence="listening"] #dot { background: var(--accent); opacity: .55; }
+  body[data-presence="thinking"]  #dot { background: var(--accent); animation: breath 2.4s ease-in-out infinite; }
+  body[data-presence="speaking"]  #dot { background: var(--accent); opacity: 1; }
+  body[data-presence="acting"]    #dot { background: var(--act); animation: breath .9s ease-in-out infinite; }
+  body[data-presence="asking"]    #dot { background: var(--ask); animation: breath .6s ease-in-out infinite; }
+  body[data-presence="asking"] #state { color: var(--ask); }
+  body:not([data-presence="offline"]):not([data-presence="asking"]) #state { color: var(--accent); }
+  @keyframes breath { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+
+  main { flex: 1; overflow-y: auto; padding: 1.6rem 1.5rem 1rem;
+         display: flex; flex-direction: column; gap: 1.1rem; }
+  .turn { line-height: 1.65; font-size: 1.02rem; overflow-wrap: anywhere; }
+  .turn.streaming { white-space: pre-wrap; }
+  .turn.streaming::after { content: "▍"; color: var(--accent); animation: breath 1s steps(1) infinite; }
+  .turn.you { color: var(--dim); font-family: ui-sans-serif, system-ui, sans-serif; font-size: .92rem;
+              align-self: flex-end; text-align: right; max-width: 85%; white-space: pre-wrap; }
+  .turn.old { opacity: .55; }
+  .turn p + p, .turn ul, .turn ol, .turn pre, .turn blockquote { margin-top: .7rem; }
+  .turn ul, .turn ol { padding-left: 1.4rem; }
+  .turn h2, .turn h3, .turn h4, .turn h5 { font-size: 1.02rem; margin-top: 1rem; letter-spacing: .01em; }
+  .turn code { font-family: ui-monospace, monospace; font-size: .86em; background: var(--panel);
+               padding: .08em .35em; border-radius: .3em; }
+  .turn pre { background: var(--panel); border: 1px solid var(--line); border-radius: .5rem;
+              padding: .8rem .9rem; overflow-x: auto; line-height: 1.45; }
+  .turn pre code { background: none; padding: 0; font-size: .82rem; }
+  .turn blockquote { border-left: 2px solid var(--line); padding-left: .9rem; color: var(--dim); }
+  .turn a { color: var(--accent); }
+  .meta { font-family: ui-monospace, monospace; font-size: .72rem; color: var(--dim);
+          overflow-wrap: anywhere; white-space: pre-wrap; }
+  .meta.tool { color: var(--act); }
+  .meta.warn { color: var(--ask); }
+
+  .ask { border: 1px solid var(--ask); border-radius: .6rem; padding: .9rem 1rem .8rem;
+         background: var(--panel); font-family: ui-sans-serif, system-ui, sans-serif; }
+  .ask h2 { font-size: .74rem; text-transform: uppercase; letter-spacing: .08em; color: var(--ask); }
+  .ask .what { font-family: ui-monospace, monospace; font-size: .95rem; margin: .45rem 0 .5rem; }
+  .ask dl { display: grid; grid-template-columns: max-content 1fr; gap: .2rem .8rem;
+            font-family: ui-monospace, monospace; font-size: .78rem; margin-bottom: .8rem; }
+  .ask dt { color: var(--dim); }
+  .ask dd { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow-y: auto; }
+  .ask .ttl { height: 2px; background: var(--line); margin-bottom: .8rem; }
+  .ask .ttl i { display: block; height: 100%; background: var(--ask); width: 100%;
+                animation: drain 60s linear forwards; }
+  @keyframes drain { to { width: 0; } }
+  .ask button { font: inherit; font-size: .9rem; border: 1px solid var(--line); background: none;
+                color: var(--ink); padding: .4rem 1.2rem; border-radius: .45rem; cursor: pointer;
+                margin-right: .6rem; }
+  .ask button.yes:hover { border-color: var(--accent); color: var(--accent); }
+  .ask button.no:hover { border-color: var(--ask); color: var(--ask); }
+  .ask.closed { border-color: var(--line); opacity: .6; }
+  .ask.closed h2 { color: var(--dim); }
+
+  form { padding: .9rem 1.5rem 1.3rem; border-top: 1px solid var(--line); display: flex; gap: .7rem; }
+  textarea { flex: 1; background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+             border-radius: .55rem; padding: .75rem .95rem; font: inherit; font-size: 1rem;
+             outline: none; resize: none; max-height: 40vh; line-height: 1.4; }
+  textarea:focus { border-color: var(--accent); }
+  form button { background: none; border: 1px solid var(--line); color: var(--dim); min-width: 4.2rem;
+                border-radius: .55rem; padding: 0 1rem; cursor: pointer; font: inherit; }
+  form button:hover { color: var(--accent); border-color: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+</head>
+<body data-presence="offline">
+<header>
+  <h1>holon</h1>
+  <div id="presence"><span id="dot"></span><span id="state" aria-live="polite">offline</span><span id="mind"></span></div>
+</header>
+<main id="log"></main>
+<form id="f">
+  <textarea id="box" rows="1" autocomplete="off" placeholder="Speak to your partner…" autofocus></textarea>
+  <button id="go" type="submit">send</button>
+</form>
+<script nonce="__NONCE__">
+"use strict";
+const HOLON = /*HOLON_CONFIG*/null;
+const $ = (id) => document.getElementById(id);
+const log = $("log"), box = $("box"), go = $("go");
+const CONFIRM_TTL = 60000;  // the harness denies an unanswered request after 60s
+
+// ── state ──────────────────────────────────────────────────────────────
+const S = { link: false, busy: false, activity: "idle", asks: new Map(), mind: "", tier: "" };
+let ws = null, cur = null, greeted = false;
+
+// offline · listening · thinking · speaking · acting · asking — the same
+// words the deck client and the LED use.
+function presence() {
+  if (!S.link) return "offline";
+  if (S.asks.size) return "asking";
+  if (S.busy) return S.activity === "idle" ? "thinking" : S.activity;
+  return "listening";
+}
+function paint() {
+  const p = presence();
+  document.body.dataset.presence = p;
+  $("state").textContent = p;
+  $("mind").textContent = S.mind ? "· " + S.mind : "";
+  go.textContent = S.busy && !box.value.trim() ? "stop" : "send";
+  document.title = (p === "asking" ? "● " : "") + "holon — " + p;
+}
+
+// ── rendering ──────────────────────────────────────────────────────────
+function nearBottom() { return log.scrollHeight - log.scrollTop - log.clientHeight < 80; }
+function add(node) {
+  const stick = nearBottom();
+  log.appendChild(node);
+  if (stick) log.scrollTop = log.scrollHeight;
+  return node;
+}
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+function meta(text, cls) { return add(el("div", "meta" + (cls ? " " + cls : ""), text)); }
+
+const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// Markdown, small and strict: everything is escaped first, links are http(s)
+// only, and images are never rendered — a model's output must not be able to
+// make this page fetch anything.
+function inline(text) {
+  return esc(text).split(/(`[^`\n]+`)/).map((part, i) => {
+    if (i % 2) return "<code>" + part.slice(1, -1) + "</code>";
+    return part
+      .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/(^|[\s(])\*([^*\s][^*\n]*)\*(?=[\s).,;:!?]|$)/g, "$1<em>$2</em>")
+      .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  }).join("");
+}
+function markdown(src) {
+  const lines = src.replace(/\r/g, "").split("\n"), out = [];
+  const special = /^(```|#{1,4}\s|\s*[-*]\s+|\s*\d+[.)]\s+|>\s?)/;
+  let i = 0;
+  const take = (re) => { const items = []; while (i < lines.length && re.test(lines[i])) items.push(lines[i++].replace(re, "")); return items; };
+  while (i < lines.length) {
+    const line = lines[i];
+    let m;
+    if (/^```/.test(line)) {
+      const buf = []; i++;
+      while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
+      i++;
+      out.push("<pre><code>" + esc(buf.join("\n")) + "</code></pre>");
+    } else if ((m = /^(#{1,4})\s+(.*)$/.exec(line))) {
+      const h = m[1].length + 1;
+      out.push(`<h${h}>${inline(m[2])}</h${h}>`); i++;
+    } else if (/^\s*[-*]\s+/.test(line)) {
+      out.push("<ul>" + take(/^\s*[-*]\s+/).map((t) => "<li>" + inline(t) + "</li>").join("") + "</ul>");
+    } else if (/^\s*\d+[.)]\s+/.test(line)) {
+      out.push("<ol>" + take(/^\s*\d+[.)]\s+/).map((t) => "<li>" + inline(t) + "</li>").join("") + "</ol>");
+    } else if (/^>\s?/.test(line)) {
+      out.push("<blockquote>" + take(/^>\s?/).map(inline).join("<br>") + "</blockquote>");
+    } else if (!line.trim()) {
+      i++;
+    } else {
+      const para = [];
+      while (i < lines.length && lines[i].trim() && !special.test(lines[i])) para.push(lines[i++]);
+      out.push("<p>" + para.map(inline).join("<br>") + "</p>");
+    }
+  }
+  return out.join("");
+}
+
+function speak(text) {          // a streamed piece of the mind's reply
+  if (!cur) cur = { el: add(el("div", "turn streaming")), raw: "" };
+  const stick = nearBottom();
+  cur.raw += text;
+  cur.el.textContent = cur.raw;
+  if (stick) log.scrollTop = log.scrollHeight;
+}
+function settle() {             // the current stretch of reply is complete
+  if (!cur) return;
+  cur.el.classList.remove("streaming");
+  cur.el.innerHTML = markdown(cur.raw);
+  cur = null;
+}
+function brief(args) {
+  if (args && typeof args.command === "string") return args.command.replace(/\n/g, " ⏎ ");
+  const s = args == null ? "" : JSON.stringify(args);
+  return s === "{}" ? "" : s;
+}
+const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+
+// ── approvals ──────────────────────────────────────────────────────────
+function ask(m) {
+  settle();
+  const card = el("div", "ask");
+  card.appendChild(el("h2", "", "approval requested"));
+  card.appendChild(el("div", "what", m.tool || "?"));
+  // What is being approved, in full: the arguments, not just the tool's name.
+  const dl = el("dl");
+  const args = m.args && typeof m.args === "object" ? m.args : (m.args == null ? {} : { args: m.args });
+  for (const [k, v] of Object.entries(args)) {
+    dl.appendChild(el("dt", "", k));
+    dl.appendChild(el("dd", "", typeof v === "string" ? v : JSON.stringify(v, null, 1)));
+  }
+  if (m.summary) { dl.appendChild(el("dt", "", "why")); dl.appendChild(el("dd", "", m.summary)); }
+  if (dl.children.length) card.appendChild(dl);
+  const ttl = el("div", "ttl"); ttl.appendChild(el("i")); card.appendChild(ttl);
+  const yes = el("button", "yes", "approve"), no = el("button", "no", "deny");
+  yes.type = no.type = "button";
+  yes.onclick = () => answer(m.id, true);
+  no.onclick = () => answer(m.id, false);
+  card.append(yes, no);
+  add(card);
+  const timer = setTimeout(() => closeAsk(m.id, "window closed — denied by the harness"), CONFIRM_TTL);
+  S.asks.set(m.id, { card, timer });
+  paint();
+}
+function answer(id, approved) {
+  if (!S.asks.has(id) || !ws || ws.readyState !== 1) return;
+  ws.send(JSON.stringify({ type: "confirm", id, approved }));
+  closeAsk(id, approved ? "approved" : "denied");
+}
+function closeAsk(id, verdict) {
+  const a = S.asks.get(id);
+  if (!a) return;
+  clearTimeout(a.timer);
+  S.asks.delete(id);
+  a.card.classList.add("closed");
+  a.card.querySelectorAll("button, .ttl").forEach((n) => n.remove());
+  a.card.querySelector("h2").textContent = verdict;
+  paint();
+}
+
+// ── the link ───────────────────────────────────────────────────────────
+function endTurn() {
+  settle();
+  for (const id of [...S.asks.keys()]) closeAsk(id, "no longer pending");
+  S.busy = false; S.activity = "idle";
+}
+function identify() {
+  fetch("/identity").then((r) => r.json()).then((id) => {
+    const mind = id.mind || {};
+    S.mind = (id.live && id.live.model) || mind.model || "";
+    if (mind.url && mind.reachable === false && !identify.warned) {
+      identify.warned = true;
+      meta("the harness could not reach its mind at " + mind.url + " when it started", "warn");
+    }
+    paint();
+  }).catch(() => {});
+}
+function showHistory(messages) {
+  if (log.children.length) return;   // only into an empty page
+  for (const m of (messages || []).slice(-40)) {
+    if (typeof m.content !== "string" || !m.content.trim()) continue;
+    if (m.role === "user") add(el("div", "turn you old", m.content));
+    else if (m.role === "assistant") add(el("div", "turn old")).innerHTML = markdown(m.content);
+  }
+  log.scrollTop = log.scrollHeight;
+}
+function onEvent(m) {
+  switch (m.type) {
+    case "token": S.activity = "speaking"; speak(m.content || ""); break;
+    case "thinking": if (S.busy) S.activity = "thinking"; break;
+    case "route":   // broadcast to every client; only ours matters
+      if (S.busy && !S.tier) S.tier = m.tier || "";
+      break;
+    case "tool_call":
+      settle(); S.activity = "acting";
+      meta(clip("⚙ " + (m.name || "tool") + "  " + brief(m.args), 400), "tool").dataset.call = m.id || "";
+      break;
+    case "tool_result": {
+      closeAsk(m.id, m.status === "skipped" ? "denied" : "resolved elsewhere");
+      const first = String(m.output || "").split("\n").find((l) => l.trim()) || "";
+      meta(clip("  ↳ " + (m.status || "done") + (first ? ": " + first.trim() : ""), 300));
+      break;
+    }
+    case "confirm_request": ask(m); break;
+    case "steer_applied": meta("· steer applied"); break;
+    case "done": {
+      endTurn();
+      const st = m.stats || {}, bits = [];
+      if (S.tier) bits.push(S.tier);
+      if (st.eval_count != null) bits.push(st.eval_count + " tokens");
+      if (st.tok_s) bits.push(st.tok_s + " tok/s");
+      if (m.context && m.context.pct != null) bits.push("ctx " + m.context.pct + "%");
+      if (m.aborted) bits.push("cancelled");
+      if (bits.length) meta("· " + bits.join(" · "));
+      S.tier = "";
+      break;
+    }
+    case "error": endTurn(); meta("⚠ " + (m.message || "the harness reported an error"), "warn"); break;
+    case "session_history": showHistory(m.messages); break;
+  }
+  paint();
+}
+function connect() {
+  ws = new WebSocket(HOLON.ws);
+  ws.onopen = () => {
+    S.link = true;
+    identify();
+    if (!greeted) { greeted = true; ws.send(JSON.stringify({ type: "switch_session", sessionId: HOLON.session })); }
+    paint();
+  };
+  ws.onclose = () => {
+    if (S.busy) meta("link lost mid-turn — the harness may still finish it", "warn");
+    S.link = false; endTurn(); paint();
+    setTimeout(connect, 2500);
+  };
+  ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } onEvent(m); };
+}
+
+// ── the human ──────────────────────────────────────────────────────────
+function submit() {
+  const text = box.value.trim();
+  if (!ws || ws.readyState !== 1) return;
+  if (!text) {                       // the button reads "stop" while the mind works
+    if (S.busy) ws.send(JSON.stringify({ type: "cancel" }));
+    return;
+  }
+  add(el("div", "turn you", text));
+  log.scrollTop = log.scrollHeight;
+  if (S.busy) {
+    ws.send(JSON.stringify({ type: "steer", content: text }));   // a second message would race the first
+  } else {
+    S.busy = true; S.activity = "thinking";
+    ws.send(JSON.stringify({ type: "message", content: text }));
+  }
+  box.value = ""; grow(); paint();
+}
+function grow() { box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight, window.innerHeight * 0.4) + "px"; }
+$("f").addEventListener("submit", (e) => { e.preventDefault(); submit(); });
+box.addEventListener("input", () => { grow(); paint(); });
+box.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+  e.preventDefault();
+  // Stopping takes the button. A stray Enter on an empty box — easy to hit
+  // while an approval is waiting — must not abandon the turn.
+  if (box.value.trim()) submit();
+});
+
+// A link may carry words (#say=…) but never speak them: it fills the box and
+// stops. Anything that can navigate this browser could otherwise talk to the
+// agent as you — the utterance ships only when a hand sends it.
+(function prefill() {
+  const m = /^#say=(.*)$/.exec(location.hash);
+  if (!m) return;
+  try { box.value = decodeURIComponent(m[1]); } catch { box.value = m[1]; }
+  history.replaceState(null, "", location.pathname);
+  grow();
+})();
+
+paint();
+connect();
+</script>
+</body>
+</html>

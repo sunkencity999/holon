@@ -1,72 +1,95 @@
 # holon deck-container — compose soul for the container class.
-# Two tiers, one command: `mind` (the model server, optional profile) and
-# `harness` (PRE + deck client). Any Docker host with a MODEL_FILE becomes
-# a full holondeck; without one it's a reflex-capable anchor.
+#
+#   harness   PRE, the agent platform — always on
+#   ambient   the dashboard (profile: ambient) — the deck's screen, when it has one
+#   mind      llama-server + a GGUF (profile: mind) — holon's own mind tier
+#
+# install.sh stages this file next to a build context and an .env; every
+# ${VAR} below comes from that .env. The deck must still come up with a bare
+# `docker compose up` — profiles only ever add to it.
+name: holon
+
 services:
-  mind:
-    image: ghcr.io/ggml-org/llama.cpp:server
-    profiles: ["mind"]           # enabled by install.sh when a model is configured
+  harness:
+    image: holon-deck:local
+    build:
+      context: .                 # install.sh stages web/, ambient/, the deck client here
+      dockerfile: Dockerfile
     restart: unless-stopped
+    init: true                   # reap the agent's orphaned children; forward SIGTERM
+    extra_hosts:
+      # An engine on the host (Ollama, LM Studio, llama.cpp) is reached as
+      # host.docker.internal. Docker Desktop provides the name; this mapping
+      # provides it on Linux — where it resolves to the bridge gateway, so an
+      # engine bound only to 127.0.0.1 is still out of reach (install.sh
+      # checks from inside the container and says so).
+      - "host.docker.internal:host-gateway"
+    ports:
+      # Sovereignty default: the harness answers only to this machine.
+      # install.sh --lan / --bind change HOLON_BIND, deliberately and loudly.
+      - "${HOLON_BIND:-127.0.0.1}:${PRE_WEB_PORT:-7749}:7749"
     volumes:
-      - ${MODEL_DIR:-./models}:/models:ro
-    command:
-      - "-m"
-      - "/models/${MODEL_FILE:-model.gguf}"
-      - "--host"
-      - "0.0.0.0"
-      - "--port"
-      - "8080"
-      - "-c"
-      - "${MIND_CTX:-32768}"
+      # The deck's memory lives on the host, in the install directory.
+      - ${DATA_DIR:-./data/pre}:/root/.pre
+    environment:
+      # Inside the container PRE must answer on all interfaces — Docker's
+      # port-forward reaches it via eth0. What the world can reach is decided
+      # by the host-side binding above.
+      PRE_BIND: "0.0.0.0"
+      # The mind to wire at boot. Empty means "leave the harness's provider
+      # alone" — never a guess at a service that may not exist.
+      MIND_URL: "${ENGINE_URL:-}"
+      MODEL_NAME: "${MODEL_NAME:-}"
+      ENGINE_NAME: "${ENGINE_NAME:-}"
+      # Browser origins allowed to open the harness's WebSocket (PRE's
+      # cross-site hijacking guard): the dashboard's, and the GUI's own.
+      PRE_ALLOWED_ORIGINS: "${HOLON_ORIGINS:-http://localhost:7750,http://127.0.0.1:7750}"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:7749/api/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 4
+      start_period: 30s
 
   ambient:
-    # The riced surface: a chat-first dashboard with beautiful typography
-    # and inline approval prompts. Optional — the deck boots fine without it.
+    # Conversation, approvals and presence on one page. Same image as the
+    # harness (same build, so the layers are shared), different command; it
+    # only reads the deck's data.
+    image: holon-deck:local
     build:
       context: .
       dockerfile: Dockerfile
     profiles: ["ambient"]
     restart: unless-stopped
+    init: true
+    depends_on:
+      - harness
     ports:
       - "127.0.0.1:${AMBIENT_PORT:-7750}:7750"
     volumes:
       - ${DATA_DIR:-./data/pre}:/root/.pre:ro
     environment:
       AMBIENT_PRE_PORT: "${PRE_WEB_PORT:-7749}"
+      AMBIENT_HARNESS: "http://harness:7749"
     command: ["python3", "/opt/ambient/server.py"]
-    depends_on:
-      - harness
 
-  harness:
-    build:
-      context: .                 # install.sh stages web/ + holon_deck.py here
-      dockerfile: Dockerfile
+  mind:
+    # holon's own mind tier: zero host dependencies. CPU-only unless you give
+    # it a GPU image (MIND_IMAGE=ghcr.io/ggml-org/llama.cpp:server-cuda plus
+    # a device reservation); on macOS a container has no GPU at all.
+    image: ${MIND_IMAGE:-ghcr.io/ggml-org/llama.cpp:server}
+    profiles: ["mind"]
     restart: unless-stopped
-    extra_hosts:
-      # Lets the container reach an inference engine standing on the host
-      # (Ollama, LM Studio, llama.cpp) via host.docker.internal — the deck
-      # meets the machine where it already is. Native on macOS/Docker
-      # Desktop; this mapping makes it work on Linux too.
-      - "host.docker.internal:host-gateway"
-    ports:
-      # Sovereignty default: the harness answers only to this machine.
-      # Open it to the LAN (change to "7749:7749") when the deck is a
-      # separate device reaching its own hub over the wire.
-      - "127.0.0.1:${PRE_WEB_PORT:-7749}:7749"
     volumes:
-      # The token file lives on the host, owner-readable — the filesystem
-      # permission IS the auth, container or not. DATA_DIR is pinned to the
-      # install directory by install.sh so compose's working dir can't drift.
-      - ${DATA_DIR:-./data/pre}:/root/.pre
-    environment:
-      # Inside the container PRE must answer on all interfaces — Docker's
-      # port-forward reaches it via eth0. Sovereignty is preserved by the
-      # host-side binding above (127.0.0.1 only).
-      PRE_BIND: "0.0.0.0"
-      # The mind the harness auto-wires to on boot: the containerized
-      # llama-server when present, otherwise a host engine chosen at install.
-      MIND_URL: "${ENGINE_URL:-http://mind:8080/v1}"
-      MODEL_NAME: "${MODEL_NAME:-${MODEL_FILE:-holon}}"
-      # The ambient dashboard talks to the harness from its own origin;
-      # PRE's CSWSH allowlist needs to know about it.
-      PRE_ALLOWED_ORIGINS: "http://localhost:${AMBIENT_PORT:-7750},http://127.0.0.1:${AMBIENT_PORT:-7750}"
+      - ${MODEL_DIR:-./models}:/models:ro
+    command:
+      - "-m"
+      - "/models/${MODEL_FILE:-model.gguf}"
+      - "--alias"                # so the engine serves the id the harness asks for
+      - "${MODEL_NAME:-holon}"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8080"
+      - "-c"
+      - "${MIND_CTX:-32768}"

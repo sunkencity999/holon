@@ -1,0 +1,10 @@
+# The build context is .build/, staged by install.sh. Keep it to what the
+# image needs: no host-built dependencies, no live deck state, no secrets.
+**/node_modules
+**/__pycache__
+**/.git
+pre-src
+data
+.env
+compose.yaml
+compose.override.yaml

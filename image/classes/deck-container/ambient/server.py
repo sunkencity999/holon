@@ -2,186 +2,132 @@
 """
 holon ambient dashboard — the deck's screen, when it has one.
 
-A single stdlib-only server that serves one page: conversation with your
-agent, beautiful typography, and an inline approval prompt. No frameworks,
-no build step, no telemetry — the same discipline as the deck client.
+A stdlib-only server for one page (index.html, beside this file): presence,
+conversation, and approval requests shown with their arguments. The browser
+talks to the harness directly over WebSocket; this server hands the page its
+connection details and the deck's identity, and nothing else.
 
-The browser talks to the PRE harness directly over WebSocket; this server
-only injects the connection config (host + token) into the page. The token
-comes from the mounted auth-token file: the filesystem permission is the
-auth, here too.
+It answers only to its own machine. Requests whose Host header is not a
+loopback name are refused — that is what stops a page elsewhere on the web
+from reaching it by pointing a DNS name at 127.0.0.1 — and the page may not
+be framed, so an approve button cannot be dressed up as something else.
 
 Env:
-  AMBIENT_PORT       port to serve on (default 7750)
-  AMBIENT_PRE_PORT   harness WS port on the host (default 7749)
+  AMBIENT_PORT         port to serve on (default 7750)
+  AMBIENT_PRE_PORT     harness port as the *browser* reaches it (default 7749)
+  AMBIENT_HARNESS      harness base URL as *this server* reaches it
+                       (default http://127.0.0.1:<AMBIENT_PRE_PORT>)
+  AMBIENT_HOSTS        extra Host names to answer to, comma-separated
+  HOLON_TOKEN_FILE     bearer token file; only matters if the harness enforces one
+  HOLON_IDENTITY_FILE  the deck's self-description (default ~/.pre/holon-deck.json)
 """
+
 import json
 import os
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import secrets
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-TOKEN_PATH = os.environ.get("HOLON_TOKEN_FILE", "/root/.pre/auth-token")
+HERE = os.path.dirname(os.path.abspath(__file__))
 PRE_PORT = os.environ.get("AMBIENT_PRE_PORT", "7749")
+HARNESS = os.environ.get("AMBIENT_HARNESS", f"http://127.0.0.1:{PRE_PORT}").rstrip("/")
+TOKEN_PATH = os.environ.get("HOLON_TOKEN_FILE", os.path.expanduser("~/.pre/auth-token"))
+IDENTITY_PATH = os.environ.get("HOLON_IDENTITY_FILE", os.path.expanduser("~/.pre/holon-deck.json"))
+ALLOWED_HOSTS = {"localhost", "127.0.0.1"} | {
+    h.strip().lower() for h in os.environ.get("AMBIENT_HOSTS", "").split(",") if h.strip()}
+SESSION = "web:general"  # the harness's default conversation — shared with its own GUI
 
-PAGE = """<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>holon — the deck is listening</title>
-<style>
-  :root {
-    --bg: #0e0f12; --panel: #16181d; --ink: #e8e6e1; --dim: #8a8f98;
-    --accent: #d4a373; --line: #23262c;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { height: 100%; }
-  body {
-    background: var(--bg); color: var(--ink);
-    font-family: ui-serif, Georgia, "Times New Roman", serif;
-    display: flex; flex-direction: column; align-items: center;
-  }
-  header {
-    width: 100%; max-width: 46rem; padding: 1.4rem 1.5rem .8rem;
-    display: flex; justify-content: space-between; align-items: baseline;
-    border-bottom: 1px solid var(--line);
-  }
-  header h1 { font-size: 1.05rem; font-weight: 600; letter-spacing: .04em; }
-  #state { font-family: ui-monospace, monospace; font-size: .72rem; color: var(--dim); }
-  #state.on { color: var(--accent); }
-  main {
-    width: 100%; max-width: 46rem; flex: 1; overflow-y: auto;
-    padding: 1.6rem 1.5rem 1rem; display: flex; flex-direction: column; gap: 1.1rem;
-  }
-  .turn { line-height: 1.65; font-size: 1.02rem; white-space: pre-wrap; }
-  .turn.mind { color: var(--ink); }
-  .turn.you { color: var(--dim); font-family: ui-sans-serif, system-ui, sans-serif;
-             font-size: .92rem; align-self: flex-end; text-align: right; max-width: 85%; }
-  .turn .caret { display: inline-block; width: .5ch; background: var(--accent);
-                 animation: blink 1s steps(1) infinite; }
-  @keyframes blink { 50% { opacity: 0; } }
-  .ask {
-    border: 1px solid var(--line); border-radius: .6rem; padding: .9rem 1rem;
-    background: var(--panel); font-family: ui-sans-serif, system-ui, sans-serif;
-  }
-  .ask h2 { font-size: .78rem; text-transform: uppercase; letter-spacing: .08em;
-            color: var(--accent); margin-bottom: .5rem; }
-  .ask pre { font-size: .8rem; color: var(--dim); white-space: pre-wrap; margin-bottom: .7rem; }
-  .ask button {
-    font: inherit; border: 1px solid var(--line); background: none; color: var(--ink);
-    padding: .35rem 1.1rem; border-radius: .45rem; cursor: pointer; margin-right: .6rem;
-  }
-  .ask button.yes:hover { border-color: var(--accent); color: var(--accent); }
-  .ask button.no:hover { border-color: #c0564f; color: #c0564f; }
-  form {
-    width: 100%; max-width: 46rem; padding: .9rem 1.5rem 1.3rem;
-    border-top: 1px solid var(--line); display: flex; gap: .7rem;
-  }
-  input {
-    flex: 1; background: var(--panel); color: var(--ink); border: 1px solid var(--line);
-    border-radius: .55rem; padding: .75rem .95rem; font: inherit; font-size: 1rem;
-    outline: none;
-  }
-  input:focus { border-color: var(--accent); }
-  form button {
-    background: none; border: 1px solid var(--line); color: var(--dim);
-    border-radius: .55rem; padding: 0 1.2rem; cursor: pointer; font: inherit;
-  }
-  form button:hover { color: var(--accent); border-color: var(--accent); }
-</style>
-</head>
-<body>
-<header>
-  <h1>holon</h1>
-  <span id="state">connecting…</span>
-</header>
-<main id="log"></main>
-<form id="f"><input id="box" autocomplete="off" placeholder="Speak to your partner…" autofocus><button>send</button></form>
-<script>
-const log = document.getElementById('log'), stateEl = document.getElementById('state');
-let ws, currentMind = null;
 
-function addTurn(cls) {
-  const d = document.createElement('div');
-  d.className = 'turn ' + cls; log.appendChild(d);
-  log.scrollTop = log.scrollHeight; return d;
-}
-function setState(t, on) { stateEl.textContent = t; stateEl.className = on ? 'on' : ''; }
+def host_name(header):
+    """The name part of a Host header: 'localhost:7750' -> 'localhost'."""
+    host = (header or "").strip().lower()
+    if host.startswith("["):
+        return host.split("]", 1)[0] + "]"
+    return host.rsplit(":", 1)[0] if ":" in host else host
 
-let saidFromHash = false;
-function connect() {
-  ws = new WebSocket(HOLON_WS);
-  ws.onopen = () => {
-    setState('the deck is listening', true);
-    // Deep-linkable prompts: open /#say=hello and the deck greets you back.
-    const m = decodeURIComponent(location.hash.replace(/^#say=/, ''));
-    if (m && !saidFromHash) { saidFromHash = true; document.getElementById('box').value = m;
-      document.getElementById('f').onsubmit(new Event('submit')); }
-  };
-  ws.onclose = () => { setState('reconnecting…'); setTimeout(connect, 2500); };
-  ws.onmessage = (e) => {
-    const m = JSON.parse(e.data);
-    if (m.type === 'token') {
-      if (!currentMind) currentMind = addTurn('mind');
-      currentMind.textContent += m.content;
-      log.scrollTop = log.scrollHeight;
-    } else if (m.type === 'done') {
-      currentMind = null;
-      const s = document.createElement('div');
-      s.className = 'turn'; s.style.cssText = 'font-size:.7rem;color:var(--dim);font-family:ui-monospace,monospace';
-      const st = m.stats || {};
-      s.textContent = `· ${st.eval_count ?? '?'} tokens · ctx ${m.context?.pct ?? '?'}%`;
-      log.appendChild(s);
-    } else if (m.type === 'route') {
-      setState(`listening — tier: ${m.tier} (${m.model})`, true);
-    } else if (m.type === 'confirm_request') {
-      askApproval(m);
-    } else if (m.type === 'error') {
-      const d = addTurn('mind'); d.textContent = '⚠ ' + m.message; currentMind = null;
-    }
-  };
-}
 
-function askApproval(m) {
-  currentMind = null;
-  const box = document.createElement('div'); box.className = 'ask';
-  box.innerHTML = `<h2>approval requested</h2><pre></pre>`;
-  box.querySelector('pre').textContent = `${m.tool}\\n${m.summary || ''}`.trim();
-  const yes = document.createElement('button'); yes.textContent = 'approve'; yes.className = 'yes';
-  const no = document.createElement('button'); no.textContent = 'deny'; no.className = 'no';
-  yes.onclick = () => { ws.send(JSON.stringify({type:'confirm', id:m.id, approved:true})); box.remove(); };
-  no.onclick  = () => { ws.send(JSON.stringify({type:'confirm', id:m.id, approved:false})); box.remove(); };
-  box.append(yes, no); log.appendChild(box); log.scrollTop = log.scrollHeight;
-}
+def read_token():
+    try:
+        with open(TOKEN_PATH) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
 
-document.getElementById('f').onsubmit = (e) => {
-  e.preventDefault();
-  const box = document.getElementById('box'), v = box.value.trim();
-  if (!v || ws?.readyState !== 1) return;
-  addTurn('you').textContent = v;
-  ws.send(JSON.stringify({type:'message', content:v}));
-  box.value = '';
-};
-connect();
-</script>
-</body>
-</html>
-"""
+
+def read_identity():
+    try:
+        with open(IDENTITY_PATH) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def live_provider():
+    """What the harness is wired to right now — it may have been changed in
+    its GUI since the deck booted."""
+    headers = {}
+    token = read_token()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        req = urllib.request.Request(HARNESS + "/api/provider", headers=headers)
+        with urllib.request.urlopen(req, timeout=2) as resp:
+            prov = json.loads(resp.read().decode("utf-8", "replace"))
+        active = prov.get("active") or prov.get("type") or ""
+        cfg = prov.get(active) if isinstance(prov.get(active), dict) else {}
+        return {"provider": active, "model": cfg.get("model") or "", "url": cfg.get("base_url") or ""}
+    except (OSError, ValueError, AttributeError):
+        return None
 
 
 class Handler(BaseHTTPRequestHandler):
+    server_version = "holon-ambient"
+
     def do_GET(self):
-        token = ""
+        host = host_name(self.headers.get("Host"))
+        if host not in ALLOWED_HOSTS:
+            self._send(403, "text/plain; charset=utf-8",
+                       b"holon: this dashboard answers only to its own machine.\n")
+            return
+        path = self.path.split("?", 1)[0]
+        if path in ("/", "/index.html"):
+            self._page(host)
+        elif path == "/identity":
+            identity = read_identity()
+            body = {"deck": identity.get("deck"), "mind": identity.get("mind"), "live": live_provider()}
+            self._send(200, "application/json", json.dumps(body).encode())
+        else:
+            self._send(404, "text/plain; charset=utf-8", b"not found\n")
+
+    def _page(self, host):
         try:
-            with open(TOKEN_PATH) as f:
-                token = f.read().strip()
+            with open(os.path.join(HERE, "index.html"), encoding="utf-8") as f:
+                page = f.read()
         except OSError:
-            pass
-        host = self.headers.get("Host", "localhost").split(":")[0]
-        page = PAGE.replace("HOLON_WS", json.dumps(f"ws://{host}:{PRE_PORT}/?token={token}"))
-        body = page.encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
+            self._send(500, "text/plain; charset=utf-8", b"holon: index.html is missing\n")
+            return
+        token = read_token()
+        config = {"ws": f"ws://{host}:{PRE_PORT}/" + (f"?token={token}" if token else ""),
+                  "session": SESSION}
+        nonce = secrets.token_urlsafe(16)
+        # "</" cannot appear inside a <script>; nothing else in JSON can end one.
+        page = page.replace("/*HOLON_CONFIG*/null", json.dumps(config).replace("</", "<\\/"))
+        page = page.replace("__NONCE__", nonce)
+        csp = ("default-src 'none'; "
+               f"script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; "
+               f"connect-src 'self' ws://{host}:{PRE_PORT}; "
+               "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+        self._send(200, "text/html; charset=utf-8", page.encode("utf-8"), csp)
+
+    def _send(self, status, ctype, body, csp="default-src 'none'; frame-ancestors 'none'"):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Security-Policy", csp)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
@@ -189,7 +135,13 @@ class Handler(BaseHTTPRequestHandler):
         pass  # the deck does not narrate its own plumbing
 
 
+def serve(port, bind="0.0.0.0"):
+    return ThreadingHTTPServer((bind, port), Handler)
+
+
 if __name__ == "__main__":
     port = int(os.environ.get("AMBIENT_PORT", "7750"))
-    print(f"[holon] ambient dashboard on http://127.0.0.1:{port} — conversation, beautifully typeset")
-    HTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    # Binds every interface *inside the container*; compose publishes it on
+    # the host's loopback only.
+    print(f"[holon] ambient dashboard on http://127.0.0.1:{port}", flush=True)
+    serve(port).serve_forever()
