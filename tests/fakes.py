@@ -22,6 +22,7 @@ import socket
 import struct
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -45,6 +46,7 @@ class Conn:
         self.cancel = threading.Event()
         self.confirms = {}
         self.confirmed = threading.Event()
+        self.session = "web:general"
         self.alive = True
 
     def _take(self, n):
@@ -124,6 +126,15 @@ class FakePRE:
         self.provider = {"active": "openai", "type": "openai",
                          "openai": {"base_url": engine_url or "http://127.0.0.1:9/v1", "model": model}}
         self.model_ctx = 131072
+        # PRE's router as holon leaves it: off. Switch "enabled" on to get
+        # PRE's own behaviour — a short message in a session with no history
+        # goes to a fast tier that, on a deck with no such Ollama model,
+        # closes the turn without a word.
+        self.router = {"enabled": False, "fast_model": "pre-gemma4-fast"}
+        self.sessions = {}      # session id → messages sent in it
+        self.names = {}         # session id → display name
+        self.titled = []        # sessions PRE would have spent model calls naming
+        self.deleted = []       # session ids removed with DELETE /api/sessions/<id>
         self.received = []      # every JSON message any client sent
         self.posted = []        # provider configs POSTed to /api/provider
         self.history = [{"role": "user", "content": "an earlier question"},
@@ -242,6 +253,7 @@ class FakePRE:
             "/api/health": {"ok": True},
             "/api/provider": self.provider,
             "/api/status": {"backend": True, "model_ctx": self.model_ctx},
+            "/api/router": self.router,
         }
         if method == "GET" and path in routes:
             body, status = json.dumps(routes[path]).encode(), "200 OK"
@@ -251,6 +263,23 @@ class FakePRE:
             self.provider = {"active": kind, "type": kind, kind: cfg}
             self.posted.append(cfg)
             body, status = b'{"success":true}', "200 OK"
+        elif method == "POST" and path == "/api/sessions/new":
+            want = json.loads(posted.decode() or "{}")
+            sid = f"{want.get('project', 'web')}:{want.get('channel', 'general')}"
+            if sid in self.sessions:
+                sid += f"-{len(self.sessions)}"
+            self.sessions[sid] = []
+            body, status = json.dumps({"id": sid}).encode(), "200 OK"
+        elif method == "POST" and path.startswith("/api/sessions/") and path.endswith("/rename"):
+            sid = urllib.parse.unquote(path[len("/api/sessions/"):-len("/rename")])
+            self.names[sid] = json.loads(posted.decode() or "{}").get("name")
+            body, status = json.dumps({"id": sid}).encode(), "200 OK"
+        elif method == "DELETE" and path.startswith("/api/sessions/"):
+            sid = urllib.parse.unquote(path[len("/api/sessions/"):])
+            self.deleted.append(sid)
+            self.sessions.pop(sid, None)
+            self.names.pop(sid, None)
+            body, status = json.dumps({"deleted": sid}).encode(), "200 OK"
         else:
             body, status = b'{"error":"not found"}', "404 Not Found"
         sock.sendall(f"HTTP/1.1 {status}\r\nContent-Type: application/json\r\n"
@@ -291,7 +320,12 @@ class FakePRE:
             self.received.append(msg)
             kind = msg.get("type")
             if kind == "message":
-                threading.Thread(target=self._reply, args=(conn, msg.get("content") or ""), daemon=True).start()
+                said = self.sessions.setdefault(conn.session, [])
+                said.append(msg.get("content") or "")
+                if conn.session not in self.names:
+                    self.titled.append(conn.session)
+                fast = bool(self.router.get("enabled")) and len(said) == 1 and len(said[0]) < 80
+                threading.Thread(target=self._reply, args=(conn, said[-1], fast), daemon=True).start()
             elif kind == "confirm":
                 conn.confirms[msg.get("id")] = bool(msg.get("approved"))
                 conn.confirmed.set()
@@ -303,14 +337,20 @@ class FakePRE:
             elif kind == "steer":
                 conn.send({"type": "steer_applied", "content": msg.get("content")})
             elif kind == "switch_session":
+                conn.session = msg.get("sessionId") or "web:general"
                 conn.send({"type": "session_history", "sessionId": msg.get("sessionId"),
                            "messages": self.history})
 
-    def _reply(self, conn, content):
+    def _reply(self, conn, content, fast=False):
         conn.cancel.clear()
         send = lambda obj: conn.send(obj, fragment=self.fragment)
         if self.ping:
             conn.send_frame(0x9, self.ping)
+        if fast:
+            send({"type": "route", "tier": "fast", "reason": "short message, no tool signals",
+                  "model": self.router.get("fast_model")})
+            send({"type": "done", "stats": {}, "context": {"used": 0, "max": 100, "pct": 0}})
+            return
         # PRE reports the standard tier's model as a hard-coded "pre-gemma4".
         send({"type": "route", "tier": "standard", "reason": "fake", "model": "pre-gemma4"})
         if "!think" in content:
@@ -442,6 +482,67 @@ class FakeEngine:
     def stop(self):
         self.server.shutdown()
         self.server.server_close()
+
+
+class FakeEars:
+    """A speech-to-text service shaped like whisper.cpp's server: a multipart
+    POST with a "file" comes in, {"text": ...} goes out. Records what it was
+    sent, so a test can check the audio itself."""
+
+    def __init__(self, text=" hello from the fake ears\n", status=200, path="/inference",
+                 segments=None, plain_only=False):
+        self.text, self.status, self.path = text, status, path
+        self.segments = segments        # [(text, no_speech_prob), ...] for the full form
+        self.plain_only = plain_only    # True: refuses response_format=verbose_json
+        self.requests = []          # {"path", "fields": {name: bytes}, "content_type"}
+        fake = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self._send(200, b"ears")
+
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                ctype = self.headers.get("Content-Type", "")
+                fields = {}
+                if "boundary=" in ctype:
+                    boundary = b"--" + ctype.split("boundary=", 1)[1].encode()
+                    for part in body.split(boundary)[1:-1]:
+                        head, _, data = part.partition(b"\r\n\r\n")
+                        name = head.split(b'name="', 1)[1].split(b'"', 1)[0].decode()
+                        fields[name] = data[:-2] if data.endswith(b"\r\n") else data
+                fake.requests.append({"path": self.path, "fields": fields, "content_type": ctype})
+                if self.path != fake.path:
+                    self._send(404, b'{"error": "no such route"}')
+                elif fake.status != 200:
+                    self._send(fake.status, b'{"error": "ears are unwell"}')
+                elif fields.get("response_format") == b"verbose_json" and fake.plain_only:
+                    self._send(400, b'{"error": "unknown response_format"}')
+                elif fields.get("response_format") == b"verbose_json" and fake.segments is not None:
+                    self._send(200, json.dumps({
+                        "text": "".join(t for t, _ in fake.segments),
+                        "segments": [{"text": t, "no_speech_prob": p} for t, p in fake.segments]}).encode())
+                else:
+                    self._send(200, json.dumps({"text": fake.text}).encode())
+
+            def _send(self, status, body):
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.port = self.httpd.server_address[1]
+        self.url = f"http://127.0.0.1:{self.port}{path}"
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def stop(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
 
 
 def wait_for(cond, timeout=5.0, step=0.02):

@@ -7,6 +7,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 
 sys.dont_write_bytecode = True  # tests must not leave __pycache__ in what gets staged
@@ -16,8 +17,8 @@ sys.path.insert(0, os.path.join(HERE, "..", "deck"))
 
 import holon_deck  # noqa: E402
 from fakes import FakeEngine, FakePRE, wait_for  # noqa: E402
-from holon_deck import (EXIT_FULL, EXIT_NO_MIND, EXIT_SHALLOW, Deck, MiniWS, Out,  # noqa: E402
-                        Reflex, doctor, engine_models, one_shot)
+from holon_deck import (EXIT_ERROR, EXIT_FULL, EXIT_NO_MIND, EXIT_SHALLOW, Deck, MiniWS, Out,  # noqa: E402
+                        Reflex, doctor, engine_models, harness_turn, one_shot)
 
 DEAD_PORT = 9  # discard: nothing listens here
 
@@ -347,6 +348,14 @@ class OneShot(DeckCase):
         self.assertEqual(out, "")
         self.assertFalse(os.path.exists(os.path.join(self.home, "deferred.json")))
 
+    def test_a_turn_closed_without_a_word_is_not_an_answer(self):
+        self.pre = FakePRE()
+        self.pre.router["enabled"] = True     # PRE's default: a new session's short message → fast tier
+        code, out, err = self.shot("hello")
+        self.assertEqual(code, EXIT_ERROR)
+        self.assertEqual(out, "")
+        self.assertIn("without saying anything", err)
+
     def test_nobody_is_at_the_key_so_approvals_are_denied(self):
         code, out, err = self.shot("please !confirm")
         self.assertEqual(code, EXIT_FULL)
@@ -380,6 +389,84 @@ class Doctor(DeckCase):
     def test_a_context_budget_larger_than_the_loaded_model_is_flagged(self):
         code, report = self.run_doctor("real-model")
         self.assertIn("budgets 131072 tokens but the engine loaded 8192", report)
+
+    def run_turn(self, timeout=20.0, **pre):
+        """The doctor as `--doctor` runs it: with a way to send a real message."""
+        self.engine = FakeEngine(models=("real-model",), quirk_200=True, loaded={"real-model": 8192})
+        self.pre = FakePRE(model="real-model", engine_url=self.engine.url + "/v1", **pre)
+        return self.turn_again(timeout)
+
+    def turn_again(self, timeout=20.0):
+        lines = []
+        code = doctor(f"http://127.0.0.1:{self.pre.port}", say=lines.append, turn_timeout=timeout,
+                      connect=lambda: MiniWS(f"ws://127.0.0.1:{self.pre.port}/"))
+        return code, "\n".join(lines)
+
+    def test_a_real_turn_goes_through_the_harness_and_leaves_nothing_behind(self):
+        code, report = self.run_turn()
+        self.assertEqual(code, 0, report)
+        self.assertIn("a message through the harness came back", report)
+        self.assertIn("standard tier", report)
+        # It ran in a session of its own — not the person's conversation —
+        # and that session is gone again.
+        used = self.pre.messages("switch_session")[0]["sessionId"]
+        self.assertTrue(used.startswith("holon:doctor"), used)
+        self.assertEqual(self.pre.deleted, [used])
+        self.assertEqual(self.pre.sessions, {})
+        # It was named before the turn, so the harness spent no model calls
+        # inventing a title for a session that was about to be deleted.
+        self.assertEqual(self.pre.titled, [])
+
+    def test_a_turn_that_comes_back_empty_fails_the_deck(self):
+        # Found on a new Linux deck: the engine answered, the installer said
+        # ready, and the first "hello" printed nothing. PRE's router had sent
+        # it to a fast tier that calls a fixed Ollama model the deck never had.
+        self.engine = FakeEngine(models=("real-model",), quirk_200=True, loaded={"real-model": 8192})
+        self.pre = FakePRE(model="real-model", engine_url=self.engine.url + "/v1")
+        self.pre.router["enabled"] = True
+        code, report = self.turn_again()
+        self.assertEqual(code, 1, report)
+        self.assertIn("came back empty (fast tier)", report)
+        self.assertIn('"pre-gemma4-fast"', report)
+        self.assertIn("the engine answers, but short messages never reach the mind", report)
+        self.assertNotIn("and it answers", report)
+        self.assertEqual(len(self.pre.deleted), 1)
+
+    def test_a_mind_beside_the_harness_is_checked_by_asking_the_harness(self):
+        # holon's own mind tier is reachable only on the deck's network, by a
+        # compose service name. From outside, the one real check is a turn.
+        self.pre = FakePRE(model="in-a-box", engine_url="http://mind:8080/v1")
+        code, report = self.turn_again()
+        self.assertEqual(code, 0, report)
+        self.assertIn("a message through the harness came back", report)
+        self.assertIn("carries in-a-box — and it answers", report)
+        self.pre.router["enabled"] = True
+        code, report = self.turn_again()
+        self.assertEqual(code, 1, report)
+        self.assertIn("the wiring looks right, but short messages never reach the mind", report)
+
+    def test_a_turn_that_never_finishes_is_cancelled_and_reported(self):
+        self.engine = FakeEngine(models=("real-model",), quirk_200=True, loaded={"real-model": 8192})
+        self.pre = FakePRE(model="real-model", engine_url=self.engine.url + "/v1")
+        t0 = time.monotonic()
+        turn = harness_turn(lambda: MiniWS(f"ws://127.0.0.1:{self.pre.port}/"),
+                            f"http://127.0.0.1:{self.pre.port}", text="please !freeze", timeout=0.6)
+        self.assertLess(time.monotonic() - t0, 5)
+        self.assertEqual(turn["error"], "no reply within 0.6s")
+        self.assertEqual(turn["reply"], "")
+
+    def test_a_turn_that_runs_past_its_time_is_not_left_running(self):
+        self.pre = FakePRE()
+        turn = harness_turn(lambda: MiniWS(f"ws://127.0.0.1:{self.pre.port}/"),
+                            text="!slow " + "word " * 60, timeout=0.5)
+        self.assertEqual(turn["error"], "no reply within 0.5s")
+        self.assertTrue(wait_for(lambda: self.pre.messages("cancel")))
+
+    def test_an_error_from_the_harness_is_the_reason_given(self):
+        self.engine = FakeEngine(models=("real-model",), quirk_200=True, loaded={"real-model": 8192})
+        self.pre = FakePRE(model="real-model", engine_url=self.engine.url + "/v1")
+        turn = harness_turn(lambda: MiniWS(f"ws://127.0.0.1:{self.pre.port}/"), text="!boom")
+        self.assertEqual(turn["error"], "provider exploded")
 
     def test_no_harness(self):
         lines = []

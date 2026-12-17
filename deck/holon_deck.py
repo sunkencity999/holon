@@ -63,7 +63,7 @@ import time
 import urllib.error
 import urllib.request
 from http.cookiejar import CookieJar
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_MESSAGE = 64 * 1024 * 1024
@@ -108,6 +108,18 @@ def _drain(err):
 
 def _get_json(url, timeout=3.0, headers=None):
     req = urllib.request.Request(url, headers=headers or {})
+    try:
+        with _urlopen(req, timeout) as resp:
+            return json.loads(resp.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as e:
+        _drain(e)
+        raise
+
+
+def _post_json(url, obj, headers=None, timeout=5.0):
+    send = dict(headers or {})
+    send["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=json.dumps(obj).encode(), headers=send, method="POST")
     try:
         with _urlopen(req, timeout) as resp:
             return json.loads(resp.read().decode("utf-8", "replace"))
@@ -172,6 +184,7 @@ class MiniWS:
         self._parts = None
         self._part_op = 0
         self._last_rx = 0.0
+        self._deadline = None
         self._send_lock = threading.Lock()
 
     def connect(self):
@@ -232,9 +245,11 @@ class MiniWS:
     def send(self, obj):
         self._send_frame(0x1, json.dumps(obj).encode())
 
-    def recv(self):
+    def recv(self, deadline=None):
         """The next JSON message, as a dict. Raises ConnectionError when the
-        link closes or falls silent past dead_after."""
+        link closes or falls silent past dead_after — and TimeoutError once
+        `deadline` (a time.monotonic() value) passes, if one is given."""
+        self._deadline = deadline
         while True:
             fin, opcode, payload = self._read_frame()
             if opcode == 0x8:
@@ -273,6 +288,12 @@ class MiniWS:
     def close(self):
         sock, self._sock = self._sock, None
         if sock is not None:
+            try:
+                # Usually wakes a reader blocked in another thread at once;
+                # close() alone leaves it asleep until its next timeout.
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
             try:
                 sock.close()
             except OSError:
@@ -316,9 +337,16 @@ class MiniWS:
             sock = self._sock
             if sock is None:
                 raise ConnectionError("not connected")
+            if self._deadline is not None:
+                left = self._deadline - time.monotonic()
+                if left <= 0:
+                    raise TimeoutError("nothing arrived before the deadline")
+                sock.settimeout(min(self.ping_every, left))
             try:
                 chunk = sock.recv(65536)
             except socket.timeout:
+                if self._deadline is not None and time.monotonic() >= self._deadline:
+                    continue
                 silent = time.monotonic() - self._last_rx
                 if silent >= self.dead_after:
                     raise ConnectionError(f"link silent for {silent:.0f}s")
@@ -853,6 +881,8 @@ class Deck:
                 reason = msg.get("reason")
                 self._line(self.out.dim(f"  · {self.tier}" + (f" — {reason}" if reason else "")))
         elif kind == "tool_call":
+            if turn is not None:
+                turn["acted"] = True
             self._act("acting")
             self._line(self.out.dim(f"  ⚙ {msg.get('name')}  {_brief_args(msg.get('args'))}".rstrip()))
         elif kind == "tool_result":
@@ -925,7 +955,13 @@ class Deck:
                 bits.append("cancelled")
             bits.append(f"{time.monotonic() - turn['t0']:.1f}s")
             self._line(self.out.dim("  · " + " · ".join(bits)))
-        self._finish("full" if msg is not None else "error")
+        silent = msg is not None and not reply.strip() and not turn.get("acted") and not msg.get("aborted")
+        if silent:
+            # The harness closed the turn without a word or a tool call. That
+            # is a failure somewhere behind it, and must not pass for an answer.
+            self._line("[deck] the harness finished the turn without saying anything — "
+                       "`--doctor` will say where it went")
+        self._finish("full" if msg is not None and not silent else "error")
         self._publish()
         self._prompt()
 
@@ -1407,12 +1443,130 @@ def measure(base, model, max_tokens=48):
     return first - t0, rate
 
 
-def doctor(http_base, headers=None, say=print, speed=True):
+TURN_PROBE = "Reply with the single word: ready"
+
+
+def harness_turn(connect, http_base="", headers=None, text=TURN_PROBE, timeout=180.0):
+    """One real turn through the harness, start to finish: the same path a
+    typed message takes, in a session of its own so it neither reads nor
+    leaves anything in the person's conversation. A new session and a short
+    message is also exactly what a new deck's first "hello" looks like.
+
+    Returns {"reply", "tier", "seconds", "error", "context"}; error is ""
+    when the harness closed the turn itself, whatever it said, and context
+    is the harness's own account of how full the mind's context then was."""
+    session = f"holon:doctor-{int(time.time()):x}"
+    if http_base:
+        # A session the harness already knows by name: it then skips the
+        # model calls it would otherwise spend inventing a title for it.
+        try:
+            made = _post_json(http_base + "/api/sessions/new", {"project": "holon", "channel": "doctor"},
+                              headers).get("id")
+            if isinstance(made, str) and made:
+                session = made
+                _post_json(http_base + "/api/sessions/" + quote(session, safe="") + "/rename",
+                           {"name": "holon doctor"}, headers)
+        except (OSError, ValueError, AttributeError):
+            pass
+    out = {"reply": "", "tier": "", "seconds": 0.0, "error": "", "context": {}}
+    ws = connect()
+    t0 = time.monotonic()
+    deadline = t0 + timeout
+    try:
+        ws.connect()
+        ws.send({"type": "switch_session", "sessionId": session})
+        ws.send({"type": "message", "content": text})
+        parts = []
+        while True:
+            msg = ws.recv(deadline)
+            kind = msg.get("type")
+            if kind == "token":
+                parts.append(msg.get("content") or "")
+            elif kind == "route" and not out["tier"]:
+                out["tier"] = str(msg.get("tier") or "")
+            elif kind == "confirm_request":
+                # Nothing the doctor asks needs a tool; whatever this is, no.
+                ws.send({"type": "confirm", "id": msg.get("id"), "approved": False})
+            elif kind == "error":
+                out["error"] = str(msg.get("message") or "the harness reported an error")
+                break
+            elif kind == "done":
+                if isinstance(msg.get("context"), dict):
+                    out["context"] = msg["context"]
+                break
+        out["reply"] = "".join(parts).strip()
+    except (OSError, ValueError, AttributeError) as e:
+        if time.monotonic() >= deadline:
+            out["error"] = f"no reply within {timeout:g}s"
+            try:
+                ws.send({"type": "cancel"})     # do not leave the mind working on it
+            except (OSError, ValueError):
+                pass
+        else:
+            out["error"] = str(e) or type(e).__name__
+    finally:
+        ws.close()
+    out["seconds"] = time.monotonic() - t0
+    if http_base:
+        req = urllib.request.Request(http_base + "/api/sessions/" + quote(session, safe=""),
+                                     headers=headers or {}, method="DELETE")
+        try:
+            _urlopen(req, 5).close()
+        except urllib.error.HTTPError as e:
+            _drain(e)
+        except (OSError, ValueError):
+            pass
+    return out
+
+
+def doctor(http_base, headers=None, say=print, speed=True, connect=None, turn_timeout=180.0):
     """Check the claim "this deck carries a mind" against what is measurably
     true: is the harness up, what is it wired to, does that engine serve that
-    model, and how fast. Returns 0 when the deck can think."""
+    model, how fast — and, given a way to connect, does a message sent
+    through the harness come back. Returns 0 when the deck can think."""
     def row(label, text):
         say(f"  {label:<9} {text}")
+
+    def turn_fails(so_far="the engine answers"):
+        """Send one real message through the harness. Rows are printed either
+        way; returns True when it did not come back."""
+        try:
+            router = _get_json(http_base + "/api/router", headers=headers)
+        except (OSError, ValueError):
+            router = {}
+        routed = isinstance(router, dict) and router.get("enabled")
+        fast = str(router.get("fast_model") or "") if routed else ""
+        turn = harness_turn(connect, http_base, headers, timeout=turn_timeout)
+        tier = f" ({turn['tier']} tier)" if turn["tier"] else ""
+        if turn["reply"] and not turn["error"]:
+            row("turn", f"✓ a message through the harness came back in {turn['seconds']:.1f}s{tier}: "
+                        f"\"{_clip(_first_line(turn['reply']), 60)}\"")
+            used, most = turn["context"].get("used"), turn["context"].get("max")
+            if isinstance(used, int) and isinstance(most, int) and most > 0 and used * 2 > most:
+                # The harness's own prompt is most of what this mind can hold.
+                row("", f"that one short turn filled {used} of the mind's {most} tokens — "
+                        "little room is left for a conversation; give the mind more context")
+        else:
+            row("turn", f"✗ a message through the harness "
+                        + (f"failed{tier}: {turn['error']}" if turn["error"] else f"came back empty{tier}"))
+            if turn["tier"] == "fast" and fast:
+                row("", f"PRE's router sent it to its fast tier, which always calls \"{fast}\" on a local "
+                        "Ollama — not the mind wired above")
+                row("verdict", f"{so_far}, but short messages never reach the mind. Switch the router "
+                               "off (PRE settings, or delete router.json in the deck's data and restart)")
+            elif "context" in turn["error"].lower() and any(w in turn["error"].lower()
+                                                               for w in ("exceed", "too long", "maximum")):
+                row("verdict", "the mind's context is smaller than the harness's own prompt, so no turn "
+                               "can fit — load the model with more context (holon's own mind tier: "
+                               "MIND_CTX=32768 ./install.sh --mind)")
+            elif turn["error"].startswith("no reply within"):
+                row("verdict", f"{so_far}, but a full turn did not finish in time — "
+                               "a first turn carries the harness's whole prompt; give it longer with --timeout")
+            else:
+                row("verdict", f"{so_far}, but a message sent through the harness does not come "
+                               "back — `docker compose logs harness` has the reason")
+            return True
+        return False
 
     say("holon doctor — what this deck actually carries")
     try:
@@ -1447,10 +1601,20 @@ def doctor(http_base, headers=None, say=print, speed=True):
     host = urlparse(base).hostname or ""
     probe = base.replace("host.docker.internal", here, 1) if host == "host.docker.internal" else base
     ids = engine_models(probe)
+    if ids is None and probe != base:
+        # Run inside the container, the harness's own name for it is the right one.
+        ids = engine_models(base)
+        probe = base if ids is not None else probe
     if ids is None and host != "localhost" and "." not in host and ":" not in host:
-        row("engine", f"? {host} does not resolve from here — if it is a compose service name "
-                      "that is expected; `docker compose logs harness` has the in-container check")
-        row("verdict", "harness and wiring look right; the engine could not be verified from outside")
+        # A compose service name: the engine lives beside the harness, out of
+        # reach from here. The harness can still be asked to use it.
+        row("engine", f"? {host} is a name only the deck's own network resolves — not checked from here")
+        if connect is None:
+            row("verdict", "harness and wiring look right; the engine could not be verified from outside")
+            return 0
+        if turn_fails("the wiring looks right"):
+            return 1
+        row("verdict", f"this deck carries {model} — and it answers")
         return 0
     if ids is None:
         row("engine", f"✗ {probe} is not answering as an OpenAI-compatible engine")
@@ -1488,6 +1652,9 @@ def doctor(http_base, headers=None, say=print, speed=True):
             row("speed", f"✗ a test completion failed: {e}")
             row("verdict", "the deck is wired correctly but the engine would not complete a request")
             return 1
+
+    if connect is not None and turn_fails():
+        return 1
     row("verdict", f"this deck carries {model} — and it answers")
     return 0
 
@@ -1535,7 +1702,9 @@ def build_parser():
     mode.add_argument("--say", metavar="TEXT",
                       help="send one utterance, print the reply, exit "
                            "(0 full mind, 3 reflex layer, 2 no mind, 1 error)")
-    mode.add_argument("--timeout", type=float, default=600.0, help="seconds --say waits (default 600)")
+    mode.add_argument("--timeout", type=float, default=None,
+                      help="seconds --say waits for an answer (default 600), "
+                           "or --doctor for its test turn (default 180)")
     mode.add_argument("--doctor", action="store_true",
                       help="check what mind this deck actually carries, and that it answers")
     mode.add_argument("--state-file", metavar="PATH",
@@ -1590,7 +1759,8 @@ def main(argv=None):
     if args.doctor:
         if not http_base:
             ap.error("--doctor needs a harness: use it with --local-pre or --url")
-        return doctor(http_base, headers)
+        return doctor(http_base, headers, turn_timeout=args.timeout or 180.0,
+                      connect=lambda: MiniWS(ws_url, cookie=cookie, token=token))
 
     connect = (lambda: MiniWS(ws_url, cookie=cookie, token=token)) if ws_url else None
     oneshot = args.say is not None
@@ -1600,7 +1770,7 @@ def main(argv=None):
                 interactive=not oneshot and sys.stdin.isatty(), oneshot=oneshot,
                 show_thinking=args.thinking, raw=args.raw)
     if oneshot:
-        return one_shot(deck, args.say, args.timeout)
+        return one_shot(deck, args.say, args.timeout or 600.0)
     deck.run()
     return 0
 
