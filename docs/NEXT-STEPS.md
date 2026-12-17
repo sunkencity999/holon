@@ -86,6 +86,8 @@ The container is deliberately boring underneath (debian:bookworm-slim, one harne
 3. **Theme as manifest.** The mind manifest grows a `[presence]` section beyond `default_surface`: accent color, LED language on/off, dashboard profile. Ricing becomes *configuration with taste* — the deck's personality is declared in the same file that declares its mind.
 4. **The rule that keeps ricing honest:** every layer is optional and additive. The container must boot to a working deck with `docker compose up` alone — no profiles, no themes, no dashboard. Beauty is earned at runtime, never required at build time.
 
+**Where this stands (2026-12-17).** The first layer is built: the dashboard can wear a look — 夜光 (yakō), an 80s anime cockpit with presence as its one large control (`ambient/themes/yako.css`, `yako.js`) — and `./holon` opens the deck full-screen. Rule 4 holds: the plain page is the default, and the look is chosen at install (`--theme yako`), in the page's settings, or with `holon look yako`. The choice lives in the deck's settings, not yet in the mind manifest (item 3), and the look shows only what the deck measured — no decorative telemetry.
+
 ## The distro answer (for the record)
 
 Debian bookworm in both classes: `debian:bookworm-slim` for the container, debootstrap `bookworm` for the flashed image. One soul, two delivery mechanisms — and because the container class ships as an image, the host OS stops mattering: Docker Desktop on Windows (WSL2) and macOS runs the identical image; Linux runs it natively.

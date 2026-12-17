@@ -84,16 +84,33 @@ Before it calls the deck ready, the installer checks **from inside the container
 
 The deck comes with a small speech model: whisper.cpp with `base.en` (148 MB; `tiny.en`, 78 MB, on a thin deck). It is fetched once from Hugging Face, checked against its published SHA-256, and run as a container of its own that only the dashboard can reach. What you say never leaves the machine. `--voice-model small.en` picks another model (`tiny`, `base` and `small` without `.en` hear any language), `--voice-endpoint <url>` uses a transcription service you already run, and `--no-voice` gives a deck you type to.
 
-In the dashboard, hold the talk key, speak, and let go: what you said is sent. The key is **Ctrl+Space** until you change it. Open *talk key*, press *change*, then press what you want — a single key (`F9`, or the `F13` a macro pad or foot pedal sends), a combination (`Ctrl+Shift+T`), or a modifier on its own (`Right Option`). The deck keeps the choice, not the browser. *On release* can put your words in the box instead, to read before you send them. The microphone is open only while the key is down, and the dashboard says `hearing` only while it is. A held key with nothing said sends nothing.
+In the dashboard, hold the talk key, speak, and let go: what you said is sent. The key is **Ctrl+Space** until you change it. Open *settings*, press *change*, then press what you want — a single key (`F9`, or the `F13` a macro pad or foot pedal sends), a combination (`Ctrl+Shift+T`), or a modifier on its own (`Right Option`). The deck keeps the choice, not the browser. *On release* can put your words in the box instead, to read before you send them. The microphone is open only while the key is down, and the dashboard says `hearing` only while it is. A held key with nothing said sends nothing.
 
 The harness binds to `127.0.0.1:7749` by default. That binding is sovereignty as a default, and it is also the whole of the access control: local PRE does not authenticate its clients, and the agent behind it can run shell commands. `--bind <addr>` publishes the harness on one more address beside loopback (a wired link to your own hub) and `--lan` on all of them; either hands that agent to anyone who can reach the port. Use them only on a wire you own end to end, or keep the default and bring a second device in through an SSH tunnel.
 
-Then talk to it:
+### Opening it, and the look
+
+One command opens the deck. If the deck is down it starts it first; if it was never built it says so.
 
 ```sh
-python3 ../../../deck/holon_deck.py             # or open http://127.0.0.1:7750
-python3 ../../../deck/holon_deck.py --doctor    # what mind does this deck carry — and does a message come back?
+../../../holon             # the dashboard, full-screen, in a window of its own
+../../../holon talk        # or talk to it in this terminal
+../../../holon doctor      # what mind does this deck carry — and does a message come back?
+../../../holon look yako   # change what it wears (plain, yako); `holon look` says which
+../../../holon --help      # --window, --kiosk, --tab, --theme <name>, --dry-run; status, stop, install
 ```
+
+Link it into your `PATH` (`ln -s "$PWD/../../../holon" ~/bin/holon`) and it is just `holon`. The window is a Chromium-family browser in app mode with a profile of its own (`~/.holon/browser`): it remembers that this one page may use the microphone, and nothing else about you. Without such a browser the page opens in your usual one; it is always at `http://127.0.0.1:7750`.
+
+The dashboard is plain until you dress it. **夜光 (yakō, "night glow")** is the look this deck ships: a late-1980s anime cockpit — phosphor on near-black, scanlines, dot-matrix kanji beside the English. Presence is the centrepiece: one large ring that turns while the deck waits, follows your voice while it hears, sweeps while the mind works, and stands behind hazard stripes while an approval waits. The ring is also the talk button — hold it, or the talk key, and speak. Around it are the deck's own measurements: its mind and how full the context is, the link and the last turn's speed, its ears, its body.
+
+```sh
+./install.sh --theme yako       # a deck that starts in the look
+```
+
+or choose it under *settings* in the page, or try it for one load with `http://127.0.0.1:7750/?theme=yako`. The deck keeps the choice, not the browser.
+
+Two rules hold for any look. **It is dress:** the page underneath is the whole deck, and a look moves its parts and draws around them — the test suite runs every dashboard check a second time with the look on. **It shows only what was measured:** every figure on screen is one the deck measured or the harness reported, a dash stands where nothing was, and `ALL SYSTEMS NOMINAL` appears only when the link is up, the mind answered and the ears are there. A look is a stylesheet and an optional script in [`ambient/themes/`](image/classes/deck-container/ambient/themes/), written into the page when it is served, so the page still fetches nothing — no fonts, no images; the type is your machine's own. It runs with the page's privileges: add only looks you would trust with the approve button.
 
 ## Try it — the deck client
 
@@ -119,7 +136,7 @@ It speaks the harness's WebSocket protocol directly. Replies stream as text; too
 python3 -m unittest discover -s tests
 ```
 
-Standard library only. The suite stands up a fake harness and a fake inference engine and drives the real client, the real installer (`--dry-run`, under macOS's bash 3.2), the mind probe, and the dashboard server against them. If `node`, `puppeteer-core` and Chrome are on the machine, it also drives the dashboard page in a real browser.
+Standard library only. The suite stands up a fake harness and a fake inference engine and drives the real client, the real installer (`--dry-run`, under macOS's bash 3.2), the launcher (with a stand-in for docker and for the browser), the mind probe, and the dashboard server against them. If `node`, `puppeteer-core` and Chrome are on the machine, it also drives the dashboard page in a real browser — twice: plain, and wearing its look.
 
 ## Credits so far
 

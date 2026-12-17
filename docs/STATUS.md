@@ -25,7 +25,10 @@ Checked live on macOS / Docker Desktop with LM Studio, 2026-12-16 and -17:
 | A full turn works end to end: client → PRE (container) → LM Studio → Qwen4-35B-A3B-OBLITERATED-MTP | `python3 deck/holon_deck.py --say "say hello"` → reply on stdout, exit 0 |
 | The installer measures the machine, finds the engine, picks the model it has loaded, and refuses to call a deck ready until a real message has come back | `./install.sh --dry-run`, then `./install.sh` |
 | The deck hears: speech becomes words, silence becomes nothing | `curl -H 'Content-Type: audio/wav' --data-binary @you.wav http://127.0.0.1:7750/transcribe` with a 16 kHz mono recording |
-| The talk key can be one key, a combination, or a modifier on its own, and the deck remembers it | the *talk key* panel in the dashboard; `curl http://127.0.0.1:7750/settings` |
+| The talk key can be one key, a combination, or a modifier on its own, and the deck remembers it | the *settings* panel in the dashboard; `curl http://127.0.0.1:7750/settings` |
+| One command brings the deck up if it is down and opens it full-screen in a window of its own | `./holon` (`./holon --dry-run` prints the plan). On this Mac a Chrome window started the same way reported `display-mode: fullscreen`, 1728 px wide on a 1728 px screen |
+| The dashboard can wear a look (夜光 yakō) and still does exactly what the plain page does | `python3 -m unittest tests.test_container` — every browser check runs a second time with the look on; `./install.sh --theme yako`, `./holon look yako`, or `/?theme=yako` to see it |
+| A look cannot loosen the page: it is written in under the page's own nonce, the content policy is unchanged, and one that could close its tag is not worn | `python3 -m unittest tests.test_container.Dashboard` |
 | The client survives an idle link, reconnects when it drops, falls back to a reflex model, and carries deferred work forward | `python3 -m unittest tests.test_deck` |
 | A link, a model's output, or a stray keypress cannot make the dashboard speak or approve for you | `python3 -m unittest tests.test_container` (drives a real browser when Chrome is present) |
 
@@ -38,9 +41,9 @@ container**, not on a bare machine — with an "Ollama" listening on loopback on
 | holon's own mind tier (`--mind`) carries a deck with nothing else installed, bridged and on the host network | `MODEL_FILE=qwen2.5-0.5b-instruct-q4_k_m.gguf ./install.sh --mind` (and `--net host`) → ready ✓, context 16384, `--say` answered |
 | The ears build and hear on Linux | a spoken WAV through `/transcribe` came back as its words |
 
-The whole suite: `python3 -m unittest discover -s tests` — 131 tests, standard library
-only, run against a fake harness, a fake engine and fake ears; 59 further checks drive
-the dashboard in headless Chrome when it is installed.
+The whole suite: `python3 -m unittest discover -s tests` — 151 tests, standard library
+only, run against a fake harness, a fake engine and fake ears. When Chrome is installed
+the dashboard is driven in it twice: 66 checks on the plain page, 73 with the look on.
 
 ## What is built but not yet checked by anyone
 
@@ -56,6 +59,16 @@ the dashboard in headless Chrome when it is installed.
 - **A real microphone.** Push-to-talk was driven in Chrome with a recorded sentence as
   the microphone stream — real browser, real recorder, real speech model — but not with
   a person and a headset. Safari and Firefox are untried.
+- **The look, anywhere but Chrome on a Mac.** yakō was looked at in screenshots — every
+  presence, windows from 760 to 1728 px wide, at 1x and 2x — and once on the live deck.
+  Its kanji are drawn with whatever Japanese type the machine has: on a Linux box with
+  no CJK font they will be boxes, and nobody has looked. Safari and Firefox are untried.
+  The Japanese labels were written by a model and have not been read by a Japanese
+  speaker.
+- **The launcher, anywhere but a Mac with Chrome.** Linux, `--kiosk`, other
+  Chromium-family browsers, starting Docker Desktop when it is closed, and the fall
+  back to your usual browser when there is no Chromium at all are written and untried;
+  the tests use a stand-in for docker and for the browser.
 - **A mind on another machine (`--endpoint`).** The wiring is tested against a fake
   engine. The earlier "streams back across the wire" result was a stub that returned a
   canned greeting, not a model.
@@ -116,9 +129,9 @@ what makes a deck know its mind, and where depth should go next — are answered
 
 ```sh
 git clone https://github.com/sunkencity999/holon && cd holon/image/classes/deck-container
-./install.sh                              # measures the machine, detects your engine; --endpoint for a networked mind
-python3 ../../../deck/holon_deck.py --doctor
-open http://127.0.0.1:7750                # hold Ctrl+Space and talk
+./install.sh --theme yako                 # measures the machine, detects your engine; --endpoint for a networked mind
+../../../holon doctor
+../../../holon                            # the deck, full-screen — hold Ctrl+Space and talk
 ```
 
 Talk to it. Then tell us what's missing — that's the part we need most.
