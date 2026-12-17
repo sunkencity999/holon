@@ -56,7 +56,7 @@ reflex = "qwen4-3b-q4"       # the spinal cord model, same image
 default_surface = "agent"    # first boot greets you through the agent
 ```
 
-**Agent-as-init.** No display manager. No login shell as the default surface. The session manager of a holon is its agent: first boot → the reflex layer comes up → if the full mind fits, it loads → the deck greets you. Terminals exist; they are what the *agent* opens when it needs them, not what the human lives in. (PRE 2.0's web GUI on :7749 with its `~/.pre/auth-token` is the reference implementation of the local interface — the image ships it pre-wired as the fallback surface.)
+**Agent-as-init.** No display manager. No login shell as the default surface. The session manager of a holon is its agent: first boot → the reflex layer comes up → if the full mind fits, it loads → the deck greets you. Terminals exist; they are what the *agent* opens when it needs them, not what the human lives in. (PRE 2.0's web GUI on loopback :7749 is the reference implementation of the local interface — the image ships it pre-wired as the fallback surface.)
 
 ## The pipeline itself
 
@@ -76,7 +76,7 @@ One command, two inputs (hardware class, mind manifest), one output: a deck that
 ## Milestones
 
 - [x] **M-IP0** — this doc; philosophy locked
-- [~] **M-IP1** *(scaffold built 2026-12-16)* — `image/build.sh` v0: scripted Debian bootstrap → llama.cpp (llama-server) → PRE web GUI → mind manifest written to `/etc/holon/mind.toml` → agent-as-init systemd unit (`holon-firstboot`). Dry-run validated; manifest parsing works. Remaining: a real build on spare hardware (needs root + debootstrap). **The local equivalent is already proven**: deck client → PRE 2.0 (:7749, token auth) → LM Studio (:1234) → Qwen4-35B-A3B-OBLITERATED-MTP — full loop on one Mac, zero cloud.
+- [~] **M-IP1** *(scaffold built 2026-12-16)* — `image/build.sh` v0: scripted Debian bootstrap → llama.cpp (llama-server) → PRE web GUI → mind manifest written to `/etc/holon/mind.toml` → agent-as-init systemd unit (`holon-firstboot`). The dry run checks that the manifest parses and nothing more; the build steps themselves have never executed (see [`REVIEW.md`](REVIEW.md) for what a first real run will hit). Remaining: a real build on spare hardware (needs root + debootstrap). **The local equivalent runs today**: deck client → PRE 2.0 (:7749, loopback only) → LM Studio (:1234) → Qwen4-35B-A3B-OBLITERATED-MTP — full loop on one Mac, zero cloud; `holon_deck.py --doctor` re-checks it.
 - [ ] **M-IP2** — decide base tech (Buildroot vs NixOS vs bootstrap) based on M-IP1's friction points; write `deck-thin` and `deck-full` classes
 - [ ] **M-IP3** — mind manifest format finalized; two manifests shipped (Qwen reference + one non-Qwen to prove agnosticism)
 - [ ] **M-IP4** — agent-as-init first-boot ritual: flash → power on → the deck introduces itself, by name, in the owner's voice-configured tone

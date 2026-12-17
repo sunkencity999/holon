@@ -12,11 +12,11 @@ Every "AI device" so far has been a cloud-dependent gadget doing worse what a ph
 
 ## Local-first: the deck is its own hub
 
-holon's default shape runs the [Personal Reasoning Engine (PRE 2.0)](https://github.com/sunkencity999/pre) **on the deck itself** — an individual, not team-shaped agentic platform that "runs entirely on your hardware by default. No cloud required." Its web GUI binds to `127.0.0.1:7749` behind an auto-minted bearer token (`~/.pre/auth-token`, mode 0600): the filesystem permission *is* the authentication, because entering your own system is the only credential a deck needs. No SSO, no accounts, no outside networks.
+holon's default shape runs the [Personal Reasoning Engine (PRE 2.0)](https://github.com/sunkencity999/pre) **on the deck itself** — an individual, not team-shaped agentic platform that "runs entirely on your hardware by default. No cloud required." Its web GUI binds to `127.0.0.1:7749` and asks for no login: being at the machine *is* the credential, because entering your own system is the only one a deck needs. No SSO, no accounts, no outside networks.
 
 The mind underneath is whatever model the body can carry — the reference build is an abliterated Qwen4-35B-A3B GGUF with its MTP head restored for speculative decoding ([HF repo](https://huggingface.co/sunkencity/Qwen4-35B-A3B-OBLITERATED-MTP-GGUF)). A fleet harness (PRE Secure) or a hub on the network is an **optional scale-up, never a dependency** — and when even that is unreachable, the deck falls back to its reflex layer: a small local model that keeps it shallow but never dumb.
 
-This loop is proven end-to-end on a single 128GB Mac: deck client → PRE 2.0 → LM Studio → Qwen4-35B-A3B-OBLITERATED-MTP, zero cloud.
+This loop runs end-to-end on a single 128GB Mac: deck client → PRE 2.0 → LM Studio → Qwen4-35B-A3B-OBLITERATED-MTP, zero cloud. It is a claim you can re-check in a few seconds, any time: `python3 deck/holon_deck.py --doctor` reports which model the deck is wired to, whether the engine really serves it, how much context it has, and how fast it answers.
 
 ## Why "holon"?
 
@@ -41,19 +41,22 @@ Early. Philosophy first, hardware second. See:
 - [`docs/V0-REPURPOSE.md`](docs/V0-REPURPOSE.md) — the first deck: a laptop + $12 of microcontroller, useful day one
 - [`docs/IMAGE-PIPELINE.md`](docs/IMAGE-PIPELINE.md) — the image pipeline with a soul: reproducible builds where the machine knows what mind it carries
 - [`docs/NEXT-STEPS.md`](docs/NEXT-STEPS.md) — the plan of record: hardware kit, the `deck-container` class, active sensor input
+- [`docs/STATUS.md`](docs/STATUS.md) — where things stand, and how to check each claim yourself
+- [`docs/REVIEW.md`](docs/REVIEW.md) — an outside review: what was broken, what changed, and answers to the open questions
 
 ## Install — the container is the default deck
 
-**Any hardware strata can provide the infra for a holondeck.** The fastest path is the `deck-container` class: one installer identifies your OS, ensures Docker, and brings up PRE + the deck client as containers. No model required to start (it runs as a reflex-capable anchor); point it at a GGUF and it carries a full local mind.
+**Any hardware strata can provide the infra for a holondeck.** The fastest path is the `deck-container` class: one installer identifies your OS, ensures Docker, finds a mind, and brings up PRE and the ambient dashboard as containers. With no mind in reach it still comes up — and says so plainly, rather than pretending.
 
 ```sh
 git clone https://github.com/sunkencity999/holon && cd holon/image/classes/deck-container
-./install.sh --install-docker                 # any Linux box with Docker
-# or, with a local mind:
-MODEL_FILE=qwen4-35b-a3b-oblit-mtp-Q8_0.gguf MODEL_DIR=/path/to/models ./install.sh --profile mind
+./install.sh                    # macOS or Linux with Docker; --install-docker on a bare Linux box
+./install.sh --dry-run          # resolve everything, print the plan, change nothing
+# or carry the mind in a container too:
+MODEL_FILE=qwen4-35b-a3b-oblit-mtp-Q8_0.gguf MODEL_DIR=/path/to/models ./install.sh --mind
 ```
 
-The installer detects an inference engine already standing on the machine (LM Studio, Ollama, llama.cpp) and wires the deck's mind to it — or point it anywhere else on your network:
+The installer detects an inference engine already standing on the machine (LM Studio, Ollama, llama.cpp), picks the model that engine actually has loaded, and wires the deck's mind to it — or point it anywhere else on your network:
 
 ```sh
 # any OpenAI-compatible endpoint: a bigger machine on the home network,
@@ -64,12 +67,15 @@ The installer detects an inference engine already standing on the machine (LM St
 
 The mind doesn't have to live on the deck — layered cognition that scales with what the network offers. The deck stays sovereign; it just chooses where its thoughts happen.
 
-The harness binds to `127.0.0.1:7749` by default — sovereignty as the default binding; pass `--lan` when the deck is a separate device reaching its own hub over the wire. The auth token lands in `data/pre/auth-token` (owner-readable): **the filesystem permission is the authentication.**
+Before it calls the deck ready, the installer checks **from inside the container** that the wired model is really served and really answers. If it isn't, the install exits non-zero and says which link in the chain is broken.
 
-Then connect any deck client to it:
+The harness binds to `127.0.0.1:7749` by default. That binding is sovereignty as a default, and it is also the whole of the access control: local PRE does not authenticate its clients, and the agent behind it can run shell commands. `--bind <addr>` publishes the harness on one address (a wired link to your own hub) and `--lan` on all of them; either hands that agent to anyone who can reach the port. Use them only on a wire you own end to end, or keep the default and bring a second device in through an SSH tunnel.
+
+Then talk to it:
 
 ```sh
-HOLON_AUTH_TOKEN=$(cat data/pre/auth-token) python3 ../../../deck/holon_deck.py --local-pre
+python3 ../../../deck/holon_deck.py             # or open http://127.0.0.1:7750
+python3 ../../../deck/holon_deck.py --doctor    # what mind does this deck carry, and does it answer?
 ```
 
 ## Try it — the deck client
@@ -77,12 +83,26 @@ HOLON_AUTH_TOKEN=$(cat data/pre/auth-token) python3 ../../../deck/holon_deck.py 
 The v0 deck client is a single stdlib-only Python file — no dependencies, runs on bare metal. Local-first by default — **the deck is its own hub**:
 
 ```sh
-python3 deck/holon_deck.py --local-pre                        # local PRE 2.0 instance (port 7749)
-python3 deck/holon_deck.py --url https://your-hub:7750 --user you   # scale-up to a fleet harness
-python3 deck/holon_deck.py --reflex-url http://127.0.0.1:8080       # reflex layer only (M5)
+python3 deck/holon_deck.py                                          # the harness on this machine (port 7749)
+python3 deck/holon_deck.py --doctor                                 # measure the mind this deck carries
+python3 deck/holon_deck.py --say "what is using the disk?"          # one utterance; reply on stdout
+python3 deck/holon_deck.py --url https://your-hub:7750 --user you   # scale up to a fleet harness
+python3 deck/holon_deck.py --reflex-url http://127.0.0.1:8080       # reflex layer only
 ```
 
-It speaks the harness's WebSocket protocol directly: talk to your agent, answer approval requests with `y`/`n` (the software shadow of the physical approval key), set tiers with `/tier`. See [`docs/V0-REPURPOSE.md`](docs/V0-REPURPOSE.md) for the hardware plan that turns those prompts into buttons.
+It speaks the harness's WebSocket protocol directly. Replies stream as text; tool calls are shown as they happen; every approval request is put in front of you with its full arguments and answered with `y`/`n` (the software shadow of the physical approval key — an ask you ignore expires as a denial). `/tier` sets the tier, a line typed mid-reply steers it, Ctrl-C stops it.
+
+**Layered cognition is in the client, not just the pitch.** If the link to the full mind drops, the client reconnects on its own. Until it does, a small model on loopback answers as the reflex layer — it says plainly that it is the shallow one, cannot use tools, and queues what it can't do for the full mind. When the link returns, your next utterance carries a short note of what the full mind missed, and `/flush` hands it the queue. `--say` reports which layer answered in its exit code (`0` full mind, `3` reflex, `2` no mind), so a script — or a button — can tell depth from shallowness.
+
+`--state-file` keeps a small JSON presence file current — `offline · shallow · listening · thinking · speaking · acting · asking` — the same vocabulary the dashboard shows and the one an LED bridge should read. See [`docs/V0-REPURPOSE.md`](docs/V0-REPURPOSE.md) for the hardware plan that turns those prompts into buttons.
+
+## Tests
+
+```sh
+python3 -m unittest discover -s tests
+```
+
+Standard library only. The suite stands up a fake harness and a fake inference engine and drives the real client, the real installer (`--dry-run`, under macOS's bash 3.2), the mind probe, and the dashboard server against them. If `node`, `puppeteer-core` and Chrome are on the machine, it also drives the dashboard page in a real browser.
 
 ## Credits so far
 

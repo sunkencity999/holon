@@ -8,12 +8,12 @@ Prove the entire holon philosophy — embodiment-first comms hardware, consent a
 
 ## Local-first is the default (revised 2026-12-16)
 
-The deck does **not** phone home to a hub by default — **the deck is its own hub.** holon installs a local [PRE 2.0](https://github.com/sunkencity999/pre) instance (the Personal Reasoning Engine: individual, not team-shaped; "runs entirely on your hardware by default. No cloud required"), whose web GUI listens on `127.0.0.1:7749` with an auto-minted bearer token at `~/.pre/auth-token` (0600). The filesystem permission *is* the auth: entering your system is the only credential a deck needs — no SSO, no accounts, no outside networks. PRE Secure (team fork) remains available via `--url` for owners who run a fleet harness; the hub at Joby becomes an optional scale-up, not a dependency.
+The deck does **not** phone home to a hub by default — **the deck is its own hub.** holon installs a local [PRE 2.0](https://github.com/sunkencity999/pre) instance (the Personal Reasoning Engine: individual, not team-shaped; "runs entirely on your hardware by default. No cloud required"), whose web GUI listens on `127.0.0.1:7749` and asks for no login. Being at the machine *is* the auth: entering your system is the only credential a deck needs — no SSO, no accounts, no outside networks. PRE Secure (team fork) remains available via `--url` for owners who run a fleet harness; the hub at Joby becomes an optional scale-up, not a dependency.
 
 The deck client's three modes now mirror the layered cognition directly:
 
 ```sh
-python3 deck/holon_deck.py --local-pre                      # the deck is its own hub (default)
+python3 deck/holon_deck.py                                  # the deck is its own hub (default)
 python3 deck/holon_deck.py --url https://hub:7750 ...       # scale-up to a fleet harness
 python3 deck/holon_deck.py --reflex-url http://127.0.0.1:8080  # M5: spinal cord only
 ```

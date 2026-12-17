@@ -5,9 +5,9 @@
 ## Where we stand
 
 - ✅ M0–M2: protocol recon → stdlib deck client → live link to the Joby hub
-- ✅ Local-first default: PRE 2.0 on-deck, token-file auth, full loop proven on one Mac with zero cloud
+- ✅ Local-first default: PRE 2.0 on-deck, loopback-only (no login), full loop on one Mac with zero cloud — re-check with `holon_deck.py --doctor`
 - ✅ M5 reflex backend built (degradation handoff demo pending)
-- ✅ M-IP1 scaffold: `image/build.sh` + mind manifest, dry-run validated
+- ✅ M-IP1 scaffold: `image/build.sh` + mind manifest (the dry run checks manifest parsing only; the build has never run)
 
 ## The hardware kit (M3) — shopping list
 
@@ -32,7 +32,7 @@ Firmware plan: CircuitPython on the QT Py — two buttons as keystrokes into `ho
 # docker-compose.yml (the whole soul)
 services:
   mind:      # llama-server + the GGUF from the mind manifest
-  harness:   # PRE web GUI on :7749, token auth
+  harness:   # PRE web GUI on :7749, loopback only
   reflex:    # small model for the spinal-cord tier (optional)
 ```
 
@@ -61,7 +61,7 @@ Implementation path: PRE custom-tools/MCP endpoints for each sensor class (the h
 
 ## The order of operations
 
-1. **Hardware arrives** → M3: flash the QT Py, buttons + encoder drive `holon_deck.py --local-pre`
+1. **Hardware arrives** → M3: flash the QT Py, buttons + encoder drive `holon_deck.py`
 2. **Meanwhile**: `deck-container` class built and run on a spare box (the container *is* the first real image-pipeline build)
 3. **Laptop in hand** → M-IP1 real debootstrap build; compare friction against the container to settle M-IP2 (Buildroot vs NixOS vs bootstrap)
 4. **Sensors**: ambient channel v0 — wifi scan events into PRE triggers, NeoPixel feedback
