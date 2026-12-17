@@ -1,13 +1,48 @@
-# holon deck-container — the harness image.
-# PRE (the agent platform), the ambient dashboard and the deck client in one
-# image; compose runs it twice with different commands. The mind is a sibling
-# service or lives outside the container entirely.
+# holon deck-container — two images from one file.
+#
+#   deck  (the default)  PRE, the ambient dashboard and the deck client;
+#                        compose runs it twice with different commands
+#   ears                 whisper.cpp's server — the deck's hearing; built
+#                        only when the voice tier is enabled
+#
+# The mind is a sibling service or lives outside the container entirely.
 #
 # Debian bookworm with a supported Node. (Bookworm's own nodejs is 18, which
 # stopped receiving security fixes in April 2025 — and apt's npm drags in
 # 300 MB of packages.) Override BASE to change it.
 ARG BASE=node:22-bookworm-slim
-FROM ${BASE}
+ARG EARS_BASE=debian:bookworm-slim
+
+# ── ears ─────────────────────────────────────────────────────────────
+# Built from source because upstream publishes whisper.cpp images for
+# x86-64 only, and a deck is as likely to be a Mac or a Pi.
+FROM ${EARS_BASE} AS ears-build
+ARG WHISPER_REF=v1.9.6
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential cmake git ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+RUN git clone --quiet --depth 1 --branch "${WHISPER_REF}" https://github.com/ggml-org/whisper.cpp /src
+# Tuned to this machine's CPU when the compiler can manage it, portable
+# otherwise: inside a VM the compiler cannot always name the CPU it is on
+# (Docker on Apple Silicon is the usual case) and the tuned build fails.
+RUN build() { rm -rf /src/build \
+      && cmake -S /src -B /src/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+               -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DGGML_NATIVE="$1" >/dev/null \
+      && cmake --build /src/build --target whisper-server -j "$(nproc)" >/tmp/build.log 2>&1; } \
+ && { build ON || { echo "[holon] a build tuned to this CPU failed; building a portable one"; build OFF; } \
+      || { tail -40 /tmp/build.log; exit 1; }; } \
+ && test -x /src/build/bin/whisper-server
+
+FROM ${EARS_BASE} AS ears
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libgomp1 \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=ears-build /src/build/bin/whisper-server /usr/local/bin/whisper-server
+EXPOSE 8080
+ENTRYPOINT ["whisper-server"]
+
+# ── deck ─────────────────────────────────────────────────────────────
+FROM ${BASE} AS deck
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 curl ca-certificates \

@@ -2,30 +2,44 @@
 # ─────────────────────────────────────────────────────────────────────
 # holon-deck installer — the container class (deck-container)
 #
-# Identifies the host, ensures Docker, finds a mind for the deck — an
-# inference engine already standing on this machine, an OpenAI-compatible
-# endpoint elsewhere on your network, or holon's own containerized mind —
-# and brings up the harness and the ambient dashboard wired to it. Then it
-# checks, from inside the container, that the mind actually answers.
+# Measures the body it stands on, ensures Docker, finds a mind for the deck —
+# an inference engine already on this machine, an OpenAI-compatible endpoint
+# elsewhere on your network, or holon's own containerized mind — gives it
+# ears, and brings up the harness and the ambient dashboard built for that
+# body. Then it checks, from inside the containers, that the mind answers
+# and the ears hear.
 #
-#   ./install.sh                          auto-detect an engine, else guide
+#   ./install.sh                          measure, detect, build, check
 #   ./install.sh --endpoint http://10.0.0.5:8080     a mind on your network
 #   MODEL_FILE=small.gguf ./install.sh --mind        holon's own mind tier
 #   ./install.sh --dry-run                show the plan, change nothing
 #
-# Flags:
+# The mind:
 #   --engine <ollama|lmstudio|llamacpp|container|none>   skip detection
 #   --endpoint <url>   any OpenAI-compatible endpoint (/v1 appended if absent)
 #   --model <id>       model id to wire (else: a loaded model, else the first)
 #   --mind             containerized mind tier (also: --profile mind)
+# The body — each is measured unless you say otherwise:
+#   --class <thin|mid|full>     how much mind this body can carry
+#   --accel <cpu|cuda|vulkan>   what the containerized mind computes on
+#   --net <bridge|host>         how the containers reach this machine
+# The ears — push-to-talk in the dashboard:
+#   --voice-model <name>     tiny.en base.en small.en, or tiny base small
+#                            (any language); default by class
+#   --voice-endpoint <url>   a transcription service elsewhere instead
+#   --no-voice               no ears: a deck you type to
+# Reach:
 #   --lan              publish the harness on every interface (see warning)
-#   --bind <addr>      publish the harness on one address, e.g. a wired link
+#   --bind <addr>      also publish the harness on one address, e.g. a wired link
+# And:
 #   --install-docker   install Docker when missing (Linux only)
 #   --dry-run          resolve everything, print the plan, touch nothing
 #
-# Env: PRE_WEB_PORT (7749)  AMBIENT_PORT (7750)  MODEL_DIR  MODEL_FILE
-#      MIND_CTX (32768)  MIND_IMAGE  PRE_SRC (a PRE checkout)  PRE_REF
-#      HOLON_EXTRA_ORIGINS (browser origins allowed to reach the harness)
+# Env: PRE_WEB_PORT (7749)  AMBIENT_PORT (7750)  VOICE_PORT (7751)
+#      MIND_PORT (7752)  MODEL_DIR  MODEL_FILE  MIND_CTX  MIND_IMAGE
+#      VOICE_DIR  VOICE_LANG  HOLON_VOICE_MIRROR  PRE_SRC (a PRE checkout)
+#      PRE_REF  HOLON_EXTRA_ORIGINS (browser origins allowed at the harness)
+#      HOLON_TURN_WAIT (180: seconds the closing check waits for a first answer)
 #
 # Written for bash 3.2, because that is what macOS ships.
 # ─────────────────────────────────────────────────────────────────────
@@ -37,10 +51,11 @@ REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 say()  { echo "[holon] $*"; }
 warn() { echo "[holon] $*" >&2; }
 die()  { echo "[holon] $*" >&2; exit 1; }
-usage() { sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,/^# Written for bash/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
-INSTALL_DOCKER=0 LAN=0 MIND=0 DRY_RUN=0
+INSTALL_DOCKER=0 LAN=0 MIND=0 DRY_RUN=0 NO_VOICE=0
 ENGINE_CHOICE="" ENDPOINT_URL="" MODEL_CHOICE="" BIND_ADDR=""
+CLASS_CHOICE="" ACCEL_CHOICE="" NET_CHOICE="" VOICE_ENDPOINT="" VOICE_CHOICE="${VOICE_MODEL:-}"
 need() { [[ $# -ge 2 ]] || die "$1 needs a value"; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -52,6 +67,12 @@ while [[ $# -gt 0 ]]; do
     --engine)   need "$@"; ENGINE_CHOICE="$2"; shift 2 ;;
     --endpoint) need "$@"; ENDPOINT_URL="$2"; shift 2 ;;
     --model)    need "$@"; MODEL_CHOICE="$2"; shift 2 ;;
+    --class)    need "$@"; CLASS_CHOICE="${2#deck-}"; shift 2 ;;
+    --accel)    need "$@"; ACCEL_CHOICE="$2"; shift 2 ;;
+    --net)      need "$@"; NET_CHOICE="$2"; shift 2 ;;
+    --no-voice) NO_VOICE=1; shift ;;
+    --voice-model)    need "$@"; VOICE_CHOICE="$2"; shift 2 ;;
+    --voice-endpoint) need "$@"; VOICE_ENDPOINT="$2"; shift 2 ;;
     --dry-run)  DRY_RUN=1; shift ;;
     -h|--help)  usage; exit 0 ;;
     *) die "unknown argument: $1 (try --help)" ;;
@@ -65,10 +86,20 @@ sources=0
 [[ -n "$ENGINE_CHOICE" ]] && sources=$((sources + 1))
 [[ $sources -le 1 ]] || die "choose one source for the mind: --endpoint, --engine or --mind"
 [[ -z "$BIND_ADDR" || $LAN -eq 0 ]] || die "choose one: --lan (every interface) or --bind <addr> (one)"
+[[ $NO_VOICE -eq 0 || -z "$VOICE_ENDPOINT" ]] || die "choose one: --no-voice or --voice-endpoint <url>"
+case "$CLASS_CHOICE" in ""|thin|mid|full) ;; *) die "unknown --class: $CLASS_CHOICE (thin, mid, full)" ;; esac
+case "$ACCEL_CHOICE" in ""|cpu|cuda|vulkan) ;; nvidia) ACCEL_CHOICE=cuda ;; *) die "unknown --accel: $ACCEL_CHOICE (cpu, cuda, vulkan)" ;; esac
+case "$NET_CHOICE" in ""|bridge|host) ;; *) die "unknown --net: $NET_CHOICE (bridge, host)" ;; esac
 
 PORT="${PRE_WEB_PORT:-7749}"
 AMBIENT="${AMBIENT_PORT:-7750}"
+VOICE_PORT="${VOICE_PORT:-7751}"
+MIND_PORT="${MIND_PORT:-7752}"
+TURN_WAIT="${HOLON_TURN_WAIT:-180}"
 DATA_DIR="$HERE/data/pre"
+STATE_DIR="$HERE/data/holon"
+VOICE_DIR="${VOICE_DIR:-$HERE/models/voice}"
+VOICE_MIRROR="${HOLON_VOICE_MIRROR:-https://huggingface.co/ggerganov/whisper.cpp/resolve/main}"
 MODEL_DIR="${MODEL_DIR:-$HERE/models}"
 MODEL_FILE="${MODEL_FILE:-}"
 PRE_REPO="${PRE_REPO:-https://github.com/sunkencity999/pre}"
@@ -79,15 +110,82 @@ BUILD="$HERE/.build"
 INTERACTIVE=0
 if [[ -t 0 && $DRY_RUN -eq 0 ]]; then INTERACTIVE=1; fi
 
-# ── Identify the host ────────────────────────────────────────────────
-OS="$(uname -s)"
+# ── The body ─────────────────────────────────────────────────────────
+# What this machine is, measured. Each HOLON_HOST_* variable overrides one
+# measurement: for a machine that reports itself wrongly, and for the tests.
+OS="${HOLON_HOST_OS:-$(uname -s)}"
 DISTRO="unknown"
 # shellcheck disable=SC1091
 [[ -r /etc/os-release ]] && DISTRO=$(. /etc/os-release && echo "${ID:-unknown}")
+case "$OS" in
+  Darwin) BODY_OS=macos ;;
+  Linux)  BODY_OS=linux
+          if [[ -z "${HOLON_HOST_OS:-}" ]] && grep -qi microsoft /proc/version 2>/dev/null; then BODY_OS=wsl; fi ;;
+  *)      BODY_OS=$(printf '%s' "$OS" | tr '[:upper:]' '[:lower:]') ;;
+esac
+
+case "${HOLON_HOST_ARCH:-$(uname -m)}" in
+  x86_64|amd64)        BODY_ARCH=amd64 ;;
+  arm64|aarch64)       BODY_ARCH=arm64 ;;
+  armv7l|armv6l|armhf) BODY_ARCH=arm32 ;;
+  *)                   BODY_ARCH="${HOLON_HOST_ARCH:-$(uname -m)}" ;;
+esac
+# A 64-bit kernel under a 32-bit userland (an older Raspberry Pi OS) builds
+# 32-bit containers, whatever the kernel says.
+if [[ -z "${HOLON_HOST_ARCH:-}" && "$BODY_ARCH" == arm64 && "$(getconf LONG_BIT 2>/dev/null || echo 64)" == 32 ]]; then
+  BODY_ARCH=arm32
+fi
+
+host_ram_gb() {
+  local n=""
+  if [[ "$OS" == "Darwin" ]]; then
+    n=$(sysctl -n hw.memsize 2>/dev/null || true)
+    case "$n" in ''|*[!0-9]*) ;; *) echo $(( (n + 536870912) / 1073741824 )); return ;; esac
+  elif [[ -r /proc/meminfo ]]; then
+    n=$(awk '/^MemTotal:/ { print $2; exit }' /proc/meminfo 2>/dev/null || true)
+    case "$n" in ''|*[!0-9]*) ;; *) echo $(( (n + 524288) / 1048576 )); return ;; esac
+  fi
+  echo 0
+}
+host_cores() {
+  local n
+  n=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)
+  case "$n" in ''|*[!0-9]*) n=1 ;; esac
+  echo "$n"
+}
+# The GPU a *container* could be given. Apple's is not one of them: Docker on
+# macOS runs containers in a Linux VM that Metal does not reach.
+host_gpu() {
+  [[ "$BODY_OS" == "macos" ]] && { echo none; return; }
+  if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then echo nvidia; return; fi
+  if ls /dev/dri/renderD* >/dev/null 2>&1; then echo dri; return; fi
+  echo none
+}
+BODY_RAM="${HOLON_HOST_RAM_GB:-$(host_ram_gb)}"
+BODY_CORES="${HOLON_HOST_CORES:-$(host_cores)}"
+BODY_GPU="${HOLON_HOST_GPU:-$(host_gpu)}"
+
+# The class says how much mind this body can carry by itself (the same three
+# classes as docs/IMAGE-PIPELINE.md): thin — a reflex-sized model; mid — a
+# working mind; full — the full local mind. It sets defaults, nothing more:
+# any body can still borrow a bigger mind over the wire.
+if [[ -n "$CLASS_CHOICE" ]]; then
+  BODY_CLASS="$CLASS_CHOICE"
+elif [[ "$BODY_RAM" -ge 96 ]]; then BODY_CLASS=full
+elif [[ "$BODY_RAM" -ge 24 ]]; then BODY_CLASS=mid
+else BODY_CLASS=thin
+fi
+
 echo "┌─ holon installer (deck-container) ──────────────"
+echo "│ body:      $BODY_OS/$BODY_ARCH · ${BODY_RAM} GB · $BODY_CORES cores · class $BODY_CLASS$( [[ "$BODY_GPU" == none ]] || echo " · GPU: $BODY_GPU" )"
 echo "│ host OS:   $OS ($DISTRO)"
 echo "│ repo:      $REPO_ROOT"
 echo "└──────────────────────────────────────────────────"
+if [[ "$BODY_ARCH" == "arm32" ]]; then
+  warn "note: this is a 32-bit ARM userland. Nothing here has been tried on one, and the"
+  warn "      voice and mind tiers expect 64-bit. A 64-bit OS on the same board is the"
+  warn "      supported path."
+fi
 
 command -v curl >/dev/null 2>&1 || die "curl is required"
 
@@ -106,7 +204,14 @@ ensure_docker() {
   # The CLI can be present while the daemon is still booting — or, on macOS,
   # waiting on Docker Desktop's first-launch setup. Wait here and say so,
   # rather than failing opaquely later.
-  if ! docker info >/dev/null 2>&1; then
+  local err=""
+  if ! err=$(docker info 2>&1 >/dev/null); then
+    case "$err" in
+      *"permission denied"*)
+        die "Docker is installed, but this user may not use it. Either
+        sudo usermod -aG docker \"\$USER\"   (then log out and back in), or
+        run this installer with sudo." ;;
+    esac
     if [[ "$OS" == "Darwin" ]]; then
       say "Docker CLI found, but the engine isn't answering yet."
       open -a Docker 2>/dev/null || true
@@ -211,8 +316,11 @@ choose_model() {
 }
 
 ENGINE_NAME="" ENGINE_URL="" ENGINE_PROBE="" ENGINE_MODEL=""
+ENGINE_WHERE=""   # loopback (on this machine) · remote · container (holon's own mind tier)
 
-# wire <name> <base as this host reaches it> <base as the container reaches it>
+# wire <name> <base as this host reaches it> <loopback|remote>
+# How the *container* reaches it depends on the network the deck gets, which
+# is settled once the mind is known.
 wire() {
   local model rc=0
   model=$(choose_model "$2") || rc=$?
@@ -222,13 +330,13 @@ wire() {
     *) return 1 ;;
   esac
   [[ -n "$model" ]] || die "could not determine a model id at $2 — pass --model <id>"
-  ENGINE_NAME="$1" ENGINE_PROBE="$2" ENGINE_URL="$3" ENGINE_MODEL="$model"
+  ENGINE_NAME="$1" ENGINE_PROBE="$2" ENGINE_WHERE="$3" ENGINE_MODEL="$model"
 }
 
 wire_local() {  # an engine on this machine's loopback, by convention port
   local port
   port=$(engine_port "$1")
-  wire "$1" "http://127.0.0.1:$port/v1" "http://host.docker.internal:$port/v1"
+  wire "$1" "http://127.0.0.1:$port/v1" loopback
 }
 
 wire_endpoint() {
@@ -238,16 +346,16 @@ wire_endpoint() {
     */v[0-9]|*/v[0-9][0-9]) base="$typed" ;;
     *) base="$typed/v1" ;;
   esac
-  # Inside the container "localhost" is the container itself: a loopback
-  # address typed here means this host.
-  inside="$base"
-  inside="${inside/\/\/127.0.0.1///host.docker.internal}"
-  inside="${inside/\/\/localhost///host.docker.internal}"
+  # A loopback address typed here means this machine, not the container.
+  case "$base" in
+    *//127.0.0.1[:/]*|*//localhost[:/]*) inside=loopback ;;
+    *) inside=remote ;;
+  esac
   if ! wire "endpoint" "$base" "$inside"; then
     [[ -n "$MODEL_CHOICE" ]] || die "nothing at $base answers as an OpenAI-compatible engine, so its model id
         cannot be learned. Start it — or pass --model <id> to wire it sight unseen."
     warn "note: $base is not answering right now — wiring it as asked (model \"$MODEL_CHOICE\")"
-    ENGINE_NAME="endpoint" ENGINE_PROBE="$base" ENGINE_URL="$inside" ENGINE_MODEL="$MODEL_CHOICE"
+    ENGINE_NAME="endpoint" ENGINE_PROBE="$base" ENGINE_WHERE="$inside" ENGINE_MODEL="$MODEL_CHOICE"
   fi
 }
 
@@ -265,7 +373,7 @@ wire_container() {
   fi
   [[ -f "$MODEL_DIR/$MODEL_FILE" ]] || die "model not found: $MODEL_DIR/$MODEL_FILE"
   MIND=1
-  ENGINE_NAME="container" ENGINE_PROBE="" ENGINE_URL="http://mind:8080/v1"
+  ENGINE_NAME="container" ENGINE_PROBE="" ENGINE_WHERE="container"
   ENGINE_MODEL="${MODEL_CHOICE:-$MODEL_FILE}"
   if [[ "$OS" == "Darwin" ]]; then
     warn "note: Docker on macOS has no GPU access — this mind runs on CPU inside the Docker VM."
@@ -338,21 +446,207 @@ resolve_mind() {
   wire_local "$pick" || die "$(engine_label "$pick") stopped answering while being wired."
 }
 
+# Docker comes first in a real run: which Docker this is decides how the deck
+# is wired. A dry run only looks.
+[[ $DRY_RUN -eq 1 ]] || ensure_docker
+
+# Docker Desktop (and its kin on macOS) run containers in a VM and carry
+# host.docker.internal through to this machine's loopback. A plain engine on
+# Linux does neither.
+docker_kind() {
+  local line=""
+  command -v docker >/dev/null 2>&1 && line=$(docker info --format '{{.OperatingSystem}}' 2>/dev/null || true)
+  case "$line" in
+    *"Docker Desktop"*) echo desktop ;;
+    "") if [[ "$BODY_OS" == "macos" ]]; then echo desktop; else echo engine; fi ;;   # not answering: the usual
+    *)  if [[ "$BODY_OS" == "macos" ]]; then echo desktop; else echo engine; fi ;;
+  esac
+}
+DOCKER_KIND="${HOLON_DOCKER_KIND:-$(docker_kind)}"
+
 resolve_mind
 
-# ── Where the harness answers ────────────────────────────────────────
-BIND="127.0.0.1"
-[[ $LAN -eq 1 ]] && BIND="0.0.0.0"
-[[ -n "$BIND_ADDR" ]] && BIND="$BIND_ADDR"
-ORIGINS="http://localhost:$AMBIENT,http://127.0.0.1:$AMBIENT,http://localhost:$PORT,http://127.0.0.1:$PORT"
-case "$BIND" in
-  127.0.0.1|0.0.0.0) ;;
-  *) ORIGINS="$ORIGINS,http://$BIND:$PORT" ;;
+# ── The network the deck gets ────────────────────────────────────────
+# A bridged container cannot see a plain Linux host's 127.0.0.1 — which is
+# where Ollama, llama.cpp and LM Studio listen by default. There the harness
+# and the dashboard share the host's network instead and bind loopback
+# themselves. Everywhere else a bridge is enough, and is the smaller reach.
+compose_can_reset() {   # compose.host.yaml needs !reset: docker compose >= 2.24
+  local v major minor
+  v="${HOLON_COMPOSE_VERSION:-$(docker compose version --short 2>/dev/null || true)}"
+  v="${v#v}"
+  [[ -n "$v" ]] || return 2
+  major="${v%%.*}"; minor="${v#*.}"; minor="${minor%%.*}"
+  case "$major$minor" in *[!0-9]*) return 2 ;; esac
+  [[ $major -gt 2 || ( $major -eq 2 && $minor -ge 24 ) ]]
+}
+NET="bridge"
+if [[ "$NET_CHOICE" == "host" ]]; then
+  [[ "$BODY_OS" != "macos" ]] || die "--net host: Docker on macOS runs containers in a VM, so its \"host\" network is
+        not this Mac's. The default (bridge) already reaches engines on this Mac."
+  NET="host"
+elif [[ -z "$NET_CHOICE" && "$BODY_OS" != "macos" && "$DOCKER_KIND" == "engine" && "$ENGINE_WHERE" == "loopback" ]]; then
+  NET="host"
+fi
+if [[ "$NET" == "host" ]]; then
+  rc=0; compose_can_reset || rc=$?
+  if [[ $rc -eq 1 || ( $rc -eq 2 && $DRY_RUN -eq 0 ) ]]; then
+    [[ -z "$NET_CHOICE" ]] || die "--net host needs docker compose 2.24 or newer (this is $(docker compose version --short 2>/dev/null || echo unknown))."
+    warn "note: this docker compose is too old to share the host's network (needs 2.24)."
+    warn "      Staying on a bridge: the engine will have to listen beyond loopback."
+    NET="bridge"
+  fi
+fi
+
+# Now the address the container uses for its mind can be settled.
+case "$ENGINE_WHERE" in
+  container)
+    if [[ "$NET" == "host" ]]; then ENGINE_URL="http://127.0.0.1:$MIND_PORT/v1"; else ENGINE_URL="http://mind:8080/v1"; fi ;;
+  loopback)
+    ENGINE_URL="$ENGINE_PROBE"
+    if [[ "$NET" == "bridge" ]]; then
+      ENGINE_URL="${ENGINE_URL/\/\/127.0.0.1///host.docker.internal}"
+      ENGINE_URL="${ENGINE_URL/\/\/localhost///host.docker.internal}"
+    fi ;;
+  remote) ENGINE_URL="$ENGINE_PROBE" ;;
 esac
+
+# ── What the containerized mind computes on ──────────────────────────
+# Only holon's own mind tier is affected: an engine on the host, or a mind
+# over the wire, brings its own acceleration.
+nvidia_for_containers() {
+  if [[ -n "${HOLON_NVIDIA_RUNTIME:-}" ]]; then [[ "$HOLON_NVIDIA_RUNTIME" == "1" ]]; return; fi
+  command -v docker >/dev/null 2>&1 || return 1
+  docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q nvidia && return 0
+  docker info 2>/dev/null | grep -qi 'nvidia.com/gpu'
+}
+ACCEL="cpu" ACCEL_NOTE=""
+if [[ -n "$ACCEL_CHOICE" ]]; then
+  if [[ "$BODY_OS" == "macos" && "$ACCEL_CHOICE" != "cpu" ]]; then
+    die "--accel $ACCEL_CHOICE: Docker on macOS cannot give a container a GPU. Run the model on the
+        Mac itself (LM Studio, Ollama, llama-server use Metal) and let the deck wire to it."
+  fi
+  ACCEL="$ACCEL_CHOICE"
+  if [[ "$ACCEL" == "cuda" ]] && ! nvidia_for_containers; then ACCEL_NOTE="cuda-unchecked"; fi
+elif [[ "$BODY_GPU" == "nvidia" ]]; then
+  if nvidia_for_containers; then ACCEL="cuda"; else ACCEL_NOTE="nvidia-no-toolkit"; fi
+elif [[ "$BODY_GPU" == "dri" ]]; then
+  ACCEL_NOTE="dri-opt-in"
+fi
+if [[ -z "${MIND_IMAGE:-}" ]]; then
+  case "$ACCEL" in
+    cuda)   MIND_IMAGE="ghcr.io/ggml-org/llama.cpp:server-cuda" ;;
+    vulkan) MIND_IMAGE="ghcr.io/ggml-org/llama.cpp:server-vulkan" ;;
+    *)      MIND_IMAGE="ghcr.io/ggml-org/llama.cpp:server" ;;
+  esac
+fi
+# How much the mind tier can hold at once. The harness's own prompt — its
+# instructions and tool descriptions — measured about 7,400 tokens on a real
+# model, before a word is said: a thin body gets twice that, not less.
+PROMPT_TOKENS=7400
+if [[ -z "${MIND_CTX:-}" ]]; then
+  case "$BODY_CLASS" in thin) MIND_CTX=16384 ;; full) MIND_CTX=65536 ;; *) MIND_CTX=32768 ;; esac
+fi
+case "$MIND_CTX" in ''|*[!0-9]*) die "MIND_CTX must be a number of tokens (got: $MIND_CTX)" ;; esac
+if [[ $MIND -eq 1 ]]; then
+  if (( MIND_CTX < PROMPT_TOKENS + 2048 )); then
+    warn "note: MIND_CTX=$MIND_CTX leaves almost no room: the harness's own prompt is about"
+    warn "      $PROMPT_TOKENS tokens before anything is said. 16384 is the least that holds a conversation."
+  fi
+  case "$ACCEL_NOTE" in
+    nvidia-no-toolkit)
+      warn "note: this machine has an NVIDIA GPU, but Docker cannot hand it to a container yet."
+      warn "      The mind tier will run on CPU. To use the GPU, install the"
+      warn "      NVIDIA Container Toolkit and re-run:"
+      warn "      https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html" ;;
+    cuda-unchecked)
+      warn "note: --accel cuda as asked, but Docker does not list an NVIDIA runtime — the mind"
+      warn "      tier will fail to start unless the NVIDIA Container Toolkit is installed." ;;
+    dri-opt-in)
+      warn "note: this machine has an AMD or Intel GPU. The mind tier will run on CPU;"
+      warn "      --accel vulkan tries the GPU (nobody has run that path on real hardware yet)." ;;
+  esac
+  [[ "$ACCEL" != "vulkan" ]] || warn "note: --accel vulkan is untested on real hardware — say what happens."
+fi
+
+# ── The ears ─────────────────────────────────────────────────────────
+# whisper.cpp with a small model, in its own container: speech recorded in
+# the dashboard while the talk key is held becomes text here, on this
+# machine. A thin body gets the smallest model.
+voice_sha() {   # published SHA-256 of each model this installer will fetch
+  case "$1" in
+    tiny.en)  echo 921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f ;;
+    base.en)  echo a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002 ;;
+    small.en) echo c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d ;;
+    tiny)     echo be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21 ;;
+    base)     echo 60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe ;;
+    small)    echo 1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b ;;
+    *) return 1 ;;
+  esac
+}
+voice_mb() { case "$1" in tiny*) echo 78 ;; base*) echo 148 ;; small*) echo 488 ;; *) echo "?" ;; esac; }
+
+VOICE="local" VOICE_MODEL="" VOICE_FILE="" VOICE_URL="" VOICE_NAME="" VOICE_WHY=""
+if [[ $NO_VOICE -eq 1 ]]; then
+  VOICE="off"
+elif [[ -n "$VOICE_ENDPOINT" ]]; then
+  VOICE="endpoint"
+  VOICE_URL="${VOICE_ENDPOINT%/}"
+  case "$VOICE_URL" in *://*) ;; *) VOICE_URL="http://$VOICE_URL" ;; esac
+  # A bare host means the OpenAI-style route; a path is taken as given
+  # (a whisper.cpp server's is /inference).
+  rest="${VOICE_URL#*://}"
+  case "$rest" in */*) ;; *) VOICE_URL="$VOICE_URL/v1/audio/transcriptions" ;; esac
+  VOICE_NAME="ears at ${rest%%/*}"
+  if [[ "$NET" == "bridge" ]]; then
+    VOICE_URL="${VOICE_URL/\/\/127.0.0.1///host.docker.internal}"
+    VOICE_URL="${VOICE_URL/\/\/localhost///host.docker.internal}"
+  fi
+else
+  if [[ -n "$VOICE_CHOICE" ]]; then VOICE_MODEL="$VOICE_CHOICE"
+  elif [[ "$BODY_CLASS" == "thin" ]]; then VOICE_MODEL="tiny.en"
+  else VOICE_MODEL="base.en"
+  fi
+  VOICE_FILE="ggml-$VOICE_MODEL.bin"
+  if ! voice_sha "$VOICE_MODEL" >/dev/null && [[ ! -f "$VOICE_DIR/$VOICE_FILE" ]]; then
+    die "unknown --voice-model: $VOICE_MODEL (tiny.en, base.en, small.en, tiny, base, small —
+        or put your own $VOICE_FILE in $VOICE_DIR)"
+  fi
+  VOICE_NAME="whisper.cpp · $VOICE_MODEL"
+  if [[ "$NET" == "host" ]]; then VOICE_URL="http://127.0.0.1:$VOICE_PORT/inference"; else VOICE_URL="http://voice:8080/inference"; fi
+fi
+# English-only models hear English; the others work out the language.
+case "$VOICE_MODEL" in *.en) VOICE_LANG="en" ;; *) VOICE_LANG="${VOICE_LANG:-auto}" ;; esac
+VOICE_THREADS=$BODY_CORES
+[[ $VOICE_THREADS -le 4 ]] || VOICE_THREADS=4
+[[ $VOICE_THREADS -ge 1 ]] || VOICE_THREADS=1
+
+# ── Where the harness answers ────────────────────────────────────────
+# Loopback, always: the deck's own dashboard, client and checks live there.
+# --lan widens that to every interface; --bind adds one address beside it.
+BIND="127.0.0.1" BIND_ALSO=""
+[[ $LAN -eq 1 ]] && BIND="0.0.0.0"
+case "$BIND_ADDR" in
+  ""|127.0.0.1|localhost) ;;
+  0.0.0.0) BIND="0.0.0.0" ;;
+  *) BIND_ALSO="$BIND_ADDR" ;;
+esac
+if [[ -n "$BIND_ALSO" && "$NET" == "host" ]]; then
+  die "--bind $BIND_ALSO does not fit the host network this deck is on: there the
+        harness listens on one address only, and moving it off loopback would cut it
+        off from its own dashboard. Instead:
+          --lan          every interface (read its warning first)
+          --net bridge   if the engine listens where a bridged container can reach it
+          or keep loopback and bring the other device in through a tunnel:
+              ssh -L $PORT:127.0.0.1:$PORT <this-machine>"
+fi
+REACH="${BIND_ALSO:-$BIND}"     # the widest address the harness answers on
+ORIGINS="http://localhost:$AMBIENT,http://127.0.0.1:$AMBIENT,http://localhost:$PORT,http://127.0.0.1:$PORT"
+[[ -z "$BIND_ALSO" ]] || ORIGINS="$ORIGINS,http://$BIND_ALSO:$PORT"
 [[ -n "${HOLON_EXTRA_ORIGINS:-}" ]] && ORIGINS="$ORIGINS,$HOLON_EXTRA_ORIGINS"
-if [[ "$BIND" != "127.0.0.1" ]]; then
+if [[ "$REACH" != "127.0.0.1" ]]; then
   warn ""
-  warn "⚠ the harness will be published on $BIND:$PORT, beyond this machine."
+  warn "⚠ the harness will be published on $REACH:$PORT, beyond this machine."
   warn "  PRE does not authenticate network clients. Anyone who can reach that port can"
   warn "  talk to the agent, and the agent runs shell commands in its container without"
   warn "  asking. Use this only on a wire you own end to end — a direct cable, a VPN —"
@@ -372,26 +666,83 @@ else
 fi
 
 PROFILES="ambient"
-[[ $MIND -eq 1 ]] && PROFILES="ambient mind"
+[[ "$VOICE" == "local" ]] && PROFILES="$PROFILES voice"
+[[ $MIND -eq 1 ]] && PROFILES="$PROFILES mind"
+# The pieces of compose that fit this body.
+COMPOSE_FILES="compose.yaml"
+[[ "$NET" == "host" ]] && COMPOSE_FILES="$COMPOSE_FILES:compose.host.yaml"
+[[ -z "$BIND_ALSO" ]] || COMPOSE_FILES="$COMPOSE_FILES:compose.bind.yaml"
+if [[ $MIND -eq 1 ]]; then
+  case "$ACCEL" in cuda|vulkan) COMPOSE_FILES="$COMPOSE_FILES:compose.$ACCEL.yaml" ;; esac
+fi
+case "$VOICE" in local) voice_plan="$VOICE_MODEL" ;; *) voice_plan="$VOICE" ;; esac
 
 if [[ $DRY_RUN -eq 1 ]]; then
   echo ""
   say "plan (dry run — nothing was changed)"
+  echo "  body:      $BODY_OS/$BODY_ARCH · ${BODY_RAM} GB · $BODY_CORES cores · class $BODY_CLASS"
+  echo "  docker:    $DOCKER_KIND, $NET network"
   echo "  mind:      ${ENGINE_NAME:-none}${ENGINE_URL:+ → $ENGINE_URL}"
   echo "  model:     ${ENGINE_MODEL:-—}"
-  echo "  harness:   $BIND:$PORT      ambient: 127.0.0.1:$AMBIENT"
+  [[ $MIND -eq 0 ]] || echo "  mind tier: $MIND_IMAGE ($ACCEL, context $MIND_CTX)"
+  case "$VOICE" in
+    off)      echo "  voice:     none" ;;
+    endpoint) echo "  voice:     $VOICE_NAME → $VOICE_URL" ;;
+    *)        echo "  voice:     $VOICE_NAME (~$(voice_mb "$VOICE_MODEL") MB, fetched once into $VOICE_DIR)" ;;
+  esac
+  echo "  harness:   $BIND:$PORT${BIND_ALSO:+ and $BIND_ALSO:$PORT}      ambient: 127.0.0.1:$AMBIENT"
   echo "  profiles:  $PROFILES"
+  echo "  compose:   $COMPOSE_FILES"
   echo "  PRE from:  $PRE_FROM"
-  echo "PLAN engine=${ENGINE_NAME:-none} url=${ENGINE_URL:-} model=${ENGINE_MODEL:-} bind=$BIND profiles=${PROFILES// /,}"
+  echo "PLAN engine=${ENGINE_NAME:-none} url=${ENGINE_URL:-} model=${ENGINE_MODEL:-} bind=$REACH profiles=${PROFILES// /,} os=$BODY_OS arch=$BODY_ARCH class=$BODY_CLASS net=$NET accel=$ACCEL voice=$voice_plan voice_url=${VOICE_URL:-} mind_image=$MIND_IMAGE mind_ctx=$MIND_CTX compose=$COMPOSE_FILES"
   exit 0
 fi
 
-ensure_docker
+# ── Fetch the ears ───────────────────────────────────────────────────
+# The one download this installer makes on its own: a public speech model,
+# checked against its published SHA-256. If it cannot be had, the deck still
+# comes up — without ears, and saying so.
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'
+  else shasum -a 256 "$1" | awk '{ print $1 }'
+  fi
+}
+fetch_voice_model() {
+  local file="$VOICE_DIR/$VOICE_FILE" want="" progress="-sS"
+  want=$(voice_sha "$VOICE_MODEL" || true)
+  mkdir -p "$VOICE_DIR"
+  if [[ -f "$file" ]]; then
+    [[ -n "$want" ]] || { say "using your own voice model: $file"; return 0; }
+    [[ "$(sha256_of "$file")" == "$want" ]] && return 0
+    warn "the voice model on disk does not match its published checksum — fetching it again"
+    rm -f "$file"
+  fi
+  say "fetching the deck's ears: whisper $VOICE_MODEL (~$(voice_mb "$VOICE_MODEL") MB, once)"
+  say "  from $VOICE_MIRROR/$VOICE_FILE"
+  [[ -t 2 ]] && progress="--progress-bar"
+  if ! curl -fL --retry 2 --connect-timeout 15 $progress -o "$file.part" "$VOICE_MIRROR/$VOICE_FILE"; then
+    rm -f "$file.part"
+    VOICE_WHY="the voice model could not be fetched"
+    return 1
+  fi
+  if [[ "$(sha256_of "$file.part")" != "$want" ]]; then
+    rm -f "$file.part"
+    VOICE_WHY="the voice model that arrived does not match its published checksum"
+    return 1
+  fi
+  mv "$file.part" "$file"
+}
+if [[ "$VOICE" == "local" ]] && ! fetch_voice_model; then
+  warn "$VOICE_WHY — the deck will come up without ears."
+  warn "  Re-run when the network is back, or put $VOICE_FILE in $VOICE_DIR yourself."
+  VOICE="off" VOICE_URL="" VOICE_NAME=""
+  PROFILES="${PROFILES/ voice/}"
+fi
 
 # ── Stage the build context ──────────────────────────────────────────
 # Rebuilt from scratch each run, so nothing stale can ride into the image.
 say "staging build context ..."
-mkdir -p "$BUILD" "$DATA_DIR" "$MODEL_DIR"
+mkdir -p "$BUILD" "$DATA_DIR" "$STATE_DIR" "$MODEL_DIR"
 if [[ -z "$PRE_DIR" ]]; then
   rm -rf "$BUILD/pre-src"
   # shellcheck disable=SC2086
@@ -411,7 +762,8 @@ mkdir -p "$BUILD/web"
 tar -C "$PRE_DIR/web" --exclude node_modules --exclude .git -cf - . | tar -C "$BUILD/web" -xf -
 cp -R "$HERE/ambient" "$BUILD/ambient"
 cp "$REPO_ROOT/deck/holon_deck.py" "$BUILD/holon_deck.py"
-cp "$HERE/Dockerfile" "$HERE/.dockerignore" "$HERE/entrypoint.sh" "$HERE/mind_probe.py" "$HERE/compose.yaml" "$BUILD/"
+cp "$HERE/Dockerfile" "$HERE/.dockerignore" "$HERE/entrypoint.sh" "$HERE/mind_probe.py" "$BUILD/"
+cp "$HERE"/compose.yaml "$HERE"/compose.*.yaml "$BUILD/"
 # Earlier installers left the LAN binding in an override file that outlived
 # --lan. The binding lives in .env now; make sure the old file is gone.
 rm -f "$BUILD/compose.override.yaml"
@@ -421,28 +773,44 @@ cat > "$BUILD/holon-build.json" <<JSON
 {"class": "deck-container", "holon_rev": "$(json_str "$HOLON_REV")", "pre_source": "$(json_str "$PRE_FROM")", "pre_rev": "$(json_str "$PRE_REV")", "built_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
 JSON
 
+# Everything compose needs to know about this body and this deck. With
+# COMPOSE_FILE and COMPOSE_PROFILES here, a bare `docker compose ps` (or
+# logs, or restart) in this directory addresses the deck as it was installed.
 cat > "$BUILD/.env" <<ENV
+COMPOSE_FILE=$COMPOSE_FILES
+COMPOSE_PROFILES=${PROFILES// /,}
 DATA_DIR=$DATA_DIR
+HOLON_STATE_DIR=$STATE_DIR
 PRE_WEB_PORT=$PORT
 AMBIENT_PORT=$AMBIENT
+VOICE_PORT=$VOICE_PORT
+MIND_PORT=$MIND_PORT
 HOLON_BIND=$BIND
+HOLON_BIND_ALSO=$BIND_ALSO
 HOLON_ORIGINS=$ORIGINS
+HOLON_BODY=os=$BODY_OS,arch=$BODY_ARCH,ram_gb=$BODY_RAM,cores=$BODY_CORES,class=$BODY_CLASS,gpu=$BODY_GPU,accel=$ACCEL,docker=$DOCKER_KIND,net=$NET
 ENGINE_NAME=$ENGINE_NAME
 ENGINE_URL=$ENGINE_URL
 MODEL_NAME=$ENGINE_MODEL
 MODEL_DIR=$MODEL_DIR
 MODEL_FILE=${MODEL_FILE:-model.gguf}
-MIND_CTX=${MIND_CTX:-32768}
-MIND_IMAGE=${MIND_IMAGE:-ghcr.io/ggml-org/llama.cpp:server}
+MIND_CTX=$MIND_CTX
+MIND_IMAGE=$MIND_IMAGE
+VOICE_DIR=$VOICE_DIR
+VOICE_FILE=${VOICE_FILE:-ggml-base.en.bin}
+VOICE_LANG=$VOICE_LANG
+VOICE_THREADS=$VOICE_THREADS
+VOICE_URL=$VOICE_URL
+VOICE_NAME="$VOICE_NAME"
 ENV
 
 # ── Bring up the deck ────────────────────────────────────────────────
 cd "$BUILD"
-say "building the image ..."
+say "building for $BODY_OS/$BODY_ARCH ($DOCKER_KIND, $NET network) ..."
+[[ "$VOICE" != "local" ]] || say "  the first build compiles the deck's ears (whisper.cpp) for this CPU — a few minutes on a small machine"
 # Build before touching anything that is running: a failed build must leave
 # the deck that is already up exactly as it was.
-# shellcheck disable=SC2046
-docker compose $(printf -- '--profile %s ' $PROFILES) build
+docker compose build
 # Before the project had a name, compose called it "build" after this
 # directory. Retire exactly those containers — matched by where they were
 # created — so they do not hold the ports.
@@ -457,16 +825,17 @@ if [[ $MIND -eq 0 ]]; then
   # A mind tier left running from an earlier install would keep its model in memory.
   docker compose --profile mind rm -sf mind >/dev/null 2>&1 || true
 fi
+if [[ "$VOICE" != "local" ]]; then
+  docker compose --profile voice rm -sf voice >/dev/null 2>&1 || true
+fi
 
 say "starting ..."
 # The identity file is rewritten at boot; clear it so we never read a stale one.
 rm -f "$DATA_DIR/holon-deck.json"
-# shellcheck disable=SC2046
-docker compose $(printf -- '--profile %s ' $PROFILES) up -d --remove-orphans
+docker compose up -d --remove-orphans
 
 # ── Wait for the deck to answer, then ask it what it found ───────────
-HEALTH_HOST="$BIND"
-[[ "$BIND" == "0.0.0.0" ]] && HEALTH_HOST="127.0.0.1"
+HEALTH_HOST="127.0.0.1"         # the harness always answers here, whatever else it is published on
 say "waiting for the harness ..."
 up=0
 for _ in $(seq 1 90); do
@@ -492,15 +861,45 @@ if [[ -n "$ENGINE_URL" ]]; then
   fi
 fi
 
+# An engine that answers is not yet a deck that answers. Send one real
+# message through the harness — a session of its own, deleted afterwards —
+# and see that it comes back: the same road a first "hello" takes.
+turn="" turn_said=""
+if [[ -n "$reachable" && -n "$served" ]]; then
+  say "asking the mind a first question (up to ${TURN_WAIT}s) ..."
+  if turn_said=$(docker compose exec -T harness holon-deck --doctor --timeout "$TURN_WAIT" 2>&1); then
+    turn="ok"
+  elif grep -q "did not finish in time" <<<"$turn_said"; then
+    turn="slow"
+  else
+    turn="failed"
+  fi
+fi
+
+# The ears: one short recording of silence, sent the way the dashboard sends
+# speech. An answer means the service is up and its model is loaded.
+hears=""
+if [[ "$VOICE" != "off" ]]; then
+  say "checking the deck's ears ..."
+  for _ in $(seq 1 30); do
+    if docker compose exec -T ambient python3 /opt/ambient/server.py --check-ears >/dev/null 2>&1; then hears=1; break; fi
+    sleep 2
+  done
+fi
+
 echo ""
 if [[ -z "$ENGINE_URL" ]]; then
   echo "┌─ the harness is up — with no mind wired ────────"
-elif [[ -n "$reachable" && -n "$served" ]]; then
+elif [[ "$turn" == "ok" ]]; then
   echo "┌─ the deck is ready ✓ ───────────────────────────"
+elif [[ "$turn" == "slow" ]]; then
+  echo "┌─ the deck is up — its mind is slow to answer ───"
 else
   echo "┌─ the deck is up, but it cannot think yet ✗ ─────"
 fi
+echo "│ body:     $BODY_OS/$BODY_ARCH · ${BODY_RAM} GB · $BODY_CORES cores · class $BODY_CLASS · $DOCKER_KIND, $NET network"
 echo "│ harness:  http://$HEALTH_HOST:$PORT   (PRE web GUI)"
+[[ "$REACH" == "127.0.0.1" ]] || echo "│           and on $REACH:$PORT — beyond this machine, with no login"
 echo "│ ambient:  http://127.0.0.1:$AMBIENT   (the dashboard)"
 if [[ -n "$ENGINE_URL" ]]; then
   echo "│ mind:     $ENGINE_MODEL"
@@ -509,8 +908,24 @@ if [[ -n "$ENGINE_URL" ]]; then
     echo "│           ✗ the container cannot reach it"
   elif [[ -z "$served" ]]; then
     echo "│           ✗ reachable, but it does not serve a model by that name"
+  elif [[ "$turn" == "ok" ]]; then
+    echo "│           ✓ answering: a message sent through the harness came back"
+  elif [[ "$turn" == "slow" ]]; then
+    echo "│           ✓ the engine answers, checked from inside the container"
+    echo "│           … but a first full turn took longer than ${TURN_WAIT}s"
   else
-    echo "│           ✓ answering, checked from inside the container"
+    echo "│           ✗ the engine answers, but a message through the harness does not come back"
+  fi
+fi
+if [[ "$VOICE" == "off" ]]; then
+  echo "│ voice:    none — a deck you type to${VOICE_WHY:+ ($VOICE_WHY)}"
+else
+  echo "│ voice:    $VOICE_NAME"
+  if [[ -n "$hears" ]]; then
+    echo "│           ✓ hears, checked from inside the container"
+    echo "│           hold the talk key in the dashboard (Ctrl+Space until you change it there)"
+  else
+    echo "│           ✗ not answering yet:  docker compose -p holon logs voice"
   fi
 fi
 echo "│"
@@ -522,7 +937,19 @@ if [[ -z "$ENGINE_URL" ]]; then
   say "re-run with --engine, --endpoint or --mind when there is a mind to wire."
   exit 0
 fi
-if [[ -n "$reachable" && -n "$served" ]]; then exit 0; fi
+if [[ "$turn" == "ok" ]]; then exit 0; fi
+if [[ "$turn" == "slow" ]]; then
+  warn "the engine answers, but one whole turn through the harness did not finish in ${TURN_WAIT}s."
+  warn "A first turn carries the harness's full prompt, and a small machine reads it slowly."
+  warn "Give it longer:  python3 $REPO_ROOT/deck/holon_deck.py --doctor --timeout 900"
+  exit 0
+fi
+if [[ "$turn" == "failed" ]]; then
+  warn "what the deck's own check found:"
+  grep -E '^  (turn|verdict|speed|context|mind|engine|provider) |^   {9}' <<<"$turn_said" | sed 's/^/  /' >&2 || true
+  warn "more:  docker compose -p holon logs --tail 40 harness"
+  exit 1
+fi
 
 if [[ -z "$reachable" && "$ENGINE_NAME" == "container" ]]; then
   warn "the mind tier is still loading its model, or failed to:  docker compose -p holon logs mind"
@@ -530,13 +957,13 @@ elif [[ -z "$reachable" ]] && engine_ids "$ENGINE_PROBE" >/dev/null; then
   # This machine can reach the engine; the container cannot.
   if [[ "$ENGINE_URL" == *host.docker.internal* ]]; then
     gw=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || echo 172.17.0.1)
-    warn "the engine answers on this machine's loopback, but a container cannot see the"
-    warn "host's loopback on Linux. Have the engine listen where the container can reach it:"
-    warn "    Ollama:     OLLAMA_HOST=0.0.0.0 ollama serve"
-    warn "    llama.cpp:  llama-server --host 0.0.0.0 ..."
-    warn "    LM Studio:  server settings ▸ serve on local network"
-    warn "  0.0.0.0 also exposes the engine to your LAN; binding $gw (the Docker bridge)"
-    warn "  instead keeps it private to containers. Then re-run this installer."
+    warn "the engine answers on this machine's loopback, but a bridged container cannot see"
+    warn "the host's loopback on Linux. Either let the deck share the host's network:"
+    warn "    ./install.sh --net host        (needs docker compose 2.24 or newer)"
+    warn "  or have the engine listen where a bridged container can reach it:"
+    warn "    Ollama:     OLLAMA_HOST=$gw ollama serve"
+    warn "    llama.cpp:  llama-server --host $gw ..."
+    warn "  ($gw is the Docker bridge: private to containers, unlike 0.0.0.0.)"
   else
     warn "this machine reaches $ENGINE_PROBE but the container does not — check that"
     warn "Docker's network can route to it (a firewall, a VPN that excludes containers)."

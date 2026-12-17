@@ -16,7 +16,7 @@
     font-family: ui-serif, Georgia, "Times New Roman", serif;
     display: flex; flex-direction: column; align-items: center;
   }
-  header, main, form { width: 100%; max-width: 46rem; }
+  header, main, form, #talkbar, #settings { width: 100%; max-width: 46rem; }
   header {
     padding: 1.4rem 1.5rem .8rem; display: flex; justify-content: space-between;
     align-items: baseline; border-bottom: 1px solid var(--line);
@@ -34,6 +34,7 @@
   body[data-presence="speaking"]  #dot { background: var(--accent); opacity: 1; }
   body[data-presence="acting"]    #dot { background: var(--act); animation: breath .9s ease-in-out infinite; }
   body[data-presence="asking"]    #dot { background: var(--ask); animation: breath .6s ease-in-out infinite; }
+  body[data-presence="hearing"]   #dot { background: var(--ink); opacity: 1; box-shadow: 0 0 0 .22rem rgba(232, 230, 225, .16); }
   body[data-presence="asking"] #state { color: var(--ask); }
   body:not([data-presence="offline"]):not([data-presence="asking"]) #state { color: var(--accent); }
   @keyframes breath { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
@@ -89,6 +90,35 @@
   form button { background: none; border: 1px solid var(--line); color: var(--dim); min-width: 4.2rem;
                 border-radius: .55rem; padding: 0 1rem; cursor: pointer; font: inherit; }
   form button:hover { color: var(--accent); border-color: var(--accent); }
+
+  /* The talk key. The button is the same act for a finger or a mouse: hold,
+     speak, let go. */
+  #mic { min-width: 2.9rem; padding: 0 .75rem; display: flex; align-items: center; justify-content: center;
+         touch-action: none; user-select: none; -webkit-user-select: none; }
+  #mic svg { width: 1.05rem; height: 1.05rem; fill: none; stroke: currentColor; stroke-width: 1.6;
+             stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  #mic.live, #mic.live:hover { color: var(--bg); background: var(--ink); border-color: var(--ink); }
+  #mic.deaf { opacity: .4; }
+  #talkbar { padding: 0 1.5rem 1rem; margin-top: -.55rem; display: flex; gap: .8rem; align-items: baseline;
+             justify-content: space-between; font-family: ui-monospace, monospace; font-size: .72rem; color: var(--dim); }
+  #talkhint.live { color: var(--ink); }
+  #talkhint.warn { color: var(--ask); }
+  #talkbar button, #settings button { font: inherit; background: none; border: none; color: var(--dim); cursor: pointer;
+             padding: 0; text-decoration: underline; text-underline-offset: .22em; white-space: nowrap; }
+  #talkbar button:hover, #settings button:hover { color: var(--accent); }
+  kbd { font-family: ui-monospace, monospace; font-size: .95em; color: var(--ink); background: var(--panel);
+        border: 1px solid var(--line); border-bottom-width: 2px; border-radius: .3rem; padding: .05rem .4rem; }
+  #settings { padding: 0 1.5rem 1.2rem; font-family: ui-sans-serif, system-ui, sans-serif; font-size: .86rem; }
+  #settings .panel { border: 1px solid var(--line); border-radius: .6rem; background: var(--panel);
+                     padding: .9rem 1rem; display: grid; gap: .65rem; }
+  #settings .row { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: baseline; }
+  #settings .what { font-family: ui-monospace, monospace; font-size: .72rem; color: var(--dim); min-width: 5.5rem; }
+  #settings .note { font-size: .78rem; color: var(--dim); margin-left: 6.5rem; }
+  #settings .note.warn { color: var(--ask); }
+  #settings .note:empty { display: none; }
+  #settings label { display: inline-flex; gap: .35rem; align-items: center; cursor: pointer; }
+  #settings input { accent-color: var(--accent); }
+  #settings.grabbing #bind { outline: 1px dashed var(--accent); outline-offset: .3rem; border-radius: .3rem; }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 </style>
 </head>
@@ -100,13 +130,29 @@
 <main id="log"></main>
 <form id="f">
   <textarea id="box" rows="1" autocomplete="off" placeholder="Speak to your partner…" autofocus></textarea>
+  <button id="mic" type="button" aria-label="hold to talk" title="hold to talk">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>
+  </button>
   <button id="go" type="submit">send</button>
 </form>
+<div id="talkbar"><span id="talkhint" aria-live="polite"></span><button id="talkset" type="button">talk key</button></div>
+<section id="settings" hidden aria-label="talk key">
+  <div class="panel">
+    <div class="row"><span class="what">talk key</span><span id="bind"></span><button id="rebind" type="button">change</button></div>
+    <p id="bindnote" class="note"></p>
+    <div class="row"><span class="what">on release</span>
+      <label><input type="radio" name="rel" value="send"> send what I said</label>
+      <label><input type="radio" name="rel" value="fill"> put it in the box</label>
+    </div>
+    <div class="row"><span class="what">ears</span><span id="ears"></span></div>
+    <div class="row"><span class="what"></span><button id="setdone" type="button">done</button></div>
+  </div>
+</section>
 <script nonce="__NONCE__">
 "use strict";
 const HOLON = /*HOLON_CONFIG*/null;
 const $ = (id) => document.getElementById(id);
-const log = $("log"), box = $("box"), go = $("go");
+const log = $("log"), box = $("box"), go = $("go"), mic = $("mic");
 const CONFIRM_TTL = 60000;  // the harness denies an unanswered request after 60s
 
 // ── state ──────────────────────────────────────────────────────────────
@@ -114,8 +160,11 @@ const S = { link: false, busy: false, activity: "idle", asks: new Map(), mind: "
 let ws = null, cur = null, greeted = false;
 
 // offline · listening · thinking · speaking · acting · asking — the same
-// words the deck client and the LED use.
+// words the deck client and the LED use — and, where there is a microphone,
+// hearing: the talk key is down, the microphone is open, and the deck is
+// taking in what you say. (Not before: speak when the dot says so.)
 function presence() {
+  if (V.state === "recording") return "hearing";
   if (!S.link) return "offline";
   if (S.asks.size) return "asking";
   if (S.busy) return S.activity === "idle" ? "thinking" : S.activity;
@@ -128,6 +177,7 @@ function paint() {
   $("mind").textContent = S.mind ? "· " + S.mind : "";
   go.textContent = S.busy && !box.value.trim() ? "stop" : "send";
   document.title = (p === "asking" ? "● " : "") + "holon — " + p;
+  paintTalk();
 }
 
 // ── rendering ──────────────────────────────────────────────────────────
@@ -322,6 +372,7 @@ function connect() {
   ws.onopen = () => {
     S.link = true;
     identify();
+    hearCheck();
     if (!greeted) { greeted = true; ws.send(JSON.stringify({ type: "switch_session", sessionId: HOLON.session })); }
     paint();
   };
@@ -362,6 +413,276 @@ box.addEventListener("keydown", (e) => {
   if (box.value.trim()) submit();
 });
 
+// ── the talk key ───────────────────────────────────────────────────────
+// Hold it, speak, let go. The microphone is opened on the press and closed
+// on the release, every time: this page never listens between utterances.
+// Which key, and what letting go does, are the deck's settings — kept by
+// the dashboard server, so every browser on this deck agrees.
+const V = {
+  set: HOLON.settings || { ptt: { code: "Space", ctrl: true, alt: false, shift: false, meta: false }, ptt_release: "send" },
+  ears: { available: false },
+  state: "idle",        // idle · arming · recording · transcribing
+  held: false,          // false · "key" · "pointer"
+  rec: null, stream: null, chunks: null, t0: 0, cap: 0,
+  grab: null,           // while the next keypress is being taken as the new talk key
+  note: "", noteCls: "", noteTimer: 0,
+};
+const TALK_MIN = 350;     // shorter than this is a slip of the finger, not speech
+const TALK_MAX = 60000;
+const MODS = ["ctrl", "alt", "shift", "meta"];
+const MOD = /^(Control|Alt|Shift|Meta|OS)(Left|Right)$/;
+const MAC = /Mac|iP(hone|ad|od)/.test(navigator.platform || "");
+const MOD_NAME = { ctrl: "Ctrl", alt: MAC ? "Option" : "Alt", shift: "Shift", meta: MAC ? "⌘" : "Super" };
+const NEEDED = /^(Enter|NumpadEnter|Escape|Tab|Backspace|Delete)$/;   // on their own, the page uses these
+const PRINTS = /^(Key[A-Z]|Digit\d|Numpad(\d|Add|Subtract|Multiply|Divide|Decimal)|Space|Backquote|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash|Intl\w+)$/;
+
+const modOf = (code) => ({ Control: "ctrl", Alt: "alt", Shift: "shift", Meta: "meta", OS: "meta" })[MOD.exec(code)[1]];
+// A key that types — alone, or with Shift — would swallow your typing if it
+// also talked. It talks only while no text field has the focus.
+const typesText = (b) => !b.ctrl && !b.alt && !b.meta && PRINTS.test(b.code);
+const typing = (t) => !!t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.isContentEditable);
+
+function keyName(code) {
+  let m;
+  if ((m = /^Key([A-Z])$/.exec(code))) return m[1];
+  if ((m = /^Digit(\d)$/.exec(code))) return m[1];
+  if ((m = /^Numpad(.+)$/.exec(code))) return "Numpad " + m[1];
+  if ((m = /^Arrow(.+)$/.exec(code))) return ({ Up: "↑", Down: "↓", Left: "←", Right: "→" })[m[1]];
+  if ((m = MOD.exec(code))) return m[2] + " " + MOD_NAME[modOf(code)];
+  return ({ Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\",
+            Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/" })[code] || code;
+}
+function showKeys(node, b) {
+  [...MODS.filter((m) => b[m]).map((m) => MOD_NAME[m]), keyName(b.code)].forEach((part, i) => {
+    if (i) node.append(" + ");
+    node.appendChild(el("kbd", "", part));
+  });
+}
+// Is this keydown the talk key going down? Exact modifiers: Ctrl+Space is
+// not Ctrl+Shift+Space. A modifier bound on its own implies itself.
+function pressed(e, b) {
+  if (e.code !== b.code) return false;
+  const self = MOD.test(b.code) ? modOf(b.code) : null;
+  return MODS.every((m) => e[m + "Key"] === (b[m] || m === self));
+}
+// Letting go of any part of a combination ends the utterance.
+function released(e, b) {
+  return e.code === b.code || (MOD.test(e.code) && b[modOf(e.code)] === true);
+}
+
+function note(text, cls) {
+  clearTimeout(V.noteTimer);
+  V.note = text || ""; V.noteCls = cls || "";
+  if (text) V.noteTimer = setTimeout(() => { V.note = ""; paintTalk(); }, 7000);
+}
+function paintTalk() {
+  const hint = $("talkhint"), panel = $("settings");
+  let line = null;
+  if (V.grab) line = ["press a key, or a combination — Esc keeps the current one", "live"];
+  else if (V.state === "arming") line = ["opening the microphone…", "live"];
+  else if (V.state === "recording") line = [V.set.ptt_release === "send" ? "hearing you — let go to send" : "hearing you — let go when you are done", "live"];
+  else if (V.state === "transcribing") line = ["turning that into words…", ""];
+  else if (V.note) line = [V.note, V.noteCls];
+  else if (!V.ears.available) line = [(V.ears.reason || "this deck has no ears") + " — typing only", ""];
+  hint.textContent = ""; hint.className = line ? line[1] : "";
+  if (line) hint.textContent = line[0];
+  else { hint.append("hold "); showKeys(hint, V.set.ptt); hint.append(" to talk"); }
+  mic.classList.toggle("live", V.state === "recording");
+  mic.classList.toggle("deaf", !V.ears.available);
+
+  panel.classList.toggle("grabbing", !!V.grab);
+  const bind = $("bind"), bn = $("bindnote");
+  bind.textContent = ""; showKeys(bind, V.set.ptt);
+  $("rebind").textContent = V.grab ? "keep it" : "change";
+  bn.className = "note" + (V.grab && V.grab.err ? " warn" : "");
+  bn.textContent = V.grab ? (V.grab.err || "")
+    : typesText(V.set.ptt) ? "This key also types, so it talks only while the text box is not in focus."
+    : MOD.test(V.set.ptt.code) ? "Held on its own it talks. Pressed with another key it is still a modifier." : "";
+  for (const r of document.querySelectorAll('input[name="rel"]')) r.checked = r.value === V.set.ptt_release;
+  $("ears").textContent = V.ears.available ? (V.ears.name || "ready") : (V.ears.reason || "none");
+}
+
+function hearCheck() {
+  return fetch("/voice").then((r) => r.json()).then((v) => { V.ears = v && typeof v === "object" ? v : { available: false }; paintTalk(); })
+    .catch(() => {});
+}
+async function save(change) {
+  try {
+    const r = await fetch("/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "the deck could not save that");
+    V.set = d; V.grab = null; note("");
+  } catch (err) {
+    const why = String((err && err.message) || err);
+    if (V.grab) V.grab = { mod: null, err: why }; else note(why, "warn");   // stay ready for another key
+  }
+  paintTalk();
+}
+
+// 16 kHz mono 16-bit WAV: what every speech model reads, so the deck's ears
+// need no audio converter of their own.
+async function toWav(blob) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC();
+  let audio;
+  try { audio = await ctx.decodeAudioData(await blob.arrayBuffer()); } finally { ctx.close(); }
+  const rate = 16000;
+  const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(audio.duration * rate)), rate);
+  const src = off.createBufferSource();
+  src.buffer = audio; src.connect(off.destination); src.start();
+  const pcm = (await off.startRendering()).getChannelData(0);
+  const out = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const tag = (at, text) => { for (let i = 0; i < text.length; i++) out.setUint8(at + i, text.charCodeAt(i)); };
+  tag(0, "RIFF"); out.setUint32(4, 36 + pcm.length * 2, true); tag(8, "WAVEfmt ");
+  out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+  out.setUint32(24, rate, true); out.setUint32(28, rate * 2, true);
+  out.setUint16(32, 2, true); out.setUint16(34, 16, true);
+  tag(36, "data"); out.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) {
+    const v = Math.max(-1, Math.min(1, pcm[i]));
+    out.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+  }
+  return new Blob([out], { type: "audio/wav" });
+}
+
+async function talkStart() {
+  if (V.state !== "idle") return;
+  if (!V.ears.available) {
+    await hearCheck();                        // the ears may have come up since the page loaded
+    if (!V.ears.available) { note((V.ears.reason || "this deck has no ears") + " — typing only", "warn"); paint(); return; }
+    if (!V.held) return;
+  }
+  if (!navigator.mediaDevices || !window.MediaRecorder) { note("this browser cannot record sound", "warn"); paint(); return; }
+  V.state = "arming"; paint();
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  } catch (err) {
+    V.state = "idle";
+    note(err && err.name === "NotAllowedError" ? "the microphone is blocked for this page — allow it in the browser"
+                                                 : "no microphone answered", "warn");
+    paint(); return;
+  }
+  if (!V.held) {                              // let go before the microphone opened
+    stream.getTracks().forEach((t) => t.stop());
+    V.state = "idle"; paint(); return;
+  }
+  const chunks = [], rec = new MediaRecorder(stream);
+  rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+  rec.start();
+  V.rec = rec; V.stream = stream; V.chunks = chunks;
+  V.t0 = performance.now(); V.state = "recording";
+  V.cap = setTimeout(() => { V.held = false; talkStop(false); }, TALK_MAX);
+  note(""); paint();
+}
+function talkStop(discard) {
+  clearTimeout(V.cap);
+  if (V.state !== "recording") return;        // still opening: talkStart sees the key is up and backs out
+  const rec = V.rec, stream = V.stream, chunks = V.chunks;
+  const keep = !discard && performance.now() - V.t0 >= TALK_MIN;
+  V.rec = V.stream = V.chunks = null;
+  V.state = keep ? "transcribing" : "idle";
+  rec.onstop = async () => {
+    stream.getTracks().forEach((t) => t.stop());            // the microphone closes here
+    if (!keep) return;
+    try {
+      const wav = await toWav(new Blob(chunks, { type: rec.mimeType || "audio/webm" }));
+      const r = await fetch("/transcribe", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "the deck's ears are not answering");
+      heard(typeof d.text === "string" ? d.text : "");
+    } catch (err) {
+      note(String((err && err.message) || err), "warn");
+      hearCheck();                              // the ears may be gone; show it on the button
+    }
+    V.state = "idle"; paint();
+  };
+  rec.stop(); paint();
+}
+function heard(text) {
+  if (!text) { note("heard nothing — hold the key while you speak"); return; }
+  const have = box.value.trim();
+  box.value = have ? have + " " + text : text;
+  grow();
+  if (V.set.ptt_release === "send" && ws && ws.readyState === 1) { submit(); return; }
+  if (V.set.ptt_release === "send") note("the link is down — your words are in the box", "warn");
+  box.focus();
+}
+
+// Taking the next keypress as the new talk key. A modifier waits: a
+// combination may follow. Let go of it alone and the modifier is the key.
+function grabDown(e) {
+  e.preventDefault(); e.stopPropagation();
+  // Once a key is chosen the choice is made: what follows — letting go of the
+  // modifiers, while the deck is still saving — is not another choice.
+  if (e.repeat || V.grab.chosen) return;
+  if (e.code === "Escape") { V.grab = null; paintTalk(); return; }
+  if (!e.code || e.code === "Unidentified") { V.grab = { mod: null, err: "that key has no name this deck can remember" }; paintTalk(); return; }
+  if (MOD.test(e.code)) { V.grab.mod = e.code; return; }
+  if (NEEDED.test(e.code) && !(e.ctrlKey || e.altKey || e.shiftKey || e.metaKey)) {
+    V.grab = { mod: null, err: keyName(e.code) + " on its own is needed for typing — add a modifier, or pick another key" };
+    paintTalk(); return;
+  }
+  V.grab.chosen = true;
+  save({ ptt: { code: e.code, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey } });
+}
+function grabUp(e) {
+  e.preventDefault(); e.stopPropagation();
+  if (V.grab.chosen || V.grab.mod !== e.code || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+  V.grab.chosen = true;
+  save({ ptt: { code: e.code, ctrl: false, alt: false, shift: false, meta: false } });
+}
+
+document.addEventListener("keydown", (e) => {
+  if (V.grab) { grabDown(e); return; }
+  const b = V.set.ptt;
+  if (V.held === "key") {
+    if (e.code === b.code) { e.preventDefault(); return; }                 // the held key repeating
+    // A lone modifier followed by another key was a shortcut, not speech.
+    if (MOD.test(b.code) && !MOD.test(e.code)) { V.held = false; talkStop(true); }
+    return;
+  }
+  if (V.held || e.repeat || !pressed(e, b)) return;
+  if (typesText(b) && typing(e.target)) return;
+  e.preventDefault();
+  V.held = "key"; talkStart();
+}, true);
+document.addEventListener("keyup", (e) => {
+  if (V.grab) { grabUp(e); return; }
+  if (V.held !== "key" || !released(e, V.set.ptt)) return;
+  e.preventDefault();
+  V.held = false; talkStop(false);
+}, true);
+// If the window loses focus the release would never be seen. Nothing ships
+// without a release this page saw: drop what was recorded.
+window.addEventListener("blur", () => { if (V.held) { V.held = false; talkStop(true); } });
+
+mic.addEventListener("pointerdown", (e) => {
+  if (e.button || V.held) return;
+  e.preventDefault();
+  try { mic.setPointerCapture(e.pointerId); } catch { /* not every pointer can be captured */ }
+  V.held = "pointer"; talkStart();
+});
+mic.addEventListener("pointerup", () => { if (V.held === "pointer") { V.held = false; talkStop(false); } });
+mic.addEventListener("pointercancel", () => { if (V.held === "pointer") { V.held = false; talkStop(true); } });
+mic.addEventListener("contextmenu", (e) => e.preventDefault());            // a long press is talking, not a menu
+
+$("talkset").addEventListener("click", () => {
+  const panel = $("settings");
+  panel.hidden = !panel.hidden;
+  if (panel.hidden) V.grab = null; else hearCheck();
+  paintTalk();
+});
+$("setdone").addEventListener("click", () => { $("settings").hidden = true; V.grab = null; paintTalk(); });
+$("rebind").addEventListener("click", (e) => {
+  V.grab = V.grab ? null : { mod: null };
+  e.currentTarget.blur();                                                  // so Space is taken as a key, not as a click
+  paintTalk();
+});
+for (const r of document.querySelectorAll('input[name="rel"]')) {
+  r.addEventListener("change", () => { if (r.checked) save({ ptt_release: r.value }); });
+}
+
 // A link may carry words (#say=…) but never speak them: it fills the box and
 // stops. Anything that can navigate this browser could otherwise talk to the
 // agent as you — the utterance ships only when a hand sends it.
@@ -374,6 +695,7 @@ box.addEventListener("keydown", (e) => {
 })();
 
 paint();
+hearCheck();
 connect();
 </script>
 </body>

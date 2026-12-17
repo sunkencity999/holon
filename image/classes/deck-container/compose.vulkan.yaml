@@ -1,0 +1,9 @@
+# holon deck-container — the mind tier on an AMD or Intel GPU, through Vulkan.
+# Opt-in (install.sh --accel vulkan): nobody has run this path on real
+# hardware yet. The mind's image becomes ghcr.io/ggml-org/llama.cpp:server-vulkan.
+services:
+  mind:
+    environment:
+      LLAMA_ARG_N_GPU_LAYERS: "${MIND_GPU_LAYERS:-999}"
+    devices:
+      - /dev/dri:/dev/dri

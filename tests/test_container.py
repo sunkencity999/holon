@@ -1,6 +1,8 @@
 """The container class without Docker: the installer's decisions (--dry-run),
 the boot-time mind probe, and the dashboard server."""
 
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -9,6 +11,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import unittest.mock
 import urllib.error
 import urllib.request
 
@@ -18,9 +21,21 @@ ROOT = os.path.abspath(os.path.join(HERE, ".."))
 CLASS = os.path.join(ROOT, "image", "classes", "deck-container")
 sys.path.insert(0, HERE)
 
-from fakes import FakeEngine, FakePRE  # noqa: E402
+from fakes import FakeEars, FakeEngine, FakePRE  # noqa: E402
 
 DEAD_PORT = "9"
+
+# Bodies the installer can be told it is standing on (HOLON_HOST_* override
+# its measurements).
+MAC = {"HOLON_HOST_OS": "Darwin", "HOLON_HOST_ARCH": "arm64", "HOLON_HOST_RAM_GB": "64",
+       "HOLON_HOST_CORES": "10", "HOLON_HOST_GPU": "none", "HOLON_DOCKER_KIND": "desktop",
+       "HOLON_COMPOSE_VERSION": "2.39.2"}
+LINUX_PC = {"HOLON_HOST_OS": "Linux", "HOLON_HOST_ARCH": "x86_64", "HOLON_HOST_RAM_GB": "32",
+            "HOLON_HOST_CORES": "16", "HOLON_HOST_GPU": "none", "HOLON_DOCKER_KIND": "engine",
+            "HOLON_COMPOSE_VERSION": "2.39.2"}
+PI = {"HOLON_HOST_OS": "Linux", "HOLON_HOST_ARCH": "aarch64", "HOLON_HOST_RAM_GB": "8",
+      "HOLON_HOST_CORES": "4", "HOLON_HOST_GPU": "none", "HOLON_DOCKER_KIND": "engine",
+      "HOLON_COMPOSE_VERSION": "2.39.2"}
 # macOS ships bash 3.2 at /bin/bash; the installer has to run there.
 BASH = "/bin/bash" if os.path.exists("/bin/bash") else shutil.which("bash")
 
@@ -49,6 +64,9 @@ class Installer(unittest.TestCase):
             # Never probe the real engines on this machine.
             "HOLON_OLLAMA_PORT": DEAD_PORT, "HOLON_LMSTUDIO_PORT": DEAD_PORT,
             "HOLON_LLAMACPP_PORT": DEAD_PORT,
+            # A fixed body — a Mac with Docker Desktop — so no decision under
+            # test depends on the machine the tests happen to run on.
+            **MAC,
         }
         for name, port in (ports or {}).items():
             full[f"HOLON_{name.upper()}_PORT"] = str(port)
@@ -161,6 +179,29 @@ class Installer(unittest.TestCase):
         self.assertIn("does not authenticate network clients", out)
         code, plan, out = self.plan("--engine", "none", "--bind", "10.0.0.2")
         self.assertEqual(plan["bind"], "10.0.0.2")
+        self.assertIn("does not authenticate network clients", out)
+
+    def test_one_more_address_is_added_beside_loopback_never_instead_of_it(self):
+        # --bind used to move the harness off loopback, where the deck's own
+        # dashboard and client look for it.
+        code, plan, out = self.plan("--engine", "none", "--bind", "10.0.0.2")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["compose"], "compose.yaml:compose.bind.yaml")
+        self.assertIn("127.0.0.1:7749 and 10.0.0.2:7749", out)
+        code, plan, out = self.plan("--engine", "none", "--bind", "127.0.0.1")
+        self.assertEqual((plan["bind"], plan["compose"]), ("127.0.0.1", "compose.yaml"))
+
+    def test_on_the_host_network_one_more_address_is_refused_with_the_ways_out(self):
+        # There PRE listens on a single address: moving it would cut the deck
+        # off from itself, and widening it silently is not this script's call.
+        e = self.engine(models=("m",))
+        code, plan, out = self.plan("--bind", "10.0.0.2", ports={"ollama": e.port}, env=LINUX_PC)
+        self.assertNotEqual(code, 0)
+        self.assertIn("does not fit the host network", out)
+        self.assertIn("--lan", out)
+        self.assertIn("ssh -L 7749:127.0.0.1:7749", out)
+        code, plan, out = self.plan("--lan", ports={"ollama": e.port}, env=LINUX_PC)
+        self.assertEqual((code, plan["net"], plan["bind"]), (0, "host", "0.0.0.0"), out)
 
     def test_containerized_mind_finds_the_one_model_in_the_models_dir(self):
         os.makedirs(os.path.join(self.tmp, "models"))
@@ -170,7 +211,7 @@ class Installer(unittest.TestCase):
         self.assertEqual(plan["engine"], "container")
         self.assertEqual(plan["url"], "http://mind:8080/v1")
         self.assertEqual(plan["model"], "tiny.gguf")
-        self.assertEqual(plan["profiles"], "ambient,mind")
+        self.assertEqual(plan["profiles"], "ambient,voice,mind")
 
     def test_containerized_mind_without_a_model_is_refused(self):
         code, _, out = self.plan("--profile", "mind")
@@ -186,6 +227,272 @@ class Installer(unittest.TestCase):
         code, _, out = self.plan("--frobnicate")
         self.assertNotEqual(code, 0)
         self.assertIn("unknown argument", out)
+
+    # ── the body decides how the deck is built ──
+
+    def model_in_models_dir(self, name="tiny.gguf"):
+        os.makedirs(os.path.join(self.tmp, "models"), exist_ok=True)
+        with open(os.path.join(self.tmp, "models", name), "w") as f:
+            f.write("gguf")
+
+    def test_a_mac_reaches_its_engine_over_a_bridge(self):
+        e = self.engine(models=("m",))
+        code, plan, out = self.plan(ports={"ollama": e.port}, env=MAC)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["net"], "bridge")
+        self.assertEqual(plan["url"], f"http://host.docker.internal:{e.port}/v1")
+        self.assertEqual(plan["compose"], "compose.yaml")
+
+    def test_linux_with_an_engine_on_loopback_shares_the_host_network(self):
+        # A bridged container cannot see a Linux host's 127.0.0.1, which is
+        # where every local engine listens by default.
+        e = self.engine(models=("m",))
+        code, plan, out = self.plan(ports={"ollama": e.port}, env=LINUX_PC)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["net"], "host")
+        self.assertEqual(plan["url"], f"http://127.0.0.1:{e.port}/v1")
+        self.assertEqual(plan["compose"], "compose.yaml:compose.host.yaml")
+        self.assertEqual(plan["voice_url"], "http://127.0.0.1:7751/inference")
+
+    def test_linux_with_a_mind_over_the_wire_stays_on_a_bridge(self):
+        e = self.engine(models=("m",))
+        with unittest.mock.patch.dict(os.environ, {}):
+            code, plan, out = self.plan("--endpoint", f"http://127.0.0.1:{e.port}", "--net", "bridge", env=LINUX_PC)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["net"], "bridge")
+        self.assertEqual(plan["url"], f"http://host.docker.internal:{e.port}/v1")
+        code, plan, out = self.plan("--endpoint", "http://10.9.9.9:8080", "--model", "far", env=LINUX_PC)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["net"], "bridge")                 # nothing on loopback to reach
+        self.assertEqual(plan["url"], "http://10.9.9.9:8080/v1")
+        self.assertEqual(plan["voice_url"], "http://voice:8080/inference")
+
+    def test_docker_desktop_on_linux_keeps_the_bridge(self):
+        e = self.engine(models=("m",))
+        code, plan, out = self.plan(ports={"ollama": e.port}, env={**LINUX_PC, "HOLON_DOCKER_KIND": "desktop"})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["net"], "bridge")
+        self.assertEqual(plan["url"], f"http://host.docker.internal:{e.port}/v1")
+
+    def test_an_old_compose_falls_back_to_a_bridge_and_says_so(self):
+        e = self.engine(models=("m",))
+        old = {**LINUX_PC, "HOLON_COMPOSE_VERSION": "2.20.3"}
+        code, plan, out = self.plan(ports={"ollama": e.port}, env=old)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["net"], "bridge")
+        self.assertIn("too old to share the host's network", out)
+        code, _, out = self.plan("--net", "host", ports={"ollama": e.port}, env=old)
+        self.assertNotEqual(code, 0)
+        self.assertIn("needs docker compose 2.24", out)
+
+    def test_host_networking_is_refused_on_a_mac(self):
+        code, _, out = self.plan("--net", "host", env=MAC)
+        self.assertNotEqual(code, 0)
+        self.assertIn("not this Mac's", out)
+
+    def test_the_class_follows_the_memory_and_can_be_overridden(self):
+        for ram, want in (("8", "thin"), ("23", "thin"), ("24", "mid"), ("64", "mid"), ("96", "full"), ("128", "full")):
+            _, plan, out = self.plan(env={**LINUX_PC, "HOLON_HOST_RAM_GB": ram})
+            self.assertEqual(plan["class"], want, f"{ram} GB\n{out}")
+        _, plan, _ = self.plan("--class", "full", env=PI)
+        self.assertEqual(plan["class"], "full")
+        _, plan, _ = self.plan("--class", "deck-thin", env=MAC)     # the docs' spelling
+        self.assertEqual(plan["class"], "thin")
+        code, _, out = self.plan("--class", "enormous")
+        self.assertNotEqual(code, 0)
+
+    def test_a_thin_body_gets_a_small_model_and_a_small_context(self):
+        _, plan, out = self.plan(env=PI)
+        self.assertEqual((plan["arch"], plan["class"]), ("arm64", "thin"), out)
+        self.assertEqual(plan["voice"], "tiny.en")
+        # Small, but never smaller than a conversation needs: the harness's
+        # own prompt measured about 7,400 tokens, and 8192 left no room to talk.
+        self.assertEqual(plan["mind_ctx"], "16384")
+        _, plan, _ = self.plan(env=MAC)
+        self.assertEqual(plan["voice"], "base.en")
+        self.assertEqual(plan["mind_ctx"], "32768")
+        _, plan, _ = self.plan(env={**MAC, "MIND_CTX": "4096"})    # what you set is what you get
+        self.assertEqual(plan["mind_ctx"], "4096")
+
+    def test_a_context_too_small_for_the_harness_prompt_is_said_out_loud(self):
+        self.model_in_models_dir()
+        code, plan, out = self.plan("--mind", env={**PI, "MIND_CTX": "8192"})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["mind_ctx"], "8192")
+        self.assertIn("leaves almost no room", out)
+        _, _, out = self.plan("--mind", env=PI)
+        self.assertNotIn("leaves almost no room", out)
+        code, _, out = self.plan("--mind", env={**PI, "MIND_CTX": "lots"})
+        self.assertNotEqual(code, 0)
+        self.assertIn("MIND_CTX must be a number", out)
+
+    def test_an_nvidia_gpu_docker_can_use_gives_the_mind_tier_cuda(self):
+        self.model_in_models_dir()
+        gpu = {**LINUX_PC, "HOLON_HOST_GPU": "nvidia", "HOLON_NVIDIA_RUNTIME": "1"}
+        code, plan, out = self.plan("--mind", env=gpu)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["accel"], "cuda")
+        self.assertEqual(plan["mind_image"], "ghcr.io/ggml-org/llama.cpp:server-cuda")
+        self.assertEqual(plan["compose"], "compose.yaml:compose.cuda.yaml")
+        self.assertEqual(plan["url"], "http://mind:8080/v1")
+
+    def test_an_nvidia_gpu_docker_cannot_use_yet_is_explained_not_assumed(self):
+        self.model_in_models_dir()
+        gpu = {**LINUX_PC, "HOLON_HOST_GPU": "nvidia", "HOLON_NVIDIA_RUNTIME": "0"}
+        code, plan, out = self.plan("--mind", env=gpu)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["accel"], "cpu")
+        self.assertEqual(plan["mind_image"], "ghcr.io/ggml-org/llama.cpp:server")
+        self.assertIn("NVIDIA Container Toolkit", out)
+
+    def test_vulkan_is_opt_in_and_labelled_untested(self):
+        self.model_in_models_dir()
+        amd = {**LINUX_PC, "HOLON_HOST_GPU": "dri"}
+        _, plan, out = self.plan("--mind", env=amd)
+        self.assertEqual(plan["accel"], "cpu")
+        self.assertIn("--accel vulkan", out)
+        code, plan, out = self.plan("--mind", "--accel", "vulkan", env=amd)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["mind_image"], "ghcr.io/ggml-org/llama.cpp:server-vulkan")
+        self.assertEqual(plan["compose"], "compose.yaml:compose.vulkan.yaml")
+        self.assertIn("untested", out)
+
+    def test_a_gpu_is_refused_on_a_mac_with_the_way_that_works(self):
+        self.model_in_models_dir()
+        code, _, out = self.plan("--mind", "--accel", "cuda", env=MAC)
+        self.assertNotEqual(code, 0)
+        self.assertIn("cannot give a container a GPU", out)
+
+    def test_an_image_you_name_is_kept(self):
+        self.model_in_models_dir()
+        _, plan, _ = self.plan("--mind", env={**LINUX_PC, "MIND_IMAGE": "example.org/mine:tag"})
+        self.assertEqual(plan["mind_image"], "example.org/mine:tag")
+
+    def test_the_mind_tier_on_the_host_network_is_reached_on_loopback(self):
+        self.model_in_models_dir()
+        code, plan, out = self.plan("--mind", "--net", "host", env=LINUX_PC)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["url"], "http://127.0.0.1:7752/v1")
+
+    def test_a_32_bit_arm_userland_is_named_as_untried(self):
+        _, plan, out = self.plan(env={**PI, "HOLON_HOST_ARCH": "armv7l"})
+        self.assertEqual(plan["arch"], "arm32")
+        self.assertIn("32-bit ARM", out)
+
+    # ── ears ──
+
+    def test_ears_are_on_by_default_and_can_be_declined(self):
+        _, plan, _ = self.plan()
+        self.assertEqual(plan["voice"], "base.en")
+        self.assertEqual(plan["profiles"], "ambient,voice")
+        self.assertEqual(plan["voice_url"], "http://voice:8080/inference")
+        code, plan, out = self.plan("--no-voice")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["voice"], "off")
+        self.assertEqual(plan["profiles"], "ambient")
+        self.assertEqual(plan["voice_url"], "")
+
+    def test_a_voice_model_can_be_chosen_and_an_unknown_one_is_refused(self):
+        _, plan, _ = self.plan("--voice-model", "small")
+        self.assertEqual(plan["voice"], "small")
+        code, _, out = self.plan("--voice-model", "enormous-v9", env={"VOICE_DIR": os.path.join(self.tmp, "voice")})
+        self.assertNotEqual(code, 0)
+        self.assertIn("unknown --voice-model", out)
+
+    def test_your_own_voice_model_file_is_accepted(self):
+        vdir = os.path.join(self.tmp, "voice")
+        os.makedirs(vdir)
+        with open(os.path.join(vdir, "ggml-mine.bin"), "w") as f:
+            f.write("x")
+        code, plan, out = self.plan("--voice-model", "mine", env={"VOICE_DIR": vdir})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["voice"], "mine")
+
+    def test_ears_elsewhere_on_the_network(self):
+        _, plan, out = self.plan("--voice-endpoint", "10.0.0.5:9000")
+        self.assertEqual(plan["voice"], "endpoint", out)
+        self.assertEqual(plan["voice_url"], "http://10.0.0.5:9000/v1/audio/transcriptions")
+        self.assertEqual(plan["profiles"], "ambient")                # no local voice service
+        _, plan, _ = self.plan("--voice-endpoint", "http://10.0.0.5:8080/inference")
+        self.assertEqual(plan["voice_url"], "http://10.0.0.5:8080/inference")   # a path is taken as given
+        _, plan, _ = self.plan("--voice-endpoint", "http://localhost:9000/inference")
+        self.assertEqual(plan["voice_url"], "http://host.docker.internal:9000/inference")
+        _, plan, _ = self.plan("--voice-endpoint", "http://localhost:9000/inference", "--net", "host", env=LINUX_PC)
+        self.assertEqual(plan["voice_url"], "http://localhost:9000/inference")
+        code, _, out = self.plan("--no-voice", "--voice-endpoint", "10.0.0.5:9000")
+        self.assertNotEqual(code, 0)
+        self.assertIn("choose one", out)
+
+
+@unittest.skipUnless(shutil.which("docker") and subprocess.run(
+    ["docker", "compose", "version"], capture_output=True).returncode == 0, "needs docker compose")
+class Compose(unittest.TestCase):
+    """The compose files as the installer combines them: each combination must
+    parse, and each must mean what the installer thinks it means."""
+
+    def render(self, files, profiles="ambient,voice,mind", env=None):
+        full = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/"),
+                "COMPOSE_FILE": ":".join(os.path.join(CLASS, f) for f in files),
+                "COMPOSE_PROFILES": profiles}
+        full.update(env or {})
+        tmp = tempfile.mkdtemp(prefix="holon-compose-")
+        try:
+            r = subprocess.run(["docker", "compose", "--project-directory", tmp, "config", "--format", "json"],
+                               capture_output=True, text=True, env=full, timeout=60)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)["services"]
+
+    def test_the_default_deck_publishes_only_on_loopback(self):
+        svc = self.render(["compose.yaml"])
+        for name in ("harness", "ambient"):
+            for port in svc[name]["ports"]:
+                self.assertEqual(port["host_ip"], "127.0.0.1", name)
+        self.assertNotIn("ports", svc["voice"])        # the ears are reachable only from the deck
+        self.assertNotIn("ports", svc["mind"])
+        self.assertEqual(svc["harness"]["build"]["target"], "deck")
+        self.assertEqual(svc["voice"]["build"]["target"], "ears")
+        self.assertEqual(svc["ambient"]["environment"]["HOLON_STT_URL"], "")   # no ears unless installed
+
+    def test_on_the_host_network_nothing_listens_beyond_loopback(self):
+        svc = self.render(["compose.yaml", "compose.host.yaml"])
+        for name in ("harness", "ambient"):
+            self.assertEqual(svc[name]["network_mode"], "host")
+            self.assertFalse(svc[name].get("ports"), name)       # a port mapping here is an error
+        self.assertEqual(svc["harness"]["environment"]["PRE_BIND"], "127.0.0.1")
+        self.assertEqual(svc["ambient"]["environment"]["AMBIENT_BIND"], "127.0.0.1")
+        self.assertEqual(svc["ambient"]["environment"]["AMBIENT_HARNESS"], "http://127.0.0.1:7749")
+        for name in ("voice", "mind"):
+            self.assertEqual([p["host_ip"] for p in svc[name]["ports"]], ["127.0.0.1"], name)
+
+    def test_one_more_address_keeps_loopback_published(self):
+        svc = self.render(["compose.yaml", "compose.bind.yaml"], env={"HOLON_BIND_ALSO": "10.0.0.2"})
+        self.assertEqual(sorted(p["host_ip"] for p in svc["harness"]["ports"]), ["10.0.0.2", "127.0.0.1"])
+        self.assertEqual([p["host_ip"] for p in svc["ambient"]["ports"]], ["127.0.0.1"])    # the dashboard never
+
+    def test_lan_on_the_host_network_binds_the_harness_only(self):
+        svc = self.render(["compose.yaml", "compose.host.yaml"], env={"HOLON_BIND": "0.0.0.0"})
+        self.assertEqual(svc["harness"]["environment"]["PRE_BIND"], "0.0.0.0")
+        self.assertEqual(svc["ambient"]["environment"]["AMBIENT_BIND"], "127.0.0.1")   # the dashboard never
+
+    def test_the_mind_tier_keeps_its_whole_context_for_one_conversation(self):
+        # Left to itself llama-server opens four slots and gives each a
+        # quarter of -c: a deck that asked for 16384 measured 4096.
+        cmd = self.render(["compose.yaml"], env={"MIND_CTX": "16384"})["mind"]["command"]
+        self.assertEqual(cmd[cmd.index("-c") + 1], "16384")
+        self.assertEqual(cmd[cmd.index("--parallel") + 1], "1")
+
+    def test_gpu_files_touch_only_the_mind_tier(self):
+        base = self.render(["compose.yaml"])
+        cuda = self.render(["compose.yaml", "compose.cuda.yaml"])
+        dev = cuda["mind"]["deploy"]["resources"]["reservations"]["devices"][0]
+        self.assertEqual((dev["driver"], dev["capabilities"]), ("nvidia", ["gpu"]))
+        vulkan = self.render(["compose.yaml", "compose.host.yaml", "compose.vulkan.yaml"])
+        self.assertTrue(any("/dev/dri" in str(d) for d in vulkan["mind"]["devices"]))
+        for other in (cuda, vulkan):
+            self.assertEqual(other["voice"].get("deploy"), base["voice"].get("deploy"))
+            self.assertNotIn("devices", other["harness"])
 
 
 class Scripts(unittest.TestCase):
@@ -265,11 +572,50 @@ class MindProbe(unittest.TestCase):
         self.assertFalse(identity["mind"]["reachable"])
         self.assertIn("not reachable from inside this container", r.stderr)
 
+    def router(self):
+        try:
+            with open(os.path.join(self.home, ".pre", "router.json")) as f:
+                return json.load(f)
+        except OSError:
+            return None
+
+    def test_every_turn_is_kept_on_the_wired_mind(self):
+        # PRE's router sends short messages to a fast tier that always calls
+        # one fixed Ollama model. A deck wired to anything else answered a
+        # new session's "hello" with nothing at all.
+        self.engine = FakeEngine(models=("the-mind",), quirk_200=True)
+        _, identity = self.run_probe("probe", MIND_URL=self.engine.url + "/v1", MODEL_NAME="the-mind")
+        self.assertIs(self.router()["enabled"], False)
+        self.assertIn("holon", self.router())
+        self.assertEqual(identity["mind"]["router"], "off")
+
+    def test_a_router_file_that_is_already_there_is_the_persons_own(self):
+        self.engine = FakeEngine(models=("the-mind",), quirk_200=True)
+        os.makedirs(os.path.join(self.home, ".pre"))
+        theirs = {"enabled": True, "fast_model": "my-small-model"}
+        with open(os.path.join(self.home, ".pre", "router.json"), "w") as f:
+            json.dump(theirs, f)
+        r, identity = self.run_probe("probe", MIND_URL=self.engine.url + "/v1", MODEL_NAME="the-mind")
+        self.assertEqual(self.router(), theirs)
+        self.assertEqual(identity["mind"]["router"], "on")
+        self.assertIn("PRE's router is on", r.stderr)
+
+    def test_a_deck_with_no_mind_wired_keeps_pres_defaults(self):
+        self.run_probe("probe")
+        self.assertIsNone(self.router())
+
     def test_auto_floats_with_whatever_the_engine_has_loaded(self):
         self.engine = FakeEngine(models=("cold", "warm"), loaded={"warm": 8192})
         _, identity = self.run_probe("probe", MIND_URL=self.engine.url + "/v1", MODEL_NAME="auto")
         self.assertEqual(identity["mind"]["model"], "warm")
         self.assertTrue(identity["mind"]["served"])
+
+    def test_the_body_the_installer_measured_is_part_of_the_identity(self):
+        _, identity = self.run_probe("probe", HOLON_BODY="os=linux,arch=arm64,ram_gb=8,cores=4,class=thin,net=host")
+        self.assertEqual(identity["body"], {"os": "linux", "arch": "arm64", "ram_gb": 8, "cores": 4,
+                                            "class": "thin", "net": "host"})
+        _, identity = self.run_probe("probe")
+        self.assertIsNone(identity["body"])
 
     def test_no_mind_configured_is_a_valid_identity(self):
         _, identity = self.run_probe("probe")
@@ -361,10 +707,220 @@ class Dashboard(unittest.TestCase):
     def test_unknown_paths_are_not_the_page(self):
         self.assertEqual(self.get("/favicon.ico")[0], 404)
 
+    # ── the talk key's settings ──
+
+    def call(self, method, path, body=None, headers=None):
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=body, method=method,
+                                     headers=headers or {})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return resp.status, json.loads(resp.read().decode() or "null")
+        except urllib.error.HTTPError as e:
+            with e:
+                raw = e.read().decode()
+                try:
+                    return e.code, json.loads(raw)
+                except ValueError:
+                    return e.code, raw
+
+    def put_settings(self, obj, **headers):
+        body = obj if isinstance(obj, bytes) else json.dumps(obj).encode()
+        return self.call("PUT", "/settings", body, {"Content-Type": "application/json", **headers})
+
+    def fresh_settings(self):
+        import server
+        server.SETTINGS_PATH = os.path.join(tempfile.mkdtemp(prefix="set-", dir=self.tmp), "deck", "settings.json")
+        return server
+
+    def test_the_talk_key_defaults_to_ctrl_space_and_ships_on_release(self):
+        self.fresh_settings()
+        status, s = self.call("GET", "/settings")
+        self.assertEqual(status, 200)
+        self.assertEqual(s["ptt"], {"code": "Space", "ctrl": True, "alt": False, "shift": False, "meta": False})
+        self.assertEqual(s["ptt_release"], "send")
+        self.assertIn('"settings": {"ptt": {"code": "Space"', self.get("/")[2])   # the page is born knowing
+
+    def test_a_chosen_key_is_kept_by_the_deck_not_the_browser(self):
+        server = self.fresh_settings()
+        for binding in ({"code": "F13"},                                             # a hardware button's key
+                        {"code": "KeyT", "ctrl": True, "shift": True},               # a combination
+                        {"code": "AltRight"}):                                       # a modifier on its own
+            status, saved = self.put_settings({"ptt": binding})
+            self.assertEqual(status, 200, saved)
+            self.assertEqual(saved["ptt"]["code"], binding["code"])
+            self.assertEqual(self.call("GET", "/settings")[1]["ptt"], saved["ptt"])
+        with open(server.SETTINGS_PATH) as f:
+            self.assertEqual(json.load(f)["ptt"]["code"], "AltRight")
+
+    def test_one_setting_changes_without_disturbing_the_other(self):
+        self.fresh_settings()
+        self.put_settings({"ptt": {"code": "F9"}})
+        status, saved = self.put_settings({"ptt_release": "fill"})
+        self.assertEqual((status, saved["ptt"]["code"], saved["ptt_release"]), (200, "F9", "fill"))
+
+    def test_keys_the_page_needs_and_nonsense_are_refused(self):
+        self.fresh_settings()
+        for bad in ({"ptt": {"code": "Enter"}},                      # bare Enter sends a message
+                    {"ptt": {"code": "Tab"}},
+                    {"ptt": {"code": "<script>"}},
+                    {"ptt": {"code": "x" * 80}},
+                    {"ptt": {"code": "F13", "ctrl": "yes"}},
+                    {"ptt": "F13"},
+                    {"ptt_release": "broadcast"},
+                    ["not", "an", "object"]):
+            status, err = self.put_settings(bad)
+            self.assertEqual(status, 400, bad)
+            self.assertIn("error", err)
+        self.assertEqual(self.put_settings({"ptt": {"code": "Enter", "ctrl": True}})[0], 200)   # with a modifier it is free
+        self.assertEqual(self.put_settings(b"{not json")[0], 400)
+        self.assertEqual(self.call("PUT", "/settings", b"{}", {"Content-Type": "text/plain"})[0], 415)
+        self.assertEqual(self.call("GET", "/settings")[1]["ptt"]["code"], "Enter")     # the refusals changed nothing
+
+    def test_another_site_cannot_change_the_talk_key(self):
+        self.fresh_settings()
+        status, _ = self.put_settings({"ptt": {"code": "F1"}}, Origin="https://evil.example")
+        self.assertEqual(status, 403)
+        status, _ = self.put_settings({"ptt": {"code": "F1"}}, **{"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(status, 403)
+        status, _ = self.put_settings({"ptt": {"code": "F1"}}, Host="evil.example")
+        self.assertEqual(status, 403)
+        self.assertEqual(self.call("GET", "/settings")[1]["ptt"]["code"], "Space")
+        ours = {"Origin": f"http://127.0.0.1:{self.port}", "Sec-Fetch-Site": "same-origin"}
+        self.assertEqual(self.put_settings({"ptt": {"code": "F1"}}, **ours)[0], 200)
+
+    def test_a_damaged_settings_file_is_not_a_broken_deck(self):
+        server = self.fresh_settings()
+        os.makedirs(os.path.dirname(server.SETTINGS_PATH))
+        with open(server.SETTINGS_PATH, "w") as f:
+            f.write('{"ptt": {"code": "<<<"}')
+        self.assertEqual(self.call("GET", "/settings")[1]["ptt"]["code"], "Space")
+        self.assertEqual(self.get("/")[0], 200)
+
+    # ── ears ──
+
+    def wav(self, seconds=0.25):
+        import io
+        import wave
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes(b"\x01\x00" * int(16000 * seconds))
+        return buf.getvalue()
+
+    def with_ears(self, **kw):
+        import server
+        ears = FakeEars(**kw)
+        self.addCleanup(ears.stop)
+        self.addCleanup(setattr, server, "STT_URL", server.STT_URL)
+        self.addCleanup(setattr, server, "STT_NAME", server.STT_NAME)
+        server.STT_URL, server.STT_NAME = ears.url, "whisper.cpp · test"
+        return ears
+
+    def test_changes_that_arrive_together_do_not_damage_the_settings(self):
+        # Found on the live deck: two saves a few milliseconds apart wrote
+        # through the same temporary file; what was left was not JSON, and the
+        # deck quietly went back to its defaults.
+        server = self.fresh_settings()
+        json_h = {"Content-Type": "application/json"}
+        keys = [f"F{n}" for n in range(1, 13)]
+        barrier = threading.Barrier(24)
+        failed = []
+
+        def put(body):
+            barrier.wait()
+            status, _ = self.call("PUT", "/settings", json.dumps(body).encode(), json_h)
+            if status != 200:
+                failed.append((status, body))
+
+        threads = [threading.Thread(target=put, args=({"ptt": {"code": k, "ctrl": True}},)) for k in keys]
+        threads += [threading.Thread(target=put, args=({"ptt_release": "fill"},)) for _ in keys]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(failed, [])
+        with open(server.SETTINGS_PATH) as f:
+            stored = json.load(f)                         # still JSON
+        self.assertEqual(stored, self.call("GET", "/settings")[1])
+        self.assertIn(stored["ptt"]["code"], keys)        # one of the keys that was asked for
+        self.assertEqual(stored["ptt_release"], "fill")   # and the other change was not lost
+
+    def test_a_deck_without_ears_says_so(self):
+        status, v = self.call("GET", "/voice")
+        self.assertEqual((status, v["available"]), (200, False))
+        self.assertIn("no voice model", v["reason"])
+        status, err = self.call("POST", "/transcribe", self.wav(), {"Content-Type": "audio/wav"})
+        self.assertEqual(status, 503)
+
+    def test_speech_is_carried_to_the_ears_and_comes_back_as_words(self):
+        ears = self.with_ears(text=" What is using the disk?\n")
+        self.assertEqual(self.call("GET", "/voice")[1], {"available": True, "name": "whisper.cpp · test"})
+        audio = self.wav()
+        status, out = self.call("POST", "/transcribe", audio, {"Content-Type": "audio/wav"})
+        self.assertEqual((status, out), (200, {"text": "What is using the disk?"}))
+        sent = ears.requests[-1]
+        self.assertEqual(sent["fields"]["file"], audio)             # the recording, byte for byte
+        self.assertEqual(sent["fields"]["response_format"], b"verbose_json")
+
+    def test_words_a_speech_model_puts_to_silence_are_not_sent_as_speech(self):
+        # Measured on the live deck: whisper base.en turns a held key and a
+        # closed mouth into " you", and release-to-send would have shipped it.
+        # The model rated that segment 0.94 likely to be no speech at all;
+        # real speech, even 20 dB quieter than normal, rated 0.002.
+        wav = {"Content-Type": "audio/wav"}
+        self.with_ears(segments=[(" you", 0.937)])
+        self.assertEqual(self.call("POST", "/transcribe", self.wav(), wav)[1], {"text": ""})
+        self.with_ears(segments=[(" What is using the disk?", 0.002), (" Thank you.", 0.81)])
+        self.assertEqual(self.call("POST", "/transcribe", self.wav(), wav)[1], {"text": "What is using the disk?"})
+        self.with_ears(segments=[(" (machine whirring)", 0.2)])      # low doubt, still not words
+        self.assertEqual(self.call("POST", "/transcribe", self.wav(), wav)[1], {"text": ""})
+
+    def test_ears_that_only_speak_the_plain_form_are_asked_again_plainly(self):
+        ears = self.with_ears(text=" plain words\n", plain_only=True)
+        status, out = self.call("POST", "/transcribe", self.wav(), {"Content-Type": "audio/wav"})
+        self.assertEqual((status, out), (200, {"text": "plain words"}))
+        self.assertEqual([r["fields"]["response_format"] for r in ears.requests], [b"verbose_json", b"json"])
+
+    def test_what_a_speech_model_says_about_silence_is_not_speech(self):
+        import server
+        for raw, want in ((" [BLANK_AUDIO]\n", ""), ("(silence)", ""), (" [MUSIC] hello  there (laughs)\n", "hello there"),
+                          ("  two\n lines ", "two lines"), (None, "")):
+            self.assertEqual(server.clean_transcript(raw), want, raw)
+        self.with_ears(text=" [BLANK_AUDIO]\n")
+        self.assertEqual(self.call("POST", "/transcribe", self.wav(), {"Content-Type": "audio/wav"})[1], {"text": ""})
+
+    def test_only_a_recording_from_this_page_is_carried(self):
+        ears = self.with_ears()
+        wav = {"Content-Type": "audio/wav"}
+        self.assertEqual(self.call("POST", "/transcribe", b"not audio at all" * 8, wav)[0], 400)
+        self.assertEqual(self.call("POST", "/transcribe", self.wav(), {**wav, "Origin": "https://evil.example"})[0], 403)
+        self.assertEqual(self.call("POST", "/transcribe", self.wav(), {**wav, "Host": "evil.example"})[0], 403)
+        self.assertEqual(self.call("POST", "/transcribe", b"RIFF" + b"\0" * (5 * 1024 * 1024), wav)[0], 413)
+        self.assertEqual(self.call("PUT", "/settings", b"{" + b" " * 6000 + b"}",
+                                   {"Content-Type": "application/json"})[0], 413)
+        self.assertEqual(ears.requests, [])                           # none of that reached the ears
+
+    def test_ears_that_fail_are_reported_not_hidden(self):
+        import server
+        self.with_ears(status=500)
+        status, err = self.call("POST", "/transcribe", self.wav(), {"Content-Type": "audio/wav"})
+        self.assertEqual(status, 502)
+        self.assertIn("HTTP 500", err["error"])
+        quiet = io.StringIO()
+        with contextlib.redirect_stdout(quiet), contextlib.redirect_stderr(quiet):
+            self.assertEqual(server.check_ears(), 1)
+            ears = self.with_ears()
+            self.assertEqual(server.check_ears(), 0)                  # what the installer runs
+        ears.stop()
+        self.assertEqual(self.call("GET", "/voice")[1]["available"], False)
+        self.assertEqual(self.call("POST", "/transcribe", self.wav(), {"Content-Type": "audio/wav"})[0], 502)
+
     def test_a_deep_link_can_fill_the_box_but_the_page_never_sends_it(self):
         with open(os.path.join(CLASS, "ambient", "index.html")) as f:
             page = f.read()
-        prefill = page[page.index("(function prefill()"):page.index("paint();\nconnect();")]
+        prefill = page[page.index("(function prefill()"):page.index("paint();\nhearCheck();\nconnect();")]
         self.assertIn("box.value = decodeURIComponent", prefill)
         self.assertNotIn("submit", prefill)
         self.assertNotIn("ws.send", prefill)

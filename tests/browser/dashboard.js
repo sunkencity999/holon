@@ -16,7 +16,10 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
   const env = spawn(process.env.HOLON_PYTHON || "python3", [path.join(__dirname, "dashboard_env.py")], { stdio: ["ignore", "pipe", "inherit"] });
   const ports = await new Promise((res) => env.stdout.once("data", (d) => res(JSON.parse(d.toString()))));
   const base = `http://127.0.0.1:${ports.ambient}`, spy = `http://127.0.0.1:${ports.spy}`;
-  const browser = await puppeteer.launch({ executablePath: process.env.HOLON_CHROME, headless: true, args: ["--no-first-run"] });
+  const browser = await puppeteer.launch({ executablePath: process.env.HOLON_CHROME, headless: true,
+    // A microphone that needs no hardware and no permission prompt: Chrome's
+    // fake device plays a steady beep.
+    args: ["--no-first-run", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
   const page = await browser.newPage();
   await page.setViewport({ width: 900, height: 800 });
   const errors = [];
@@ -87,7 +90,149 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
     check("stop cancels the turn", (await sent("cancel")).length === 1 && tail.includes("cancelled") && !last.includes("w59"), { cancels: (await sent("cancel")).length, last: last.slice(-80), tail });
     check("only real utterances became messages", (await sent("message")).length === 4, (await sent("message")).map((m) => m.content));
 
-    check("no page or CSP errors", errors.length === 0, errors);
+    // 6. the talk key: hold, speak, let go
+    const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+    const ears = () => get(spy + "/ears");
+    const hint = () => page.$eval("#talkhint", (n) => n.textContent);
+    const bound = () => page.$eval("#bind", (n) => n.textContent);
+    const quiet = () => page.waitForFunction(() => !/hearing|opening|turning/.test(document.getElementById("talkhint").textContent), { timeout: 15000 });
+    // Hold keys (outermost first) until the deck is hearing, keep them down, let go.
+    const hold = async (keys, ms = 900) => {
+      for (const k of keys) await page.keyboard.down(k);
+      let hearing = true;
+      try { await until("hearing", 4000); } catch { hearing = false; }
+      await pause(ms);
+      for (const k of [...keys].reverse()) await page.keyboard.up(k);
+      await quiet();
+      return hearing;
+    };
+    const rebind = async (press) => {
+      if (await page.$eval("#settings", (n) => n.hidden)) await page.click("#talkset");
+      await page.click("#rebind");
+      await press();
+      await pause(300);
+    };
+
+    await page.click("#box");
+    check("the page says which key talks", (await hint()) === "hold Ctrl + Space to talk", await hint());
+    let before = (await sent("message")).length;
+    check("holding Ctrl+Space shows the deck is hearing", await hold(["Control", "Space"]));
+    let got = await ears();
+    check("one recording reached the ears", got.length === 1, got);
+    check("it is 16 kHz mono 16-bit WAV, about as long as the hold",
+      got[0] && got[0].rate === 16000 && got[0].channels === 1 && got[0].bits === 16 && got[0].seconds > 0.4 && got[0].seconds < 3, got[0]);
+    check("it carries the microphone's sound, not silence", got[0] && got[0].peak > 0.05, got[0]);
+    await until("listening");
+    let msgs = await sent("message");
+    check("letting go sends what was said", msgs.length === before + 1 && msgs[msgs.length - 1].content === "list the files here", msgs.slice(-1));
+    check("the key did not type into the box", (await page.$eval("#box", (b) => b.value)) === "");
+
+    await page.keyboard.down("Control"); await page.keyboard.down("Space"); await pause(60);
+    await page.keyboard.up("Space"); await page.keyboard.up("Control"); await pause(700);
+    check("a slip of the finger is not an utterance", (await ears()).length === 1, await ears());
+
+    // choosing the key
+    await rebind(() => page.keyboard.press("F9"));
+    check("a single key can be chosen", (await bound()) === "F9" && (await hint()) === "hold F9 to talk", [await bound(), await hint()]);
+    check("the deck keeps the choice, not the browser", (await get(spy + "/settings-file")).ptt.code === "F9");
+    await hold(["Control", "Space"], 500);
+    check("the old key no longer talks", (await ears()).length === 1);
+    check("the new key talks", (await hold(["F9"])) && (await ears()).length === 2, await ears());
+    await until("listening");
+
+    await rebind(() => page.keyboard.press("Enter"));
+    check("a key the page needs is refused, with the reason",
+      (await bound()) === "F9" && /needed for typing/.test(await page.$eval("#bindnote", (n) => n.textContent)),
+      await page.$eval("#bindnote", (n) => n.textContent));
+    await page.keyboard.press("Escape");
+    check("Esc keeps the current key", (await page.$eval("#rebind", (n) => n.textContent)) === "change" && (await bound()) === "F9");
+
+    await rebind(async () => { await page.keyboard.down("Control"); await page.keyboard.down("Shift"); await page.keyboard.press("KeyT"); await page.keyboard.up("Shift"); await page.keyboard.up("Control"); });
+    check("a combination can be chosen", (await bound()) === "Ctrl + Shift + T", await bound());
+    await hold(["Control", "KeyT"], 500);
+    check("a combination needs every key of it", (await ears()).length === 2);
+    check("the whole combination talks", (await hold(["Control", "Shift", "KeyT"])) && (await ears()).length === 3, await ears());
+    await until("listening");
+
+    // Found on the live deck: with one modifier, letting go of it before the
+    // deck had answered the save was taken as "the modifier alone is the key".
+    await rebind(async () => { await page.keyboard.down("Control"); await page.keyboard.down("KeyJ"); await page.keyboard.up("KeyJ"); await page.keyboard.up("Control"); });
+    await pause(300);
+    check("letting go of a combination quickly keeps the combination", (await bound()) === "Ctrl + J" && (await get(spy + "/settings-file")).ptt.code === "KeyJ",
+      [await bound(), (await get(spy + "/settings-file")).ptt]);
+
+    await rebind(() => page.keyboard.press("AltRight"));
+    check("a modifier on its own can be the key", /^Right (Alt|Option)$/.test(await bound()), await bound());
+    check("holding it talks", (await hold(["AltRight"])) && (await ears()).length === 4, await ears());
+    await until("listening");
+    await page.keyboard.down("AltRight"); await until("hearing", 4000); await pause(500);
+    await page.keyboard.press("KeyK"); await page.keyboard.up("AltRight"); await quiet(); await pause(300);
+    check("used as a modifier, it is a shortcut and nothing is heard", (await ears()).length === 4, await ears());
+    await page.$eval("#box", (b) => { b.value = ""; });
+
+    await rebind(() => page.keyboard.press("KeyV"));
+    check("a key that types is allowed, with a warning", (await bound()) === "V" && /also types/.test(await page.$eval("#bindnote", (n) => n.textContent)));
+    await page.click("#setdone");
+    await page.click("#box"); await page.keyboard.type("verve");
+    check("while typing, that key types", (await page.$eval("#box", (b) => b.value)) === "verve" && (await ears()).length === 4);
+    await page.$eval("#box", (b) => { b.value = ""; b.blur(); });
+    check("away from the text box, it talks", (await hold(["KeyV"])) && (await ears()).length === 5, await ears());
+    await until("listening");
+
+    // what letting go does
+    await page.click("#talkset");
+    await page.click('input[name="rel"][value="fill"]');
+    await pause(300);
+    before = (await sent("message")).length;
+    await page.click("#setdone");
+    await page.$eval("#box", (b) => b.blur());
+    await hold(["KeyV"]);
+    await pause(300);
+    check("set to fill, the words land in the box and are not sent",
+      (await page.$eval("#box", (b) => b.value)) === "list the files here" && (await sent("message")).length === before,
+      [await page.$eval("#box", (b) => b.value), (await sent("message")).length - before]);
+    await page.$eval("#box", (b) => { b.value = ""; b.blur(); });
+
+    // the button is the same act
+    const m = await (await page.$("#mic")).boundingBox();
+    await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2);
+    await page.mouse.down(); await until("hearing", 4000); await pause(800); await page.mouse.up(); await quiet(); await pause(300);
+    check("holding the button talks too", (await ears()).length === 7 && (await page.$eval("#box", (b) => b.value)) === "list the files here", await ears());
+    await page.$eval("#box", (b) => { b.value = ""; b.blur(); });
+
+    // nothing ships without a release this page saw
+    await page.keyboard.down("KeyV"); await until("hearing", 4000); await pause(500);
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await page.keyboard.up("KeyV"); await quiet(); await pause(300);
+    check("losing the window mid-utterance discards it", (await ears()).length === 7, await ears());
+
+    // silence is not speech
+    await get(spy + "/ears/text?t=" + encodeURIComponent(" [BLANK_AUDIO]\n"));
+    await hold(["KeyV"]);
+    check("silence sends nothing and says so", /heard nothing/.test(await hint()) && (await page.$eval("#box", (b) => b.value)) === "" && (await sent("message")).length === before, await hint());
+
+    // a deck without ears
+    await get(spy + "/ears/off");
+    await hold(["KeyV"], 600);
+    check("ears that vanish are reported, not hidden", /no voice model/.test(await hint()) && (await ears()).length === 8, [await hint(), (await ears()).length]);
+    await page.waitForFunction(() => document.getElementById("mic").classList.contains("deaf"), { timeout: 5000 }).catch(() => {});
+    check("the button shows the deck is deaf", await page.$eval("#mic", (n) => n.classList.contains("deaf")));
+    const again = await hold(["KeyV"], 300);
+    check("and the key no longer opens the microphone", !again && /no voice model/.test(await hint()), [again, await hint()]);
+    await get(spy + "/ears/on");
+    await get(spy + "/ears/text?t=" + encodeURIComponent(" back again\n"));
+
+    // the choice outlives the page
+    await page.reload();
+    await until("listening");
+    check("after a reload the key and the release behaviour are as chosen",
+      (await hint()) === "hold V to talk" && await page.$eval('input[name="rel"][value="fill"]', (n) => n.checked), await hint());
+    await page.$eval("#box", (b) => b.blur());
+    check("and the ears are found again", (await hold(["KeyV"])) && (await page.$eval("#box", (b) => b.value)) === "back again", await page.$eval("#box", (b) => b.value));
+
+    // The browser logs the one failed request the vanished-ears check causes on purpose.
+    const unexpected = errors.filter((e) => !/status of 503/.test(e));
+    check("no page or CSP errors", unexpected.length === 0, unexpected);
     if (process.env.HOLON_SHOT) await page.screenshot({ path: process.env.HOLON_SHOT });
   } catch (e) {
     check("driver completed", false, String(e));

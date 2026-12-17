@@ -1,0 +1,14 @@
+# holon deck-container — the mind tier on an NVIDIA GPU.
+# Needs the NVIDIA Container Toolkit on the host; install.sh checks for it
+# and selects ghcr.io/ggml-org/llama.cpp:server-cuda as the mind's image.
+services:
+  mind:
+    environment:
+      LLAMA_ARG_N_GPU_LAYERS: "${MIND_GPU_LAYERS:-999}"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

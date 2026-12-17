@@ -2,11 +2,18 @@
 #
 #   harness   PRE, the agent platform — always on
 #   ambient   the dashboard (profile: ambient) — the deck's screen, when it has one
+#   voice     whisper.cpp + a small model (profile: voice) — the deck's hearing
 #   mind      llama-server + a GGUF (profile: mind) — holon's own mind tier
 #
 # install.sh stages this file next to a build context and an .env; every
 # ${VAR} below comes from that .env. The deck must still come up with a bare
 # `docker compose up` — profiles only ever add to it.
+#
+# Three small files beside this one adapt it to the body it runs on.
+# install.sh chooses among them and names them in .env (COMPOSE_FILE):
+#   compose.host.yaml     share the host's network (Linux, engine on loopback)
+#   compose.cuda.yaml     give the mind tier an NVIDIA GPU
+#   compose.vulkan.yaml   give the mind tier an AMD or Intel GPU
 name: holon
 
 services:
@@ -15,14 +22,16 @@ services:
     build:
       context: .                 # install.sh stages web/, ambient/, the deck client here
       dockerfile: Dockerfile
+      target: deck
     restart: unless-stopped
     init: true                   # reap the agent's orphaned children; forward SIGTERM
     extra_hosts:
       # An engine on the host (Ollama, LM Studio, llama.cpp) is reached as
-      # host.docker.internal. Docker Desktop provides the name; this mapping
-      # provides it on Linux — where it resolves to the bridge gateway, so an
-      # engine bound only to 127.0.0.1 is still out of reach (install.sh
-      # checks from inside the container and says so).
+      # host.docker.internal. Docker Desktop provides the name and carries it
+      # to the host's loopback. On a plain Linux engine the name resolves to
+      # the bridge gateway, which cannot see an engine bound to 127.0.0.1 —
+      # there install.sh switches the deck to the host's network instead
+      # (compose.host.yaml).
       - "host.docker.internal:host-gateway"
     ports:
       # Sovereignty default: the harness answers only to this machine.
@@ -41,24 +50,27 @@ services:
       MIND_URL: "${ENGINE_URL:-}"
       MODEL_NAME: "${MODEL_NAME:-}"
       ENGINE_NAME: "${ENGINE_NAME:-}"
+      # The body this deck was installed on, as the installer measured it.
+      HOLON_BODY: "${HOLON_BODY:-}"
       # Browser origins allowed to open the harness's WebSocket (PRE's
       # cross-site hijacking guard): the dashboard's, and the GUI's own.
       PRE_ALLOWED_ORIGINS: "${HOLON_ORIGINS:-http://localhost:7750,http://127.0.0.1:7750}"
     healthcheck:
-      test: ["CMD", "curl", "-sf", "http://127.0.0.1:7749/api/health"]
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:$${PRE_WEB_PORT:-7749}/api/health"]
       interval: 15s
       timeout: 3s
       retries: 4
       start_period: 30s
 
   ambient:
-    # Conversation, approvals and presence on one page. Same image as the
-    # harness (same build, so the layers are shared), different command; it
-    # only reads the deck's data.
+    # Conversation, approvals, presence and the talk key on one page. Same
+    # image as the harness (same build, so the layers are shared), different
+    # command. It reads the deck's data and writes only its own settings.
     image: holon-deck:local
     build:
       context: .
       dockerfile: Dockerfile
+      target: deck
     profiles: ["ambient"]
     restart: unless-stopped
     init: true
@@ -68,15 +80,45 @@ services:
       - "127.0.0.1:${AMBIENT_PORT:-7750}:7750"
     volumes:
       - ${DATA_DIR:-./data/pre}:/root/.pre:ro
+      - ${HOLON_STATE_DIR:-./data/holon}:/var/lib/holon
     environment:
       AMBIENT_PRE_PORT: "${PRE_WEB_PORT:-7749}"
       AMBIENT_HARNESS: "http://harness:7749"
+      # Where speech becomes text. Empty: the deck has no ears, and says so.
+      HOLON_STT_URL: "${VOICE_URL:-}"
+      HOLON_STT_NAME: "${VOICE_NAME:-}"
     command: ["python3", "/opt/ambient/server.py"]
 
+  voice:
+    # The deck's ears. It hears only what the dashboard sends it: audio
+    # recorded while the talk key is held. Nothing is published to the host.
+    image: holon-ears:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: ears
+      args:
+        WHISPER_REF: "${WHISPER_REF:-v1.9.6}"
+    profiles: ["voice"]
+    restart: unless-stopped
+    volumes:
+      - ${VOICE_DIR:-./models/voice}:/models:ro
+    command:
+      - "-m"
+      - "/models/${VOICE_FILE:-ggml-base.en.bin}"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8080"
+      - "-l"
+      - "${VOICE_LANG:-en}"
+      - "-t"
+      - "${VOICE_THREADS:-4}"
+
   mind:
-    # holon's own mind tier: zero host dependencies. CPU-only unless you give
-    # it a GPU image (MIND_IMAGE=ghcr.io/ggml-org/llama.cpp:server-cuda plus
-    # a device reservation); on macOS a container has no GPU at all.
+    # holon's own mind tier: zero host dependencies. install.sh picks the
+    # image for the body — CPU by default, CUDA or Vulkan when the machine
+    # can hand a GPU to a container; on macOS a container has no GPU at all.
     image: ${MIND_IMAGE:-ghcr.io/ggml-org/llama.cpp:server}
     profiles: ["mind"]
     restart: unless-stopped
@@ -93,3 +135,7 @@ services:
       - "8080"
       - "-c"
       - "${MIND_CTX:-32768}"
+      # One person, one conversation: one slot. Left to itself the server
+      # opens four and gives each a quarter of the context asked for above.
+      - "--parallel"
+      - "1"

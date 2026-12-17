@@ -1,0 +1,8 @@
+# holon deck-container — one more address for the harness (install.sh --bind).
+#
+# Added beside loopback, never instead of it: the deck's own dashboard, its
+# client and its checks all reach the harness on 127.0.0.1.
+services:
+  harness:
+    ports:
+      - "${HOLON_BIND_ALSO:?set by install.sh --bind}:${PRE_WEB_PORT:-7749}:7749"

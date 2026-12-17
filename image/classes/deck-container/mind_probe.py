@@ -10,6 +10,7 @@ Run inside the harness container by entrypoint.sh, stdlib only.
           it really has. Write the answer to ~/.pre/holon-deck.json, and the
           measured context length to ~/.pre/context (PRE reads it once, at
           startup, and otherwise assumes 131072 whatever the engine loaded).
+          And keep every turn on that mind: see settle_router().
 
   wire    Once the harness answers: point its provider at the mind, and
           record whether that took.
@@ -21,6 +22,8 @@ where a flashed image's first-boot ritual would start.
 Env: MIND_URL  MODEL_NAME ("" or "auto" = whatever the engine has loaded)
      ENGINE_NAME  MIND_WAIT (seconds to wait for the engine, default 20)
      PRE_WEB_PORT
+     HOLON_BODY   what the installer measured of the machine underneath:
+                  "os=linux,arch=arm64,ram_gb=8,cores=4,class=thin,..."
 """
 
 import json
@@ -33,6 +36,13 @@ import urllib.request
 PRE_DIR = os.path.expanduser("~/.pre")
 IDENTITY = os.path.join(PRE_DIR, "holon-deck.json")
 CONTEXT_FILE = os.path.join(PRE_DIR, "context")
+ROUTER_FILE = os.path.join(PRE_DIR, "router.json")
+ROUTER_OFF = {
+    "enabled": False,
+    "holon": "Written by holon so that every turn goes to the mind this deck is wired to. "
+             "To have PRE's own router back, set \"enabled\" to true here or switch it on in "
+             "PRE's settings; holon only writes this file when there is none.",
+}
 BUILD_STAMP = "/etc/holon/build.json"
 # PRE accepts a context file only within these bounds (web/src/constants.js).
 CTX_MIN, CTX_MAX = 2048, 262144
@@ -104,6 +114,46 @@ def now():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def body():
+    """The machine underneath, as the installer measured it from outside —
+    a container cannot see its host's memory or GPU for itself."""
+    out = {}
+    for pair in os.environ.get("HOLON_BODY", "").split(","):
+        key, sep, value = pair.partition("=")
+        if sep and key.strip():
+            value = value.strip()
+            out[key.strip()] = int(value) if value.isdigit() else value
+    return out or None
+
+
+def settle_router():
+    """Keep every turn on the mind this deck is wired to.
+
+    PRE ships with a router that sends short messages to a "fast" tier, and
+    that tier always calls one named model on a local Ollama, whatever the
+    provider is. A deck wired to anything else has no such model: the turn
+    comes back empty, and a new deck's first "hello" is exactly that turn.
+    holon's layers live in the deck client instead (full mind, reflex), so
+    the router is switched off — once, and only where no router.json exists.
+    A file that is already there is the person's own choice and is left alone.
+
+    Returns "off", or "on" when a file of theirs has the router running."""
+    if os.path.exists(ROUTER_FILE):
+        current = read_json(ROUTER_FILE)
+        return "on" if current.get("enabled", True) else "off"
+    try:
+        os.makedirs(PRE_DIR, exist_ok=True)
+        tmp = ROUTER_FILE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(ROUTER_OFF, f, indent=1)
+            f.write("\n")
+        os.replace(tmp, ROUTER_FILE)
+    except OSError as e:
+        print(f"[holon] WARNING: could not write {ROUTER_FILE} ({e})", file=sys.stderr)
+        return "on"
+    return "off"
+
+
 def measure(url, wanted, wait):
     """What is true about the mind right now."""
     mind = {"engine": os.environ.get("ENGINE_NAME", ""), "url": url, "model": wanted,
@@ -131,13 +181,15 @@ def measure(url, wanted, wait):
 
 def probe():
     url = os.environ.get("MIND_URL", "").strip().rstrip("/")
-    identity = {"deck": read_json(BUILD_STAMP) or {"class": "deck-container"}, "checked_at": now()}
+    identity = {"deck": read_json(BUILD_STAMP) or {"class": "deck-container"}, "body": body(),
+                "checked_at": now()}
     if not url:
         identity["mind"] = None
         write_identity(identity)
         return 0
     wait = float(os.environ.get("MIND_WAIT", "20"))
     mind = measure(url, os.environ.get("MODEL_NAME", "").strip(), wait)
+    mind["router"] = settle_router()
     identity["mind"] = mind
     write_identity(identity)
 
@@ -160,6 +212,10 @@ def probe():
     else:
         ctx = f", context {mind['context']}" if mind["context"] else ""
         print(f"[holon] this deck carries {mind['model']} via {mind['engine'] or 'an engine'} at {url}{ctx}")
+    if mind["router"] == "on":
+        print("[holon] WARNING: PRE's router is on (data/pre/router.json): short messages go to its "
+              "fast tier — a fixed Ollama model — not to the mind above. If they come back empty, "
+              "delete that file and restart; holon will switch the router off.", file=sys.stderr)
     return 0
 
 
@@ -173,6 +229,7 @@ def wire():
         # still loading). Look once more; the context budget stays as it is.
         again = measure(mind["url"], os.environ.get("MODEL_NAME", "").strip(), 0)
         if again["reachable"]:
+            again["router"] = mind.get("router")
             mind = again
     port = os.environ.get("PRE_WEB_PORT", "7749")
     headers = {"Content-Type": "application/json"}

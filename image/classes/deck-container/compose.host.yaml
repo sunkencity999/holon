@@ -1,0 +1,36 @@
+# holon deck-container — share the host's network.
+#
+# For a plain Docker engine on Linux, where the mind is an engine listening
+# on this machine's loopback (Ollama, llama.cpp and LM Studio all do, by
+# default). A bridged container cannot see the host's 127.0.0.1; a container
+# on the host's network can. So the harness and the dashboard join the host
+# network and bind loopback themselves, and holon's own services publish
+# theirs on loopback so those two can reach them.
+#
+# Needs docker compose 2.24 or newer (for !reset). install.sh checks.
+services:
+  harness:
+    network_mode: host
+    ports: !reset []
+    extra_hosts: !reset []
+    environment:
+      # No port-forward stands in front of the harness now: it binds the
+      # address the world may reach it on, itself.
+      PRE_BIND: "${HOLON_BIND:-127.0.0.1}"
+      PRE_WEB_PORT: "${PRE_WEB_PORT:-7749}"
+
+  ambient:
+    network_mode: host
+    ports: !reset []
+    environment:
+      AMBIENT_BIND: "127.0.0.1"
+      AMBIENT_PORT: "${AMBIENT_PORT:-7750}"
+      AMBIENT_HARNESS: "http://127.0.0.1:${PRE_WEB_PORT:-7749}"
+
+  voice:
+    ports:
+      - "127.0.0.1:${VOICE_PORT:-7751}:8080"
+
+  mind:
+    ports:
+      - "127.0.0.1:${MIND_PORT:-7752}:8080"

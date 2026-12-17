@@ -3,28 +3,53 @@
 holon ambient dashboard — the deck's screen, when it has one.
 
 A stdlib-only server for one page (index.html, beside this file): presence,
-conversation, and approval requests shown with their arguments. The browser
-talks to the harness directly over WebSocket; this server hands the page its
-connection details and the deck's identity, and nothing else.
+conversation, approval requests shown with their arguments, and the talk
+key. The browser talks to the harness directly over WebSocket; this server
+hands the page its connection details and the deck's identity, keeps the
+deck's few interface settings, and carries speech to the deck's ears.
 
 It answers only to its own machine. Requests whose Host header is not a
 loopback name are refused — that is what stops a page elsewhere on the web
 from reaching it by pointing a DNS name at 127.0.0.1 — and the page may not
 be framed, so an approve button cannot be dressed up as something else.
+Requests that change or carry something (settings, audio) must also come
+from this page itself, not from another site open in the same browser.
+
+  GET  /            the page
+  GET  /identity    what the deck is, and what mind it carries
+  GET  /voice       whether the deck has ears right now
+  GET  /settings    interface settings (the talk key, what releasing it does)
+  PUT  /settings    change them
+  POST /transcribe  a WAV recording in, {"text": ...} out
 
 Env:
   AMBIENT_PORT         port to serve on (default 7750)
+  AMBIENT_BIND         address to bind (default 0.0.0.0 — inside a container,
+                       where compose decides what the host publishes)
   AMBIENT_PRE_PORT     harness port as the *browser* reaches it (default 7749)
   AMBIENT_HARNESS      harness base URL as *this server* reaches it
                        (default http://127.0.0.1:<AMBIENT_PRE_PORT>)
   AMBIENT_HOSTS        extra Host names to answer to, comma-separated
+  HOLON_STT_URL        where speech becomes text: a whisper.cpp server's
+                       /inference, or any OpenAI-style transcription endpoint
+                       that takes a multipart "file". Empty: no ears.
+  HOLON_STT_NAME       what to call those ears on the page (e.g. "base.en")
+  HOLON_STT_MODEL      "model" field sent with each request (default whisper-1;
+                       whisper.cpp ignores it)
+  HOLON_SETTINGS_FILE  where settings live (default /var/lib/holon/settings.json)
   HOLON_TOKEN_FILE     bearer token file; only matters if the harness enforces one
   HOLON_IDENTITY_FILE  the deck's self-description (default ~/.pre/holon-deck.json)
 """
 
 import json
 import os
+import re
 import secrets
+import socket
+import sys
+import threading
+import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -33,9 +58,31 @@ PRE_PORT = os.environ.get("AMBIENT_PRE_PORT", "7749")
 HARNESS = os.environ.get("AMBIENT_HARNESS", f"http://127.0.0.1:{PRE_PORT}").rstrip("/")
 TOKEN_PATH = os.environ.get("HOLON_TOKEN_FILE", os.path.expanduser("~/.pre/auth-token"))
 IDENTITY_PATH = os.environ.get("HOLON_IDENTITY_FILE", os.path.expanduser("~/.pre/holon-deck.json"))
+SETTINGS_PATH = os.environ.get("HOLON_SETTINGS_FILE", "/var/lib/holon/settings.json")
+STT_URL = os.environ.get("HOLON_STT_URL", "").strip()
+STT_NAME = os.environ.get("HOLON_STT_NAME", "").strip()
+STT_MODEL = os.environ.get("HOLON_STT_MODEL", "whisper-1").strip()
+STT_TIMEOUT = float(os.environ.get("HOLON_STT_TIMEOUT", "60"))
 ALLOWED_HOSTS = {"localhost", "127.0.0.1"} | {
     h.strip().lower() for h in os.environ.get("AMBIENT_HOSTS", "").split(",") if h.strip()}
 SESSION = "web:general"  # the harness's default conversation — shared with its own GUI
+
+# A minute of 16 kHz mono speech is under 2 MiB; nothing longer is a
+# push-to-talk utterance.
+MAX_AUDIO = 4 * 1024 * 1024
+MAX_SETTINGS = 4096
+
+# The talk key is a KeyboardEvent.code plus the modifiers held with it. A
+# modifier on its own ("AltRight") is a binding too. Ctrl+Space is the
+# default because every keyboard has it and no browser claims it.
+DEFAULT_SETTINGS = {
+    "ptt": {"code": "Space", "ctrl": True, "alt": False, "shift": False, "meta": False},
+    "ptt_release": "send",   # "send": the utterance ships on release; "fill": it lands in the box
+}
+MODIFIERS = ("ctrl", "alt", "shift", "meta")
+KEY_CODE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,31}")
+# On their own these keys already mean something on this page.
+RESERVED_BARE = {"Enter", "NumpadEnter", "Escape", "Tab", "Backspace", "Delete"}
 
 
 def host_name(header):
@@ -54,13 +101,17 @@ def read_token():
         return ""
 
 
-def read_identity():
+def read_json(path):
     try:
-        with open(IDENTITY_PATH) as f:
+        with open(path) as f:
             data = json.load(f)
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def read_identity():
+    return read_json(IDENTITY_PATH)
 
 
 def live_provider():
@@ -81,25 +132,279 @@ def live_provider():
         return None
 
 
+# ── settings ───────────────────────────────────────────────────────────
+
+def clean_settings(raw):
+    """Settings as this deck will store them: known keys only, each checked.
+    Raises ValueError with a sentence a person can act on."""
+    if not isinstance(raw, dict):
+        raise ValueError("settings must be a JSON object")
+    out = json.loads(json.dumps(DEFAULT_SETTINGS))
+    if "ptt" in raw:
+        ptt = raw["ptt"]
+        if not isinstance(ptt, dict) or not isinstance(ptt.get("code"), str):
+            raise ValueError("the talk key needs a key code")
+        code = ptt["code"]
+        if not KEY_CODE.fullmatch(code):
+            raise ValueError("that is not a key this deck recognises")
+        mods = {m: ptt.get(m, False) for m in MODIFIERS}
+        if any(not isinstance(v, bool) for v in mods.values()):
+            raise ValueError("modifiers are true or false")
+        if code in RESERVED_BARE and not any(mods.values()):
+            raise ValueError(f"{code} on its own is needed for typing — add a modifier, or pick another key")
+        out["ptt"] = {"code": code, **mods}
+    if "ptt_release" in raw:
+        if raw["ptt_release"] not in ("send", "fill"):
+            raise ValueError('ptt_release is "send" or "fill"')
+        out["ptt_release"] = raw["ptt_release"]
+    return out
+
+
+def load_settings():
+    try:
+        return clean_settings(read_json(SETTINGS_PATH))
+    except ValueError:
+        return json.loads(json.dumps(DEFAULT_SETTINGS))   # a damaged file is not a broken deck
+
+
+# One change at a time. Each request has a thread of its own, and a change is
+# read-merge-write: two that overlap would lose one of the changes — or, both
+# writing through the same temporary file, leave something that is not JSON.
+SETTINGS_LOCK = threading.Lock()
+
+
+def save_settings(settings):
+    """Write the settings whole, or not at all. Call with SETTINGS_LOCK held."""
+    os.makedirs(os.path.dirname(SETTINGS_PATH) or ".", exist_ok=True)
+    tmp = f"{SETTINGS_PATH}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        with open(tmp, "w") as f:
+            json.dump(settings, f, indent=1)
+            f.write("\n")
+        os.replace(tmp, SETTINGS_PATH)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def change_settings(change):
+    """Apply a change that names one setting or several; the rest keep their
+    value. Returns the settings as stored. Raises ValueError or OSError."""
+    if not isinstance(change, dict):
+        raise ValueError("settings must be a JSON object")
+    with SETTINGS_LOCK:
+        settings = clean_settings({**load_settings(), **change})
+        save_settings(settings)
+    return settings
+
+
+# ── ears ───────────────────────────────────────────────────────────────
+
+def voice_status():
+    """Whether speech can become text right now, and by what."""
+    if not STT_URL:
+        return {"available": False, "reason": "this deck has no voice model installed"}
+    parts = urllib.parse.urlsplit(STT_URL)
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    try:
+        socket.create_connection((parts.hostname, port), timeout=1.5).close()
+    except (OSError, TypeError):
+        return {"available": False, "name": STT_NAME, "reason": "the deck's ears are not answering"}
+    return {"available": True, "name": STT_NAME}
+
+
+def clean_transcript(text):
+    """What was said, without what a speech model adds when nothing was:
+    "[BLANK_AUDIO]", "(silence)", "[MUSIC]"."""
+    text = re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", text or "")
+    return re.sub(r"\s+", " ", text).strip()
+
+
+# A speech model handed silence does not return silence: it puts words to the
+# noise — "you", "Thank you." — and release-to-send would ship them to the
+# mind. The model also says, per segment, how likely it is that nobody spoke;
+# this is Whisper's own line between the two.
+NO_SPEECH = 0.6
+
+
+def heard(data):
+    """The words in a transcription response, without any segment the model
+    itself rates as probably not speech."""
+    if not isinstance(data, dict):
+        raise ValueError("the voice service answered, but not with text")
+    segments = data.get("segments")
+    if isinstance(segments, list) and segments and all(isinstance(seg, dict) for seg in segments):
+        kept = []
+        for seg in segments:
+            doubt = seg.get("no_speech_prob")
+            if isinstance(doubt, (int, float)) and not isinstance(doubt, bool) and doubt >= NO_SPEECH:
+                continue
+            if isinstance(seg.get("text"), str):
+                kept.append(seg["text"])
+        return clean_transcript("".join(kept))
+    if isinstance(data.get("text"), str):
+        return clean_transcript(data["text"])
+    raise ValueError("the voice service answered, but not with text")
+
+
+def ask_ears(wav, form):
+    boundary = "holon" + secrets.token_hex(16)
+
+    def field(name, value):
+        return (f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n'
+                f"{value}\r\n").encode()
+
+    body = b"".join([
+        field("response_format", form),
+        field("temperature", "0"),
+        field("model", STT_MODEL),
+        (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="speech.wav"\r\n'
+         "Content-Type: audio/wav\r\n\r\n").encode(),
+        wav, b"\r\n", f"--{boundary}--\r\n".encode(),
+    ])
+    req = urllib.request.Request(
+        STT_URL, data=body, method="POST",
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    with urllib.request.urlopen(req, timeout=STT_TIMEOUT) as resp:
+        return json.loads(resp.read().decode("utf-8", "replace"))
+
+
+def transcribe(wav):
+    """Send one WAV recording to the deck's ears; return the words."""
+    try:
+        # Asked for in full, so the model's own doubt comes with the words.
+        return heard(ask_ears(wav, "verbose_json"))
+    except urllib.error.HTTPError as e:
+        if e.code not in (400, 415, 422):
+            raise
+        e.close()
+    # A service that only speaks the plain form.
+    return heard(ask_ears(wav, "json"))
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "holon-ambient"
 
-    def do_GET(self):
+    # ── who is asking ──
+    def _host(self):
+        """The Host name if it is one of ours; otherwise refuse and return None."""
         host = host_name(self.headers.get("Host"))
-        if host not in ALLOWED_HOSTS:
-            self._send(403, "text/plain; charset=utf-8",
-                       b"holon: this dashboard answers only to its own machine.\n")
+        if host in ALLOWED_HOSTS:
+            return host
+        self._send(403, "text/plain; charset=utf-8",
+                   b"holon: this dashboard answers only to its own machine.\n")
+        return None
+
+    def _from_this_page(self):
+        """True unless a browser says the request came from another site.
+        Browsers send Origin on every PUT and POST; a local tool sends none."""
+        origin = self.headers.get("Origin")
+        if origin is not None and origin.lower() != "http://" + (self.headers.get("Host") or "").lower():
+            return False
+        return self.headers.get("Sec-Fetch-Site") in (None, "same-origin", "none")
+
+    def _body(self, limit):
+        """The request body, or None after answering with the reason there is none."""
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            self._json(411, {"error": "a Content-Length is required"})
+            return None
+        if length < 0 or length > limit:
+            # Take a modest excess off the wire so the sender gets to read
+            # the refusal; anything larger is simply hung up on.
+            if 0 <= length <= 4 * limit:
+                while length > 0:
+                    length -= len(self.rfile.read(min(length, 65536)) or b"x" * length)
+            else:
+                self.close_connection = True
+            self._json(413, {"error": "that is more than this deck will take in one request"})
+            return None
+        return self.rfile.read(length)
+
+    # ── reads ──
+    def do_GET(self):
+        host = self._host()
+        if host is None:
             return
         path = self.path.split("?", 1)[0]
         if path in ("/", "/index.html"):
             self._page(host)
         elif path == "/identity":
             identity = read_identity()
-            body = {"deck": identity.get("deck"), "mind": identity.get("mind"), "live": live_provider()}
-            self._send(200, "application/json", json.dumps(body).encode())
+            self._json(200, {"deck": identity.get("deck"), "body": identity.get("body"),
+                             "mind": identity.get("mind"), "live": live_provider()})
+        elif path == "/voice":
+            self._json(200, voice_status())
+        elif path == "/settings":
+            self._json(200, load_settings())
         else:
             self._send(404, "text/plain; charset=utf-8", b"not found\n")
 
+    # ── writes ──
+    def do_PUT(self):
+        if self._host() is None:
+            return
+        if self.path.split("?", 1)[0] != "/settings":
+            self._send(404, "text/plain; charset=utf-8", b"not found\n")
+            return
+        if not self._from_this_page():
+            self._json(403, {"error": "settings are changed from the dashboard itself"})
+            return
+        if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
+            self._json(415, {"error": "settings are sent as application/json"})
+            return
+        raw = self._body(MAX_SETTINGS)
+        if raw is None:
+            return
+        try:
+            change = json.loads(raw.decode("utf-8"))
+        except ValueError:                       # bad JSON, or bytes that are not UTF-8
+            self._json(400, {"error": "that is not valid JSON"})
+            return
+        try:
+            settings = change_settings(change)
+        except ValueError as e:
+            self._json(400, {"error": str(e)})
+            return
+        except OSError as e:
+            self._json(500, {"error": f"the deck could not save its settings ({e.strerror or e})"})
+            return
+        self._json(200, settings)
+
+    def do_POST(self):
+        if self._host() is None:
+            return
+        if self.path.split("?", 1)[0] != "/transcribe":
+            self._send(404, "text/plain; charset=utf-8", b"not found\n")
+            return
+        if not self._from_this_page():
+            self._json(403, {"error": "speech is sent from the dashboard itself"})
+            return
+        if not STT_URL:
+            self._json(503, {"error": "this deck has no voice model installed"})
+            return
+        wav = self._body(MAX_AUDIO)
+        if wav is None:
+            return
+        if len(wav) < 44 or wav[:4] != b"RIFF" or wav[8:12] != b"WAVE":
+            self._json(400, {"error": "audio must be a WAV recording"})
+            return
+        try:
+            text = transcribe(wav)
+        except urllib.error.HTTPError as e:
+            e.close()
+            self._json(502, {"error": f"the deck's ears refused the recording (HTTP {e.code})"})
+            return
+        except (OSError, ValueError):
+            self._json(502, {"error": "the deck's ears are not answering"})
+            return
+        self._json(200, {"text": text})
+
+    # ── the page ──
     def _page(self, host):
         try:
             with open(os.path.join(HERE, "index.html"), encoding="utf-8") as f:
@@ -109,7 +414,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         token = read_token()
         config = {"ws": f"ws://{host}:{PRE_PORT}/" + (f"?token={token}" if token else ""),
-                  "session": SESSION}
+                  "session": SESSION, "settings": load_settings()}
         nonce = secrets.token_urlsafe(16)
         # "</" cannot appear inside a <script>; nothing else in JSON can end one.
         page = page.replace("/*HOLON_CONFIG*/null", json.dumps(config).replace("</", "<\\/"))
@@ -120,11 +425,16 @@ class Handler(BaseHTTPRequestHandler):
                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         self._send(200, "text/html; charset=utf-8", page.encode("utf-8"), csp)
 
+    def _json(self, status, obj):
+        self._send(status, "application/json", json.dumps(obj).encode())
+
     def _send(self, status, ctype, body, csp="default-src 'none'; frame-ancestors 'none'"):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Content-Security-Policy", csp)
+        # The microphone is for this page alone, and only this page asks.
+        self.send_header("Permissions-Policy", "microphone=(self), camera=(), geolocation=()")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cache-Control", "no-store")
@@ -139,9 +449,41 @@ def serve(port, bind="0.0.0.0"):
     return ThreadingHTTPServer((bind, port), Handler)
 
 
+def check_ears():
+    """Send half a second of silence the way the page sends speech. Used by
+    the installer, from inside this container: an answer means the ears are
+    up and their model is loaded."""
+    import io
+    import wave
+    if not STT_URL:
+        print("no voice service is configured", file=sys.stderr)
+        return 1
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\0\0" * 8000)
+    try:
+        transcribe(buf.getvalue())
+    except urllib.error.HTTPError as e:
+        e.close()
+        print(f"the voice service refused a recording (HTTP {e.code})", file=sys.stderr)
+        return 1
+    except (OSError, ValueError) as e:
+        print(f"the voice service is not answering ({e})", file=sys.stderr)
+        return 1
+    print(f"ears answer at {STT_URL}")
+    return 0
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--check-ears"]:
+        sys.exit(check_ears())
     port = int(os.environ.get("AMBIENT_PORT", "7750"))
-    # Binds every interface *inside the container*; compose publishes it on
-    # the host's loopback only.
+    # By default this binds every interface *inside the container*; compose
+    # publishes it on the host's loopback only. On the host's own network
+    # (compose.host.yaml) AMBIENT_BIND keeps it on loopback directly.
+    bind = os.environ.get("AMBIENT_BIND", "0.0.0.0")
     print(f"[holon] ambient dashboard on http://127.0.0.1:{port}", flush=True)
-    serve(port).serve_forever()
+    serve(port, bind).serve_forever()

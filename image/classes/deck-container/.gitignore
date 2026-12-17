@@ -5,5 +5,7 @@
 # The token is a local secret; it belongs on disk, not in git.
 data/
 
-# Models dropped in for the containerized mind tier.
+# Models dropped in for the containerized mind tier, and the voice model
+# the installer fetches.
 models/*.gguf
+models/voice/
