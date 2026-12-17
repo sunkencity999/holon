@@ -46,15 +46,26 @@ Early. Philosophy first, hardware second. See:
 
 ## Install — the container is the default deck
 
-**Any hardware strata can provide the infra for a holondeck.** The fastest path is the `deck-container` class: one installer identifies your OS, ensures Docker, finds a mind, and brings up PRE and the ambient dashboard as containers. With no mind in reach it still comes up — and says so plainly, rather than pretending.
+**Any hardware strata can provide the infra for a holondeck.** The fastest path is the `deck-container` class: one installer measures the machine it stands on, ensures Docker, finds a mind, gives the deck ears, and brings up PRE and the ambient dashboard as containers built for that body. With no mind in reach it still comes up — and says so plainly, rather than pretending.
 
 ```sh
 git clone https://github.com/sunkencity999/holon && cd holon/image/classes/deck-container
 ./install.sh                    # macOS or Linux with Docker; --install-docker on a bare Linux box
-./install.sh --dry-run          # resolve everything, print the plan, change nothing
+./install.sh --dry-run          # measure, decide, print the plan — change nothing
 # or carry the mind in a container too:
 MODEL_FILE=qwen4-35b-a3b-oblit-mtp-Q8_0.gguf MODEL_DIR=/path/to/models ./install.sh --mind
 ```
+
+What it measures, and what follows from it:
+
+| The body | The deck |
+|---|---|
+| OS and kind of Docker | With Docker Desktop (macOS; Windows through WSL, which nobody has run yet) the containers reach an engine on the host over a bridge. On a plain Linux engine they share the host's network instead — the only way to reach an engine listening on loopback, which is how every local engine listens by default — and bind to `127.0.0.1` themselves. |
+| CPU architecture | Images are built for it. The ears are compiled on the machine, tuned to its CPU where the compiler can manage it. |
+| Memory | A class — `thin` (under 24 GB), `mid`, `full` (96 GB and up) — which picks the voice model and how much context a containerized mind is given. |
+| GPU | An NVIDIA GPU that Docker can hand to a container gives the mind tier its CUDA image. One it cannot yet is said out loud, with the fix. On macOS a container has no GPU: keep the engine on the host. |
+
+Each is overridable — `--class`, `--accel`, `--net` — and `--dry-run` shows what was measured and decided.
 
 The installer detects an inference engine already standing on the machine (LM Studio, Ollama, llama.cpp), picks the model that engine actually has loaded, and wires the deck's mind to it — or point it anywhere else on your network:
 
@@ -67,15 +78,21 @@ The installer detects an inference engine already standing on the machine (LM St
 
 The mind doesn't have to live on the deck — layered cognition that scales with what the network offers. The deck stays sovereign; it just chooses where its thoughts happen.
 
-Before it calls the deck ready, the installer checks **from inside the container** that the wired model is really served and really answers. If it isn't, the install exits non-zero and says which link in the chain is broken.
+Before it calls the deck ready, the installer checks **from inside the container** that the wired model is really served — and then sends one real message through the harness, in a session of its own that it deletes afterwards, and waits for the answer. An engine that answers is not yet a deck that answers. If the message does not come back, the install exits non-zero and says which link in the chain is broken.
 
-The harness binds to `127.0.0.1:7749` by default. That binding is sovereignty as a default, and it is also the whole of the access control: local PRE does not authenticate its clients, and the agent behind it can run shell commands. `--bind <addr>` publishes the harness on one address (a wired link to your own hub) and `--lan` on all of them; either hands that agent to anyone who can reach the port. Use them only on a wire you own end to end, or keep the default and bring a second device in through an SSH tunnel.
+### Ears, and a key to talk with
+
+The deck comes with a small speech model: whisper.cpp with `base.en` (148 MB; `tiny.en`, 78 MB, on a thin deck). It is fetched once from Hugging Face, checked against its published SHA-256, and run as a container of its own that only the dashboard can reach. What you say never leaves the machine. `--voice-model small.en` picks another model (`tiny`, `base` and `small` without `.en` hear any language), `--voice-endpoint <url>` uses a transcription service you already run, and `--no-voice` gives a deck you type to.
+
+In the dashboard, hold the talk key, speak, and let go: what you said is sent. The key is **Ctrl+Space** until you change it. Open *talk key*, press *change*, then press what you want — a single key (`F9`, or the `F13` a macro pad or foot pedal sends), a combination (`Ctrl+Shift+T`), or a modifier on its own (`Right Option`). The deck keeps the choice, not the browser. *On release* can put your words in the box instead, to read before you send them. The microphone is open only while the key is down, and the dashboard says `hearing` only while it is. A held key with nothing said sends nothing.
+
+The harness binds to `127.0.0.1:7749` by default. That binding is sovereignty as a default, and it is also the whole of the access control: local PRE does not authenticate its clients, and the agent behind it can run shell commands. `--bind <addr>` publishes the harness on one more address beside loopback (a wired link to your own hub) and `--lan` on all of them; either hands that agent to anyone who can reach the port. Use them only on a wire you own end to end, or keep the default and bring a second device in through an SSH tunnel.
 
 Then talk to it:
 
 ```sh
 python3 ../../../deck/holon_deck.py             # or open http://127.0.0.1:7750
-python3 ../../../deck/holon_deck.py --doctor    # what mind does this deck carry, and does it answer?
+python3 ../../../deck/holon_deck.py --doctor    # what mind does this deck carry — and does a message come back?
 ```
 
 ## Try it — the deck client

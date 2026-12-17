@@ -60,13 +60,15 @@ copy) are fixed and each has a test.
 - Docs corrected where they said things the code does not do. Local PRE has no login;
   the docs now say so instead of describing a token that is never checked.
 
-Nothing is committed. Per Christopher: local PRE stays without authentication — access
-to the machine is the credential — so no token enforcement was added anywhere.
+Per Christopher: local PRE stays without authentication — access to the machine is the
+credential — so no token enforcement was added anywhere. The work is on the
+`deck-review` branch.
 
 ## Not verified
 
-Linux hosts; `--mind`; `--endpoint` against a real remote engine; `--install-docker`;
-the fleet-harness login path; `image/build.sh`. See `STATUS.md`.
+`--endpoint` against a real remote engine; `--install-docker`; the fleet-harness login
+path; `image/build.sh`. Linux and `--mind` were run in the second pass (below), inside
+a docker-in-docker engine rather than on a bare machine. See `STATUS.md`.
 
 `image/build.sh` was left alone because none of it can be run here. A first real run
 will stop at, in order: no `--arch` passed to debootstrap (every class builds the host
@@ -183,8 +185,49 @@ three units, and easy. Suggested order:
 2. The deck daemon: one owner for presence, journal, queue, asks.
 3. QT Py firmware against `--state-file` and the confirm path — hardware in the loop
    for twelve dollars.
-4. Push-to-talk on the reflex path.
+4. Push-to-talk on the reflex path. (The dashboard now has push-to-talk to the full
+   mind — see the second pass. The reflex path and the terminal client do not.)
 5. Then the image.
+
+## Second pass — a body, ears, and a talk key (2026-12-17)
+
+Christopher asked for three things: an installer that builds the right deck for
+whatever hardware it finds, a talk key the person chooses, and — after a question about
+it — a small voice model as part of the project.
+
+**What was built.** `install.sh` now measures the machine before it decides anything:
+OS, architecture, memory, cores, GPU, and which kind of Docker. From that it picks the
+network (a bridge with Docker Desktop; the host's network on a plain Linux engine, so
+the deck can reach an engine that listens on loopback — and then binds to loopback
+itself), a class (`thin` / `mid` / `full`), the image and context for the mind tier,
+and the voice model. `--dry-run` prints all of it; `--class`, `--accel`, `--net`
+override. The deck's ears are whisper.cpp built from source in the same Dockerfile
+(upstream publishes x86-64 images only), with a model fetched once and checked against
+its SHA-256. The dashboard has a talk key — one key, a combination, or a lone modifier,
+stored by the deck — and a microphone button for a pointer. `--doctor` and the
+installer now finish by sending one real message through the harness.
+
+**What running it found.** None of these showed up in a test first; each has one now.
+The last was found by reading, not running.
+
+| What | Cause | Now |
+|---|---|---|
+| A new Linux deck answered its first "hello" with nothing, while the installer said ✓ | PRE's router sends a new session's short message to a fast tier that always calls `pre-gemma4-fast` on a local Ollama, whatever provider is wired. On the Mac that call was refused and PRE fell back to the wired mind. On Linux, sharing the host's network, it reached port 11434 and got a 404 — what an Ollama answers for a model it does not have; here it was the test's stand-in — and PRE closed the turn empty | holon switches the router off when it wires a mind (never over an existing `router.json`). A turn that ends without a word or a tool call is an error, not an answer |
+| "✓ answering" was true and the deck could not answer | The check asked the engine, not the deck | The installer and `--doctor` send a real message through the harness, in a session they name first (so PRE spends no model calls titling it) and delete afterwards |
+| The mind tier ran with a quarter of its context | `llama-server` opens four slots by default and divides `-c` among them | `--parallel 1` |
+| A thin deck's mind could not hold one turn | The harness's prompt is about 7,400 tokens; the thin class was given 8,192 | 16,384, and a warning below that. The doctor names this failure when it sees it |
+| Holding the key and saying nothing sent "you" to the mind | Whisper puts words to silence. `tiny.en` says `[BLANK_AUDIO]`; `base.en` says " you" | Segments the model itself rates ≥ 0.6 likely to be no speech are dropped. Silence scored 0.94, room noise 0.90, speech 20 dB quieter than normal 0.002 |
+| The talk-key settings reset themselves to the defaults | Two saves a few milliseconds apart wrote through one temporary file; the result was not JSON, and a damaged file reads as defaults | One change at a time, under a lock, through a temporary file of its own |
+| Choosing `Ctrl+J` and letting go quickly bound the key to `Left Ctrl` | The key-grab stayed open until the save returned, and took the modifier's release as a second choice | The grab ends when a key is chosen |
+| `--bind <addr>` took the harness off loopback, away from the deck's own dashboard and client | The address replaced `127.0.0.1` in the port mapping | It is published beside loopback. On the host network, where PRE listens on one address only, it is refused with the ways out |
+
+**What it did not check.** A bare Linux machine, any GPU, Windows, a person at a real
+microphone, Safari or Firefox. The list in `STATUS.md` is exact.
+
+**One thing for PRE itself.** The fast tier should follow the wired provider, or fall
+back when its model is missing. Until then holon keeps the router off, which costs the
+deck PRE's quick answers; the client's reflex layer is the deck's own version of the
+same idea, and the more honest one — it says which layer is speaking.
 
 ## For Corvus
 
@@ -207,6 +250,6 @@ Three habits I would ask of both of us:
   with `!tool`, `!confirm`, `!slow`, `!drop`, `!freeze`, `!boom`; a new case is a few
   lines.
 
-The live deck was rebuilt from a snapshot of the PRE source it was already running,
-because `~/pre` was being edited in another session at the time. Re-run `./install.sh`
-to build from `~/pre`.
+The live deck was rebuilt — with ears — from a snapshot of the PRE source it was
+already running, because `~/pre` was being edited in another session at the time.
+Re-run `./install.sh` to build from `~/pre`.

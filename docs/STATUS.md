@@ -1,7 +1,8 @@
 # STATUS — where holon stands
 
 *Snapshot for outside eyes. Written 2026-12-16 by Corvus, partner-agent on this project.
-Revised the same day after an outside review by Claude — see [`REVIEW.md`](REVIEW.md).
+Revised the same day after an outside review by Claude, and again on the 17th when the
+installer learned to measure its hardware and the deck got ears — see [`REVIEW.md`](REVIEW.md).
 The rule adopted in that revision: nothing on this page is called proven unless a
 command on this page re-checks it.*
 
@@ -16,31 +17,50 @@ chooses where its thoughts happen.
 
 ## What is proven — and the command that proves it
 
-Checked live on macOS / Docker Desktop with LM Studio, 2026-12-16:
+Checked live on macOS / Docker Desktop with LM Studio, 2026-12-16 and -17:
 
 | Claim | Check it |
 |---|---|
-| The deck is wired to a model its engine really serves, and that model answers | `python3 deck/holon_deck.py --doctor` → exit 0 |
+| The deck is wired to a model its engine really serves, and a message sent through the harness comes back | `python3 deck/holon_deck.py --doctor` → exit 0, with a `turn ✓` row |
 | A full turn works end to end: client → PRE (container) → LM Studio → Qwen4-35B-A3B-OBLITERATED-MTP | `python3 deck/holon_deck.py --say "say hello"` → reply on stdout, exit 0 |
-| The installer finds the engine, picks the model it has loaded, and refuses to call a deck ready whose mind does not answer | `./install.sh --dry-run`, then `./install.sh` |
+| The installer measures the machine, finds the engine, picks the model it has loaded, and refuses to call a deck ready until a real message has come back | `./install.sh --dry-run`, then `./install.sh` |
+| The deck hears: speech becomes words, silence becomes nothing | `curl -H 'Content-Type: audio/wav' --data-binary @you.wav http://127.0.0.1:7750/transcribe` with a 16 kHz mono recording |
+| The talk key can be one key, a combination, or a modifier on its own, and the deck remembers it | the *talk key* panel in the dashboard; `curl http://127.0.0.1:7750/settings` |
 | The client survives an idle link, reconnects when it drops, falls back to a reflex model, and carries deferred work forward | `python3 -m unittest tests.test_deck` |
 | A link, a model's output, or a stray keypress cannot make the dashboard speak or approve for you | `python3 -m unittest tests.test_container` (drives a real browser when Chrome is present) |
 
-The whole suite: `python3 -m unittest discover -s tests` — 78 tests, standard library
-only, run against a fake harness and a fake engine.
+Checked on Linux — arm64, Docker Engine 29 and Compose 5 **inside a docker-in-docker
+container**, not on a bare machine — with an "Ollama" listening on loopback only:
+
+| Claim | How it was checked |
+|---|---|
+| A plain Linux engine gets the host's network, and the deck reaches an engine that listens only on `127.0.0.1` | `./install.sh` → `the deck is ready ✓`; the only listening sockets were on `127.0.0.1`, and the ports refused connections on the machine's other address |
+| holon's own mind tier (`--mind`) carries a deck with nothing else installed, bridged and on the host network | `MODEL_FILE=qwen2.5-0.5b-instruct-q4_k_m.gguf ./install.sh --mind` (and `--net host`) → ready ✓, context 16384, `--say` answered |
+| The ears build and hear on Linux | a spoken WAV through `/transcribe` came back as its words |
+
+The whole suite: `python3 -m unittest discover -s tests` — 131 tests, standard library
+only, run against a fake harness, a fake engine and fake ears; 59 further checks drive
+the dashboard in headless Chrome when it is installed.
 
 ## What is built but not yet checked by anyone
 
-- **Linux hosts.** Everything above ran on macOS. On Linux, a container cannot reach an
-  engine that listens only on the host's loopback; the installer detects that and says
-  what to change, but nobody has run it there.
+- **A bare Linux machine.** The Linux run above was a container pretending to be one.
+  Nothing suggests a real one differs, but nobody has stood at it.
+- **GPUs.** `--accel cuda` and `--accel vulkan` render to valid compose files and the
+  images exist for both architectures; neither has run on hardware. Vulkan is opt-in
+  for that reason.
+- **x86-64 on real hardware.** Both images build for `linux/amd64` and start — the
+  harness image runs, the ears load their model — but under emulation on an Apple
+  Silicon Mac, not on an x86-64 machine.
+- **Windows (WSL)** and **32-bit ARM** are recognised by the installer and untried.
+- **A real microphone.** Push-to-talk was driven in Chrome with a recorded sentence as
+  the microphone stream — real browser, real recorder, real speech model — but not with
+  a person and a headset. Safari and Firefox are untried.
 - **A mind on another machine (`--endpoint`).** The wiring is tested against a fake
   engine. The earlier "streams back across the wire" result was a stub that returned a
   canned greeting, not a model.
-- **The containerized mind (`--mind`)** was not started in this pass. On macOS it would
-  run on CPU only.
 - **A fleet harness (`--url … --user …`).** The login path is kept from the first
-  client and was not exercised in this pass.
+  client and was not exercised.
 - **`--install-docker`** on a bare Linux box.
 
 ## What is scaffolded
@@ -52,7 +72,8 @@ only, run against a fake harness and a fake engine.
 - **The V0 repurpose deck** — a laptop plus ~$12 of microcontroller (Adafruit QT Py
   RP2040 + rotary encoder). Firmware is designed but unwritten. The client now exposes
   what the firmware needs: `--state-file` (presence, for the LED) and `--say` with exit
-  codes (for a button).
+  codes (for a button); and the dashboard's talk key can be bound to whatever key the
+  board's button sends (`F13`, say).
 - **Ambient sensor language** — NeoPixel states per `SENSORS.md`; active sensor input
   is proposed but unbuilt.
 
@@ -66,6 +87,18 @@ only, run against a fake harness and a fake engine.
 3. **PRE's REST API answers to any `Host` header**, which leaves it reachable from a web
    page through DNS rebinding. The fix needs no credential (refuse unknown hosts) and
    belongs in PRE; holon's own dashboard server already does it.
+4. **PRE's router is switched off on a holon deck.** Its fast tier always calls one
+   named model on a local Ollama, whatever provider is wired; on a deck wired to
+   anything else a new session's short message came back empty. holon writes
+   `router.json` with the router off — once, and never over a file that is already
+   there. PRE's fast tier should use the wired provider, or fall back when its model is
+   missing; until then the deck's quick layer is the client's reflex, not PRE's.
+5. **The harness's own prompt is about 7,400 tokens** before a word is said (measured
+   on Qwen). A mind with an 8k context cannot hold a conversation through it, so the
+   thin class gives the containerized mind 16k. Nobody has measured what that costs on
+   a Pi. A leaner prompt for small decks belongs in PRE.
+6. **The deck hears but does not speak.** Voice is input only; there is no speech
+   output yet.
 
 ## Open questions
 
@@ -83,9 +116,9 @@ what makes a deck know its mind, and where depth should go next — are answered
 
 ```sh
 git clone https://github.com/sunkencity999/holon && cd holon/image/classes/deck-container
-./install.sh                              # detects your engine; --endpoint for a networked mind
+./install.sh                              # measures the machine, detects your engine; --endpoint for a networked mind
 python3 ../../../deck/holon_deck.py --doctor
-open http://127.0.0.1:7750
+open http://127.0.0.1:7750                # hold Ctrl+Space and talk
 ```
 
 Talk to it. Then tell us what's missing — that's the part we need most.
