@@ -390,6 +390,25 @@ class Doctor(DeckCase):
         code, report = self.run_doctor("real-model")
         self.assertIn("budgets 131072 tokens but the engine loaded 8192", report)
 
+    def test_a_full_class_deck_on_a_lean_model_gets_an_advisory(self):
+        # "Within budget" is not "enough": a full-class deck whose engine holds
+        # only 8192 tokens will meet the ceiling in a working session. The
+        # doctor advises; it does not fail the deck for a deliberate choice.
+        old_home = os.environ.get("HOME")
+        os.environ["HOME"] = self.home
+        try:
+            os.makedirs(os.path.join(self.home, ".pre"))
+            with open(os.path.join(self.home, ".pre", "holon-deck.json"), "w") as f:
+                json.dump({"body": {"class": "full"}}, f)
+            code, report = self.run_doctor("real-model")
+        finally:
+            if old_home is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = old_home
+        self.assertIn("deserves at least 32768", report)
+        self.assertEqual(code, 0, "the advisory does not fail an answering deck")
+
     def run_turn(self, timeout=20.0, **pre):
         """The doctor as `--doctor` runs it: with a way to send a real message."""
         self.engine = FakeEngine(models=("real-model",), quirk_200=True, loaded={"real-model": 8192})

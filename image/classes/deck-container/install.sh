@@ -656,6 +656,12 @@ fi
 REACH="${BIND_ALSO:-$BIND}"     # the widest address the harness answers on
 ORIGINS="http://localhost:$AMBIENT,http://127.0.0.1:$AMBIENT,http://localhost:$PORT,http://127.0.0.1:$PORT"
 [[ -z "$BIND_ALSO" ]] || ORIGINS="$ORIGINS,http://$BIND_ALSO:$PORT"
+# On --lan, devices reach the deck by this machine's address; PRE's Host check
+# (and its WS origin allowlist) must know it, or every request is refused.
+if [[ $LAN -eq 1 ]]; then
+  LAN_IP="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}')"
+  [[ -n "$LAN_IP" ]] && ORIGINS="$ORIGINS,http://$LAN_IP:$PORT"
+fi
 [[ -n "${HOLON_EXTRA_ORIGINS:-}" ]] && ORIGINS="$ORIGINS,$HOLON_EXTRA_ORIGINS"
 if [[ "$REACH" != "127.0.0.1" ]]; then
   warn ""

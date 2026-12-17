@@ -1644,6 +1644,15 @@ def doctor(http_base, headers=None, say=print, speed=True, connect=None, turn_ti
     elif budget:
         row("context", f"✓ harness budget {budget}" + (f" within the engine's {ctx}" if ctx else ""))
 
+    # "Within budget" is not "enough": a deck built as a bigger body but
+    # carrying a lean-loaded model meets the ceiling in a working session.
+    cls = deck_class()
+    floor = {"full": 32768, "mid": 32768, "thin": 16384}.get(cls)
+    if floor and ctx and ctx < floor:
+        row("context", f"⚠ the engine holds only {ctx} tokens — a {cls}-class deck deserves "
+                       f"at least {floor}; multi-turn tool work will hit the ceiling. "
+                       "Reload the model with more context unless this is deliberate")
+
     if speed:
         try:
             ttft, rate = measure(probe, model)
@@ -1661,14 +1670,36 @@ def doctor(http_base, headers=None, say=print, speed=True, connect=None, turn_ti
 
 # ── Entry point ────────────────────────────────────────────────────────
 
+def _deck_data_paths(name):
+    """Where a local install keeps a file in the deck's PRE data dir."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for path in (os.path.join("~/.pre", name),
+                 os.path.join("~/.holon", name),
+                 os.path.join("data", "pre", name),
+                 os.path.join(here, "..", "image", "classes", "deck-container", "data", "pre", name)):
+        yield os.path.expanduser(path)
+
+
+def deck_class():
+    """What body this deck was built for ('full'/'mid'/'thin'), per the
+    identity file mind_probe.py writes — or None when we can't tell."""
+    for path in _deck_data_paths("holon-deck.json"):
+        try:
+            with open(path) as f:
+                ident = json.load(f)
+            cls = (ident.get("body") or {}).get("class")
+            if cls:
+                return cls
+        except (OSError, ValueError):
+            continue
+    return None
+
+
 def find_token():
     """A bearer token for the local harness, if one is lying where a local
     install would have put it. PRE only enforces it under PRE_REQUIRE_AUTH=1;
     by default, being on this machine is the whole credential."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    for path in ("~/.pre/auth-token", "~/.holon/auth-token", ".holon-pre-token",
-                 "data/pre/auth-token",
-                 os.path.join(here, "..", "image", "classes", "deck-container", "data", "pre", "auth-token")):
+    for path in _deck_data_paths("auth-token"):
         try:
             with open(os.path.expanduser(path)) as f:
                 token = f.read().strip()
