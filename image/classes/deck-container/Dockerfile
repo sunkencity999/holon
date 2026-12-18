@@ -44,8 +44,14 @@ ENTRYPOINT ["whisper-server"]
 # ── deck ─────────────────────────────────────────────────────────────
 FROM ${BASE} AS deck
 
+# chromium: PRE loads search results, reads pages built by JavaScript and makes
+# PDFs through a headless browser. Without one, a web search from the deck is
+# answered with the search engine's "prove you are human" page. Debian's
+# package, because Chrome for Testing has no linux/arm64 build; the fonts are
+# for the PDFs.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 curl ca-certificates \
+      chromium fonts-liberation \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/pre/web
