@@ -98,6 +98,51 @@ class Installer(unittest.TestCase):
         code, plan, out = self.plan("--engine", "lmstudio", ports={"lmstudio": e.port})
         self.assertEqual(plan.get("model"), "in-memory", out)
 
+    # ── --tailnet: --bind with the address asked of the tailscale daemon ──
+
+    def fake_tailscale(self, ip="100.64.0.7"):
+        """A stand-in tailscale that answers `tailscale ip -4`."""
+        bindir = os.path.join(self.tmp, "bin")
+        os.makedirs(bindir, exist_ok=True)
+        path = os.path.join(bindir, "tailscale")
+        body = f'echo "{ip}"' if ip else "exit 1"
+        with open(path, "w") as f:
+            f.write(f"#!/bin/sh\n[ \"$1 $2\" = \"ip -4\" ] || exit 2\n{body}\n")
+        os.chmod(path, 0o755)
+        return {"HOLON_TAILSCALE": path}
+
+    def test_tailnet_binds_the_tailscale_address(self):
+        e = self.engine(models=("m",))
+        code, plan, out = self.plan("--tailnet", "--engine", "lmstudio",
+                                    ports={"lmstudio": e.port}, env=self.fake_tailscale())
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["bind"], "100.64.0.7")
+        self.assertIn("compose.bind.yaml", plan["compose"])
+        # The tailnet is a wire you own: the note is calm, not the ⚠ warning.
+        self.assertNotIn("\u26a0", out)
+        self.assertIn("tailnet", out)
+
+    def test_tailnet_without_tailscale_says_so(self):
+        e = self.engine(models=("m",))
+        gone = os.path.join(self.tmp, "no-such-tailscale")
+        code, plan, out = self.plan("--tailnet", "--engine", "lmstudio",
+                                    ports={"lmstudio": e.port}, env={"HOLON_TAILSCALE": gone})
+        self.assertNotEqual(code, 0)
+        self.assertIn("tailscale", out)
+        self.assertIn("--bind", out)  # the way out is named
+
+    def test_tailnet_down_is_a_plain_refusal(self):
+        e = self.engine(models=("m",))
+        code, plan, out = self.plan("--tailnet", "--engine", "lmstudio",
+                                    ports={"lmstudio": e.port}, env=self.fake_tailscale(ip=None))
+        self.assertNotEqual(code, 0)
+        self.assertIn("is it up", out)
+
+    def test_tailnet_and_lan_refuse_each_other(self):
+        code, plan, out = self.plan("--tailnet", "--lan", env=self.fake_tailscale())
+        self.assertNotEqual(code, 0)
+        self.assertIn("choose one", out)
+
     def test_ollama_model_is_found(self):
         # Ollama's /api/tags has "name", not "id" — the old probe never got one.
         e = self.engine(models=("qwen3:4b",))

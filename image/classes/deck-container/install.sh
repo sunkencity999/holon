@@ -33,6 +33,8 @@
 # Reach:
 #   --lan              publish the harness on every interface (see warning)
 #   --bind <addr>      also publish the harness on one address, e.g. a wired link
+#   --tailnet          also publish it on this machine's tailnet address:
+#                      membership in the tailnet is the credential
 # And:
 #   --install-docker   install Docker when missing (Linux only)
 #   --dry-run          resolve everything, print the plan, touch nothing
@@ -42,7 +44,7 @@
 #      VOICE_DIR  VOICE_LANG  HOLON_VOICE_MIRROR  PRE_SRC (a PRE checkout)
 #      PRE_REF  HOLON_EXTRA_ORIGINS (browser origins allowed at the harness)
 #      HOLON_TURN_WAIT (180: seconds the closing check waits for a first answer)
-#      HOLON_THEME (the same as --theme)
+#      HOLON_THEME (the same as --theme)  HOLON_TAILSCALE (the tailscale binary)
 #
 # Written for bash 3.2, because that is what macOS ships.
 # ─────────────────────────────────────────────────────────────────────
@@ -56,7 +58,7 @@ warn() { echo "[holon] $*" >&2; }
 die()  { echo "[holon] $*" >&2; exit 1; }
 usage() { sed -n '2,/^# Written for bash/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
-INSTALL_DOCKER=0 LAN=0 MIND=0 DRY_RUN=0 NO_VOICE=0
+INSTALL_DOCKER=0 LAN=0 TAILNET=0 MIND=0 DRY_RUN=0 NO_VOICE=0
 ENGINE_CHOICE="" ENDPOINT_URL="" MODEL_CHOICE="" BIND_ADDR=""
 CLASS_CHOICE="" ACCEL_CHOICE="" NET_CHOICE="" VOICE_ENDPOINT="" VOICE_CHOICE="${VOICE_MODEL:-}"
 THEME="${HOLON_THEME:-plain}"
@@ -65,6 +67,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --install-docker) INSTALL_DOCKER=1; shift ;;
     --lan)      LAN=1; shift ;;
+    --tailnet)  TAILNET=1; shift ;;
     --bind)     need "$@"; BIND_ADDR="$2"; shift 2 ;;
     --mind)     MIND=1; shift ;;
     --profile)  need "$@"; [[ "$2" == "mind" ]] || die "unknown --profile: $2 (only 'mind')"; MIND=1; shift 2 ;;
@@ -91,6 +94,8 @@ sources=0
 [[ -n "$ENGINE_CHOICE" ]] && sources=$((sources + 1))
 [[ $sources -le 1 ]] || die "choose one source for the mind: --endpoint, --engine or --mind"
 [[ -z "$BIND_ADDR" || $LAN -eq 0 ]] || die "choose one: --lan (every interface) or --bind <addr> (one)"
+[[ $TAILNET -eq 0 || $LAN -eq 0 ]] || die "choose one: --lan (every interface) or --tailnet (the tailnet's)"
+[[ $TAILNET -eq 0 || -z "$BIND_ADDR" ]] || die "choose one: --tailnet or --bind <addr> (--tailnet is --bind with the address looked up)"
 [[ $NO_VOICE -eq 0 || -z "$VOICE_ENDPOINT" ]] || die "choose one: --no-voice or --voice-endpoint <url>"
 case "$CLASS_CHOICE" in ""|thin|mid|full) ;; *) die "unknown --class: $CLASS_CHOICE (thin, mid, full)" ;; esac
 case "$ACCEL_CHOICE" in ""|cpu|cuda|vulkan) ;; nvidia) ACCEL_CHOICE=cuda ;; *) die "unknown --accel: $ACCEL_CHOICE (cpu, cuda, vulkan)" ;; esac
@@ -639,6 +644,25 @@ VOICE_THREADS=$BODY_CORES
 # --lan widens that to every interface; --bind adds one address beside it.
 BIND="127.0.0.1" BIND_ALSO=""
 [[ $LAN -eq 1 ]] && BIND="0.0.0.0"
+# --tailnet is --bind with the address asked of the tailscale daemon. The
+# tailnet is a wire you own end to end — membership is the credential, and
+# the daemon, not this script, decides who holds it.
+if [[ $TAILNET -eq 1 ]]; then
+  TS_BIN="${HOLON_TAILSCALE:-}"   # tests point this at a stand-in
+  if [[ -z "$TS_BIN" ]]; then
+    TS_BIN="$(command -v tailscale 2>/dev/null || true)"
+    if [[ -z "$TS_BIN" && -x "/Applications/Tailscale.app/Contents/MacOS/Tailscale" ]]; then
+      TS_BIN="/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+    fi
+  fi
+  [[ -n "$TS_BIN" && -x "$TS_BIN" ]] || die "--tailnet needs tailscale on this machine, and none was found
+        (https://tailscale.com/download — or name the address yourself with --bind <addr>)"
+  TS_IP="$("$TS_BIN" ip -4 2>/dev/null | head -n 1 || true)"
+  case "$TS_IP" in
+    100.*) BIND_ADDR="$TS_IP" ;;
+    *) die "tailscale is here but reports no tailnet address: is it up? (tailscale up)" ;;
+  esac
+fi
 case "$BIND_ADDR" in
   ""|127.0.0.1|localhost) ;;
   0.0.0.0) BIND="0.0.0.0" ;;
@@ -663,7 +687,13 @@ if [[ $LAN -eq 1 ]]; then
   [[ -n "$LAN_IP" ]] && ORIGINS="$ORIGINS,http://$LAN_IP:$PORT"
 fi
 [[ -n "${HOLON_EXTRA_ORIGINS:-}" ]] && ORIGINS="$ORIGINS,$HOLON_EXTRA_ORIGINS"
-if [[ "$REACH" != "127.0.0.1" ]]; then
+if [[ "$REACH" != "127.0.0.1" && $TAILNET -eq 1 ]]; then
+  say "the harness will also answer on $REACH:$PORT — this machine's tailnet address."
+  say "only members of your tailnet can reach it; the tailscale daemon keeps that list,"
+  say "and PRE itself still does not authenticate. Trust the tailnet like you trust"
+  say "the machine. (A device reaching the deck by MagicDNS name needs that origin"
+  say "allowed too: HOLON_EXTRA_ORIGINS=http://<name>:$PORT)"
+elif [[ "$REACH" != "127.0.0.1" ]]; then
   warn ""
   warn "⚠ the harness will be published on $REACH:$PORT, beyond this machine."
   warn "  PRE does not authenticate network clients. Anyone who can reach that port can"
