@@ -187,6 +187,15 @@ class FakePRE:
     def resume(self):
         self.frozen = False
         if self._listener is None:
+            # The pause left the port free, and on a busy machine another
+            # process may be borrowing it as an ephemeral port right now.
+            # The client reconnects to this port and no other, so wait it out.
+            for _ in range(40):
+                try:
+                    self._listen()
+                    return
+                except OSError:
+                    time.sleep(0.25)
             self._listen()
 
     def stop(self):
