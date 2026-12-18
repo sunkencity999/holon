@@ -39,6 +39,7 @@ Early. Philosophy first, hardware second. See:
 - [`docs/LANDSCAPE.md`](docs/LANDSCAPE.md) — what exists in AI-first hardware and where the gap is
 - [`docs/DIRECTION.md`](docs/DIRECTION.md) — working notes on hardware, OS, and software stack
 - [`docs/V0-REPURPOSE.md`](docs/V0-REPURPOSE.md) — the first deck: a laptop + $12 of microcontroller, useful day one
+- [`docs/ANDROID.md`](docs/ANDROID.md) — an Android deck: the client in Termux, over a tailnet — a phone, a tablet, or a surplus drone controller
 - [`docs/IMAGE-PIPELINE.md`](docs/IMAGE-PIPELINE.md) — the image pipeline with a soul: reproducible builds where the machine knows what mind it carries
 - [`docs/NEXT-STEPS.md`](docs/NEXT-STEPS.md) — the plan of record: hardware kit, the `deck-container` class, active sensor input
 - [`docs/STATUS.md`](docs/STATUS.md) — where things stand, and how to check each claim yourself
@@ -86,7 +87,7 @@ The deck comes with a small speech model: whisper.cpp with `base.en` (148 MB; `t
 
 In the dashboard, hold the talk key, speak, and let go: what you said is sent. The key is **Ctrl+Space** until you change it. Open *settings*, press *change*, then press what you want — a single key (`F9`, or the `F13` a macro pad or foot pedal sends), a combination (`Ctrl+Shift+T`), or a modifier on its own (`Right Option`). The deck keeps the choice, not the browser. *On release* can put your words in the box instead, to read before you send them. The microphone is open only while the key is down, and the dashboard says `hearing` only while it is. A held key with nothing said sends nothing.
 
-The harness binds to `127.0.0.1:7749` by default. That binding is sovereignty as a default, and it is also the whole of the access control: local PRE does not authenticate its clients, and the agent behind it can run shell commands. `--bind <addr>` publishes the harness on one more address beside loopback (a wired link to your own hub) and `--lan` on all of them; either hands that agent to anyone who can reach the port. Use them only on a wire you own end to end, or keep the default and bring a second device in through an SSH tunnel.
+The harness binds to `127.0.0.1:7749` by default. That binding is sovereignty as a default, and it is also the whole of the access control: local PRE does not authenticate its clients, and the agent behind it can run shell commands. `--bind <addr>` publishes the harness on one more address beside loopback (a wired link to your own hub) and `--lan` on all of them; either hands that agent to anyone who can reach the port. Use them only on a wire you own end to end, or keep the default and bring a second device in through an SSH tunnel. The wire-you-own has a name, and the installer knows it: `--tailnet` publishes the harness on this machine's tailnet address and nowhere else — membership in the tailnet is the credential, and the tailscale daemon, not the deck, decides who holds it. See [`docs/ANDROID.md`](docs/ANDROID.md) for the second device this was made for.
 
 ### Opening it, and the look
 
@@ -142,4 +143,4 @@ Standard library only. The suite stands up a fake harness and a fake inference e
 
 Conceived in conversation between Christopher Bradford (sunkencity999) and Corvus, a Bionic agent running locally on `Qwen4-35B-A3B-OBLITERATED-MTP` — the same model family that powers the [wrench](https://github.com/sunkencity999/wrench) sysadmin agent this project is designed to embody.
 
-*License: TBD (leaning MIT, like everything else in the stack).*
+*License: MIT — like everything else in the stack.*

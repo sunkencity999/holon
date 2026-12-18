@@ -1,0 +1,69 @@
+# An Android deck
+
+*The deck client on a phone, a tablet — or a surplus drone controller.*
+
+---
+
+Android can't be a `deck-container`: there is no Docker to stand the containers on.
+It doesn't need to be. The deck client is a single stdlib-only Python file, and holon
+already blesses the shape this implies — **the mind doesn't have to live on the deck.**
+An Android device is a deck *client*: a body that carries the interface, reaching a
+mind that lives on a machine you own, over a wire you own.
+
+The wire that makes this honest is a tailnet. Install Tailscale on the Android device
+and on the machine that carries the mind, and the two share a private address space no
+one else can reach — membership is the credential. On the mind's machine, install with:
+
+```sh
+./install.sh --tailnet        # publish the harness on this machine's tailnet address
+```
+
+That is `--bind` with the address asked of the tailscale daemon, and a calmer note in
+place of the warning: the tailnet is the VPN the warning tells you to use.
+
+## The client, in Termux
+
+[Termux](https://termux.dev) (use the F-Droid build; the Play Store one is frozen) gives
+Android a real shell. The client needs nothing but Python:
+
+```sh
+pkg install python git
+git clone https://github.com/sunkencity999/holon && cd holon
+
+# the harness over the tailnet — replace with your machine's tailnet address
+python3 deck/holon_deck.py --url http://100.x.y.z:7749
+python3 deck/holon_deck.py --doctor --url http://100.x.y.z:7749   # does a message come back?
+```
+
+Everything the client does on a laptop it does here: streamed replies, tool calls as
+they happen, every approval put in front of you and answered with `y`/`n`, `/tier`,
+mid-reply steering. If the link drops — the device walked out of Wi-Fi, the tailnet
+hiccuped — the client reconnects on its own, and `--reflex-url` can keep a shallow
+local layer answering in the meantime (llama.cpp compiles in Termux; a small GGUF
+makes a pocket reflex tier).
+
+## The dashboard, full-screen
+
+The ambient dashboard is served beside the harness (port 7750). On the Android device,
+open it in a browser and *Add to Home Screen* for a full-screen kiosk:
+
+```
+http://100.x.y.z:7750/?theme=yako
+```
+
+A device reaching the deck by an address beside loopback needs that origin allowed —
+`--tailnet` adds the tailnet address for you; a MagicDNS name wants
+`HOLON_EXTRA_ORIGINS=http://<name>:7750` at install time.
+
+## The body this was written for
+
+The page that motivated this document is a used **DJI RC Plus** — an enterprise drone
+controller that is secretly an Android computer: a 7-inch, 1200-nit, daylight-readable
+screen with hall-effect sticks, a dozen hardware buttons, and an IP54 shell. Sideload
+Termux and Tailscale over `adb`, and a machine built to fly a Mavic across a job site
+becomes a deck that carries the interface to your house's strongest mind — outdoors,
+in gloves, in the rain. A hardware button mapped to the approval prompt is the
+physical approval key the deck client was always the software shadow of.
+
+Any Android body works the same way. The controller is just the one with the best
+sticks.
