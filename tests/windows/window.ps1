@@ -61,8 +61,12 @@ function Invoke-Node {
     $quoted = @($Words | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } })
     $run = Start-Process -FilePath $node.Source -ArgumentList $quoted -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput $Out -RedirectStandardError ($Out + '.err')
+    # Ask for the handle now: a program started this way gives no exit code once it has ended
+    # unless its handle was already held (all the checks passed and the code read as nothing).
+    $null = $run.Handle
     if (-not $run.WaitForExit($Seconds * 1000)) { try { $run.Kill() } catch { }; return -1 }
-    return $run.ExitCode
+    $run.WaitForExit()
+    return [int]$run.ExitCode
 }
 # What a run of checks said: its failures in full, and its last line.
 function Show-Run {
