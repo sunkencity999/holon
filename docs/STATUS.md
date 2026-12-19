@@ -32,6 +32,7 @@ Checked live on macOS / Docker Desktop with LM Studio, 2026-12-16 and -17:
 | A deck starts in its look (夜光 yakō) and does exactly what the plain page does | `python3 -m unittest tests.test_container` — every browser check runs on a deck as it starts, and a second time on the plain page; `./holon look plain`, `./install.sh --theme plain`, or `/?theme=plain` for the page with nothing on. A choice made in the page or with `holon look` outlasts a rebuild |
 | The deck has an icon among the machine's apps, and the icon does what `holon` does: starts the deck if it is down, opens its window, brings an open window forward | `python3 -m unittest tests.test_app tests.test_launcher`. Run for real on Linux (a Debian 12 container with a virtual screen, openbox and Chromium): `holon app` wrote an entry that passes `desktop-file-validate`; the first click opened the deck full-screen in a window of the entry's class, the second brought it forward (with `wmctrl`, and with `xdotool` alone) and opened no second window; *Open in a Window* was not full-screen; with the deck gone and no Docker, a dialog said so. On this Mac the app was written into a scratch folder: its `Info.plist` passes `plutil -lint`, macOS returns the ring as its icon, and its program handed a click to a stand-in `holon` |
 | On a Mac the deck is a program of its own: `Holon.app` holds the deck's page in its own window (WebKit), under its own Dock icon, and `holon` opens that app | `python3 -m unittest tests.test_app.OwnWindow tests.test_launcher`. On this Mac (macOS 27.2, Apple Silicon) the installer compiled it in two seconds and signed it; `codesign --verify --strict` passes. Its web view loaded the dashboard against a stand-in harness and ears behind a transparent window: the 夜光 look drew as it does in Chrome (picture looked at), the page reached the harness, the right-hand Option key arrived as that key, the app answered WebKit's microphone question for the deck's page, and 16 kHz speech from WebKit's stand-in microphone reached the ears and was sent. Launched once for real, in the background and in a window, against the same stand-in: macOS listed it as a foreground app named Holon with one 1280-wide window, it did not take the front, and its page reached the harness |
+| On Windows the Start menu and Desktop icons are written, Windows loads the icon, a click opens the deck in a window of its own and a second click brings that window forward | `.github/workflows/windows-icon.yml` runs `tests/windows/icon.ps1` on GitHub's Windows runner whenever the app or the page changes. 2026-12-19, Windows 10.0.26100 with Windows PowerShell 5.1: the dashboard ran on Windows itself; `install-app.ps1` wrote both shortcuts (read back: hidden PowerShell, the copied script, the port, the mode, the icon file); Windows loaded the icon at 16, 24, 32, 48 and 256 px; opening the Start menu shortcut started Chrome as an app window on the deck's page with the deck's own profile, and the window took the page's title; a second open logged `open window: focused` and left one window; a browser there named the unchosen key `Ctrl + Space`; `-Remove` took everything away. **Not covered:** WSL — see below |
 | The page carries the deck's icon (a browser's tab, and the window a Chromium-family browser gives the deck) | `python3 -m unittest tests.test_container` — served from the dashboard under `img-src 'self'`, loaded in the browser checks |
 | A look cannot loosen the page: it is written in under the page's own nonce, the content policy is unchanged, and one that could close its tag is not worn | `python3 -m unittest tests.test_container.Dashboard` |
 | The client survives an idle link, reconnects when it drops, falls back to a reflex model, and carries deferred work forward | `python3 -m unittest tests.test_deck` |
@@ -52,7 +53,8 @@ only, run against a fake harness, a fake engine and fake ears. When Chrome is in
 the dashboard is driven in it twice: 100 checks on a deck as it starts (wearing its
 look), 92 on the plain page. On a Mac with the Xcode command line tools the app's own
 window is compiled and its web view is driven too. When PowerShell 7 is installed the
-two Windows scripts are parsed and run in their say-what-you-would-do mode.
+Windows scripts are parsed and run in their say-what-you-would-do mode; Windows itself
+runs them on GitHub's runner (`tests/windows/icon.ps1`, 30 checks).
 
 On Linux the suite was run in a throwaway container of the deck's own image (Debian 12,
 Chromium, as root, so with `HOLON_CHROME_ARGS=--no-sandbox`, and with a Japanese font
@@ -79,6 +81,7 @@ no Docker, a dialog said so.
   harness image runs, the ears load their model — but under emulation on an Apple
   Silicon Mac, not on an x86-64 machine.
 - **Windows (WSL)** and **32-bit ARM** are recognised by the installer and untried.
+  (The Windows side of the icon has run on Windows; the deck itself, in WSL, has not.)
 - **A real microphone.** Push-to-talk was driven in Chrome with a recorded sentence as
   the microphone stream — real browser, real recorder, real speech model — but not with
   a person and a headset. Safari and Firefox are untried.
@@ -114,11 +117,12 @@ no Docker, a dialog said so.
 - **The deck's icon on a Windows taskbar.** The page now names its icon, which is what
   a Chromium-family browser shows for an app window; nobody has looked at one on
   Windows.
-- **The icon on Windows.** `app/windows/holon-app.ps1` and `install-app.ps1` have never
-  run on Windows. PowerShell's parser accepts them, nothing newer than Windows
-  PowerShell 5.1 is used, and their plan mode runs under PowerShell 7 on a Mac; the
-  shortcut, the hidden start, `wsl.exe`, starting Docker Desktop and finding an open
-  window are unproven.
+- **The Windows icon with a deck in WSL behind it.** The Windows half now runs on a
+  real Windows machine (the table above), but that machine had no WSL: the dashboard
+  was already answering, so the icon never had to start the deck. `wsl.exe … holon
+  start`, starting Docker Desktop first, and the hand-over from a WSL shell to
+  PowerShell that `holon app` makes are unproven. Nobody has looked at the window
+  either: the runner has a desktop, and no one in front of it.
 - **A mind on another machine (`--endpoint`).** The wiring is tested against a fake
   engine. The earlier "streams back across the wire" result was a stub that returned a
   canned greeting, not a model.
