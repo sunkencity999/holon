@@ -267,7 +267,9 @@ class Workspace(dir: File) {
         return file
     }
 
-    fun name(file: File): String = file.canonicalFile.path.removePrefix(root.canonicalFile.path).trimStart(File.separatorChar).ifEmpty { "." }
+    /** A file's name inside the folder, with forward slashes on every system: the way the model wrote it. */
+    fun name(file: File): String =
+        file.canonicalFile.path.removePrefix(root.canonicalFile.path).replace(File.separatorChar, '/').trimStart('/').ifEmpty { "." }
 }
 
 fun fileTools(ws: Workspace): List<Tool> {
