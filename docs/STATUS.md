@@ -104,6 +104,7 @@ tablet has run it:
 | The installed app does what the deck does: its window and key, the look, Back and FULL, the connections saved and the key sealed, a turn, an approval, the real soft keyboard, each of the 22 device tools (among them a notification, the calendar, contacts, location, a timer, the dialler without a call, and a text message whose words were read back from the messages app, unsent), a page built by script read through a hidden browser, words shared from another app, the microphone asked for, the service that ends when idle, and six other screen sizes | `tests/android/device.js` on the emulator, a stand-in model server on the Mac: 141 checks. The emulator has no account, so its mail, calendar and maps apps opened on their welcome screens: that the deck handed them a draft was checked, what they showed of it was not |
 | A model fetched onto the device runs there and answers; its server refuses a request without the app's key | the same, with `HOLON_ANDROID_MODEL_URL`: Qwen3 0.6B (0.6 GB) fetched in 37 s, started, a question answered (four further checks; run once, earlier the same day). The emulator runs on the Mac's processor, so its speed says nothing about a phone |
 | The app's engine holds a turn with a real model on another machine, and takes a step on the device | emulator → LM Studio on the Mac (`10.0.2.2:1234`): the window read from the server (301,251 tokens), an answer in 4 s, one `device_status` step and its answer |
+| The engine's tests pass on Linux, macOS and Windows, and the app builds on Linux, model runner included | `.github/workflows/android.yml` on GitHub's runners, 2026-12-19: the 36 engine tests on `ubuntu-latest`, `macos-latest` and `windows-latest`; `tests.test_android` on Linux (22 tests, the page at phone sizes among them); `android/build-apk.sh --debug` there built llama.cpp with the runner's NDK (about 5 minutes) and a 7.8 MB debug app, kept as the artifact `holon-deck-debug`. The first run failed on Windows, where the engine's file tools named a file with a backslash; fixed, and the next run passed. The app a runner builds has not been installed anywhere |
 
 ## What is built but not yet checked by anyone
 
@@ -172,9 +173,10 @@ tablet has run it:
   Android 8 to 15, a device with no speech service, the lite build on a 32-bit or x86
   device, a model on a phone's own processor and memory, hours in a pocket (what
   Android does to the app in the background), mobile data.
-- **Building the Android app anywhere but a Mac.** The scripts are written for macOS
-  and Linux; `.github/workflows/android.yml` is there to run the engine's tests on
-  Linux, macOS and Windows and to build the app on Linux, and has not run yet.
+- **Building the Android app on a machine of someone's own that is not a Mac.**
+  GitHub's Linux runner builds it on every push that touches it (above), and that
+  is the only Linux build so far; on Windows (through WSL) it has not been built
+  at all. The signed release build has only been made on the Mac.
 
 ## What is scaffolded
 

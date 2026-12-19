@@ -223,10 +223,13 @@ emulator has no account, so its mail, calendar and maps apps opened on their wel
 screens instead of the draft.
 
 Not run: **any real phone or tablet**; Android 8 to 15; a device without Google's
-speech service; a 32-bit or x86 device (lite build); building on Linux or Windows
-(the scripts are written for macOS and Linux; on Windows use WSL). The emulator's
-processor is the Mac's, so the on-device model's speed there says nothing about a
-phone.
+speech service; a 32-bit or x86 device (lite build); building on Windows (the
+scripts are written for macOS and Linux; on Windows use WSL). On Linux the debug
+app, model runner included, is built by GitHub's runner on each push
+(`.github/workflows/android.yml`, which also runs the engine's tests on Linux,
+macOS and Windows); that build has not been installed on a device, and nobody has
+built on a Linux machine of their own. The emulator's processor is the Mac's, so
+the on-device model's speed there says nothing about a phone.
 
 Known limits:
 
