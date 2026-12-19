@@ -116,7 +116,11 @@ try {
     if (-not $python) { exit $script:failed }
     $env:AMBIENT_PORT = "$port"
     $env:AMBIENT_BIND = '127.0.0.1'
-    $env:AMBIENT_HARNESS = 'http://127.0.0.1:1'
+    # Nothing is behind this deck. Asked who it is, the dashboard asks its harness and waits
+    # two seconds for an answer; a refused connection on Windows takes about that long, so
+    # the answer came as the asker gave up (run 50469500001 failed here). Let it ask itself:
+    # a quick 'no such page' is still 'no harness'.
+    $env:AMBIENT_HARNESS = $base
     $env:HOLON_TOKEN_FILE = Join-Path $scratch 'no-token'
     $env:HOLON_IDENTITY_FILE = Join-Path $scratch 'no-identity'
     $env:HOLON_SETTINGS_FILE = Join-Path $scratch 'settings.json'
@@ -126,7 +130,7 @@ try {
     $deck = Start-Process -FilePath $python.Source -ArgumentList ('"' + $server + '"') -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput (Join-Path $scratch 'deck.out') -RedirectStandardError (Join-Path $scratch 'deck.err')
     $up = Wait-For -Seconds 30 -Test {
-        try { return ((Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 -Uri "$base/identity").StatusCode -eq 200) } catch { return $false }
+        try { return ((Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 -Uri "$base/identity").StatusCode -eq 200) } catch { return $false }
     }
     $deckErr = ''
     if (-not $up -and (Test-Path -LiteralPath (Join-Path $scratch 'deck.err'))) { $deckErr = (Get-Content -LiteralPath (Join-Path $scratch 'deck.err') -Raw) }
