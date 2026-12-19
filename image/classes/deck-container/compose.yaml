@@ -88,7 +88,7 @@ services:
       HOLON_STT_URL: "${VOICE_URL:-}"
       HOLON_STT_NAME: "${VOICE_NAME:-}"
       # The look the dashboard wears until someone chooses one in the page.
-      HOLON_THEME: "${HOLON_THEME:-plain}"
+      HOLON_THEME: "${HOLON_THEME:-yako}"
     command: ["python3", "/opt/ambient/server.py"]
 
   voice:

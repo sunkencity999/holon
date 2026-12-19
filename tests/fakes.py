@@ -367,6 +367,11 @@ class FakePRE:
         if "!tool" in content:
             send({"type": "tool_call", "name": "bash", "args": {"command": "ls -la"}, "id": "tc_1", "status": "running"})
             send({"type": "tool_result", "id": "tc_1", "name": "bash", "output": "total 0\nfile", "status": "done"})
+        if "!fail" in content:
+            # A step that finished and did not work: PRE says both.
+            send({"type": "tool_call", "name": "screenshot", "args": {}, "id": "tc_f", "status": "running"})
+            send({"type": "tool_result", "id": "tc_f", "name": "screenshot", "status": "done", "failed": True,
+                  "output": "Error: screenshot is not possible here: PRE is running inside a container, which has no screen"})
         pieces = ["echo: "] + [w + " " for w in content.split(" ")]
         pieces[-1] = pieces[-1].rstrip(" ")
         if "!confirm" in content:

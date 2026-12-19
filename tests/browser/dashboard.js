@@ -9,7 +9,10 @@ const puppeteer = require(process.env.HOLON_PUPPETEER);
 const { spawn } = require("child_process");
 const http = require("http");
 const get = (url) => new Promise((res, rej) => http.get(url, (r) => { let b = ""; r.on("data", (c) => b += c); r.on("end", () => res(JSON.parse(b))); }).on("error", rej));
-const THEME = process.env.HOLON_DASH_THEME || "";       // run every check with the deck wearing this look
+// The deck under test starts in the look it ships; HOLON_DASH_THEME=plain
+// runs every check on the page with nothing on instead.
+const LOOK = process.env.HOLON_DASH_THEME || "yako";
+const THEME = LOOK === "plain" ? "" : LOOK;
 const results = [];
 const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok   " : "  FAIL ") + name + (ok || detail === undefined ? "" : "  → " + JSON.stringify(detail))); };
 
@@ -51,6 +54,12 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
     check("markdown bold becomes <strong>", await page.$$eval(".turn:not(.old) strong", (n) => n.map((x) => x.textContent)).then((a) => a.includes("bold")));
     check("tool call is visible", text.includes("⚙ bash  ls -la") && text.includes("↳ done: total 0"), text);
     check("stats line", /· standard · \d+ tokens · 42\.0 tok\/s · ctx 10%/.test(text), text);
+
+    // 2b. a step that finished without working is said to have failed
+    await say("picture !fail");
+    await until("listening");
+    const failedText = await page.$eval("#log", (n) => n.innerText);
+    check("a failed step is not shown as done", failedText.includes("↳ failed: Error: screenshot is not possible here") && !failedText.includes("↳ done: Error"), failedText);
     check("mind is named from the harness, not the route event", (await page.$eval("#mind", (n) => n.textContent)).includes("fake-mind") && !text.includes("pre-gemma4"));
 
     // 3. an approval shows its arguments and waits for a click
@@ -89,7 +98,7 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
     const last = await page.$$eval("#log .turn:not(.you)", (n) => n[n.length - 1].innerText.trim());
     const tail = (await page.$eval("#log", (n) => n.innerText)).slice(-60);
     check("stop cancels the turn", (await sent("cancel")).length === 1 && tail.includes("cancelled") && !last.includes("w59"), { cancels: (await sent("cancel")).length, last: last.slice(-80), tail });
-    check("only real utterances became messages", (await sent("message")).length === 4, (await sent("message")).map((m) => m.content));
+    check("only real utterances became messages", (await sent("message")).length === 5, (await sent("message")).map((m) => m.content));
 
     // 6. the talk key: hold, speak, let go
     const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -234,7 +243,7 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
     // A look is dress: the same page, the same parts, somewhere else on the screen.
     const worn = () => page.evaluate(() => document.body.dataset.theme || "plain");
     if (THEME) {
-      check("the deck starts in the look it was given", await worn() === THEME, await worn());
+      check("the deck starts in its look", await worn() === THEME, await worn());
       const parts = await page.evaluate(() => ["presence", "mic", "talkbar", "log", "f", "box", "go", "settings"].map((id) =>
         document.querySelectorAll("#" + id).length === 1 && !!document.getElementById(id).closest("#yk")));
       check("the look moved the page's parts and replaced none", parts.every(Boolean), parts);

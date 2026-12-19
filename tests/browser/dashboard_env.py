@@ -17,7 +17,8 @@ os.environ.update(AMBIENT_PRE_PORT=str(pre.port), AMBIENT_HARNESS=f"http://127.0
                   HOLON_TOKEN_FILE="/nonexistent", HOLON_IDENTITY_FILE="/nonexistent",
                   HOLON_STT_URL=ears.url, HOLON_STT_NAME="whisper.cpp · fake",
                   HOLON_SETTINGS_FILE=os.path.join(state, "settings.json"))
-if os.environ.get("HOLON_DASH_THEME"):          # the whole run, wearing a look
+os.environ.pop("HOLON_THEME", None)             # a deck nobody dressed: it starts in the look it ships
+if os.environ.get("HOLON_DASH_THEME"):          # or the whole run in the look that was asked for
     os.environ["HOLON_THEME"] = os.environ["HOLON_DASH_THEME"]
 import server
 httpd = server.serve(0, "127.0.0.1")

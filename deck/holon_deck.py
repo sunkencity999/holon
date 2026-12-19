@@ -888,7 +888,9 @@ class Deck:
         elif kind == "tool_result":
             with self.lock:
                 self.pending.pop(msg.get("id"), None)
-            status = msg.get("status") or "done"
+            # "done" only says the step finished. A harness that also says how
+            # it went (failed: true) is believed: a failed step is not "done".
+            status = "failed" if msg.get("failed") is True else (msg.get("status") or "done")
             first = _first_line(msg.get("output"))
             self._line(self.out.dim(f"    ↳ {status}" + (f": {first}" if first else "")))
         elif kind == "confirm_request":

@@ -89,6 +89,27 @@ In the dashboard, hold the talk key, speak, and let go: what you said is sent. T
 
 The harness binds to `127.0.0.1:7749` by default. That binding is sovereignty as a default, and it is also the whole of the access control: local PRE does not authenticate its clients, and the agent behind it can run shell commands. `--bind <addr>` publishes the harness on one more address beside loopback (a wired link to your own hub) and `--lan` on all of them; either hands that agent to anyone who can reach the port. Use them only on a wire you own end to end, or keep the default and bring a second device in through an SSH tunnel. The wire-you-own has a name, and the installer knows it: `--tailnet` publishes the harness on this machine's tailnet address and nowhere else — membership in the tailnet is the credential, and the tailscale daemon, not the deck, decides who holds it. See [`docs/ANDROID.md`](docs/ANDROID.md) for the second device this was made for.
 
+### Hands: the desktop of the machine it stands on
+
+A deck in a container has no screen. Ask it for a screenshot of your browser and all it can honestly say is that it has none. `--desktop` gives it the desktop of the computer it runs on:
+
+```sh
+./install.sh --desktop          # kept across re-installs; --no-desktop takes it back
+../../../holon desktop          # is the deck attached to this desktop, and what does this machine still need
+```
+
+It is PRE's **host bridge**: a small helper that runs on this machine, in your own session and at login, and connects *out* to the harness on `127.0.0.1` — nothing listens here for it. The agent's desktop tools (looking at windows, pressing an app's buttons by name, typing, screenshots, the clipboard, notifications) are carried out by the helper; everything else the agent does stays in its container. The two prove themselves to each other with a token that lives in the deck's data folder, readable by you alone — never in the image, never on a command line. The helper needs Node.js 18 or newer on this machine and nothing else; without it the deck still comes up and says how to get it.
+
+What the machine itself still has to allow differs by system, and the installer ends by saying exactly what is left — in the helper's own words:
+
+| This machine | What it needs |
+|---|---|
+| macOS | **Accessibility** and **Screen Recording** for Node (System Settings → Privacy & Security). The helper starts at login as a LaunchAgent, and macOS grants these per program. The Xcode Command Line Tools, for pressing buttons by name rather than by pixel. |
+| Linux desktop | `xdotool scrot wmctrl xclip libnotify-bin`, and `python3-gi gir1.2-atspi-2.0 at-spi2-core` for an app's own buttons and menus. The helper starts with your desktop session; installed over ssh it waits for your next login. A machine with no screen has no desktop to share. |
+| Windows (WSL) | The screen is Windows' own, so the helper runs on the Windows side with Node.js for Windows; the installer prints the command. Nobody has run this yet. |
+
+Risky steps — delete, send, pay, a password field — are asked about in the conversation first, and the machine's own rules (`~/.pre/computer.json`: apps never to touch, ask before every step; `~/.pre/host-bridge.json`: which desktop tools are offered at all) sit on your side of the bridge, where the container cannot change them. **Do not combine `--desktop` with `--lan` or `--bind` on a wire that is not wholly yours:** PRE has no login, so whoever reaches the harness can have the agent work your keyboard and pointer, and can answer its questions themselves. The installer says so, loudly.
+
 ### Opening it, and the look
 
 One command opens the deck. If the deck is down it starts it first; if it was never built it says so.
@@ -97,19 +118,40 @@ One command opens the deck. If the deck is down it starts it first; if it was ne
 ../../../holon             # the dashboard, full-screen, in a window of its own
 ../../../holon talk        # or talk to it in this terminal
 ../../../holon doctor      # what mind does this deck carry — and does a message come back?
-../../../holon look yako   # change what it wears (plain, yako); `holon look` says which
-../../../holon --help      # --window, --kiosk, --tab, --theme <name>, --dry-run; status, stop, install
+../../../holon look plain  # change what it wears (yako, plain); `holon look` says which
+../../../holon desktop     # can the deck see and operate this computer's desktop (after install --desktop)
+../../../holon app         # its icon among this machine's apps (the installer puts it there; see below)
+../../../holon --help      # --window, --kiosk, --tab, --theme <name>, --dry-run; status, start, stop, install
 ```
 
-Link it into your `PATH` (`ln -s "$PWD/../../../holon" ~/bin/holon`) and it is just `holon`. The window is a Chromium-family browser in app mode with a profile of its own (`~/.holon/browser`): it remembers that this one page may use the microphone, and nothing else about you. Without such a browser the page opens in your usual one; it is always at `http://127.0.0.1:7750`.
+Link it into your `PATH` (`ln -s "$PWD/../../../holon" ~/bin/holon`) and it is just `holon`. The window is a Chromium-family browser in app mode with a profile of its own (`~/.holon/browser`): it remembers that this one page may use the microphone, and nothing else about you. Without such a browser the page opens in your usual one; it is always at `http://127.0.0.1:7750`. One window is enough — two would be two conversations with the same mind — so when the deck's window is already open, `holon` brings it to the front instead.
 
-The dashboard is plain until you dress it. **夜光 (yakō, "night glow")** is the look this deck ships: a late-1980s anime cockpit — phosphor on near-black, scanlines, dot-matrix kanji beside the English. Presence is the centrepiece: one large ring that turns while the deck waits, follows your voice while it hears, sweeps while the mind works, and stands behind hazard stripes while an approval waits. The ring is also the talk button — hold it, or the talk key, and speak. Around it are the deck's own measurements: its mind and how full the context is, the link and the last turn's speed, its ears, its body.
+**An icon for it.** The installer also puts the deck among the machine's apps, so it opens like any other program and can be the thing you live in. The icon is the same command underneath: the deck is started if it is down, opened in its window, and brought forward if that window is already open.
+
+| Where | What you get |
+|---|---|
+| macOS | `Holon.app` in `~/Applications`: Launchpad, Spotlight, and the Dock if you drag it there. The deck's window belongs to the browser that draws it, so while it is open the Dock shows that browser's icon for it; click Holon to come back to it. |
+| Linux desktop | "Holon" in the app launcher (`~/.local/share/applications/holon.desktop`, icons in `~/.local/share/icons/hicolor`). The window carries the entry's class, so it sits under the deck's icon; right-click for *Open in a Window* and *Stop the Deck*. Bringing an open window forward needs `wmctrl` or `xdotool`, and X11: a Wayland session keeps windows from each other, and a second click only says the window is open. |
+| Windows (WSL) | "Holon" in the Start menu and on the Desktop. The deck runs in WSL and its window is a Windows browser's, so the shortcut runs a small PowerShell script (copied to `%LOCALAPPDATA%\Holon`) that starts the deck through `wsl.exe` — and Docker Desktop first, if it is closed — and opens the window. **Nobody has run this yet.** |
 
 ```sh
-./install.sh --theme yako       # a deck that starts in the look
+../../../holon app             # put the icon there again, or refresh it
+../../../holon app --window    # have it open the deck in a window rather than full-screen (remembered)
+../../../holon app --remove    # take it away;  ./install.sh --no-app  builds a deck without one
 ```
 
-or choose it under *settings* in the page, or try it for one load with `http://127.0.0.1:7750/?theme=yako`. The deck keeps the choice, not the browser.
+An icon has no terminal, so what goes wrong is said in a dialog — a deck that was never built, Docker not installed — and holon's own words are kept in `~/.holon/logs/app.log`. The picture is the look's presence ring; `node app/make-icons.js` redraws every size and format from the drawing in that file.
+
+A deck starts in **夜光 (yakō, "night glow")**, the look it ships: a late-1980s anime cockpit — phosphor on near-black, scanlines, dot-matrix kanji beside the English. Presence is the centrepiece: one large ring that turns while the deck waits, follows your voice while it hears, sweeps while the mind works, and stands behind hazard stripes while an approval waits. The ring is also the talk button — hold it, or the talk key, and speak. Around it are the deck's own measurements: its mind and how full the context is, the link and the last turn's speed, its ears, its body.
+
+Underneath is the plain page, which is the whole deck: a look moves its parts and never changes what they do. To have it with nothing on:
+
+```sh
+../../../holon look plain       # this deck, from now on — the deck keeps the choice
+./install.sh --theme plain      # or a deck that starts that way
+```
+
+or choose under *settings* in the page, or try one for a single load with `http://127.0.0.1:7750/?theme=plain`. The deck keeps the choice, not the browser, and a choice made in the page or with `holon look` outlasts a rebuild; the installer's `--theme` only says what a deck wears until someone chooses. A deck that cannot wear its look (the files are gone, or one could not be written into the page safely) is the plain page.
 
 Two rules hold for any look. **It is dress:** the page underneath is the whole deck, and a look moves its parts and draws around them — the test suite runs every dashboard check a second time with the look on. **It shows only what was measured:** every figure on screen is one the deck measured or the harness reported, a dash stands where nothing was, and `ALL SYSTEMS NOMINAL` appears only when the link is up, the mind answered and the ears are there. A look is a stylesheet and an optional script in [`ambient/themes/`](image/classes/deck-container/ambient/themes/), written into the page when it is served, so the page still fetches nothing — no fonts, no images; the type is your machine's own. It runs with the page's privileges: add only looks you would trust with the approve button.
 
@@ -137,7 +179,7 @@ It speaks the harness's WebSocket protocol directly. Replies stream as text; too
 python3 -m unittest discover -s tests
 ```
 
-Standard library only. The suite stands up a fake harness and a fake inference engine and drives the real client, the real installer (`--dry-run`, under macOS's bash 3.2), the launcher (with a stand-in for docker and for the browser), the mind probe, and the dashboard server against them. If `node`, `puppeteer-core` and Chrome are on the machine, it also drives the dashboard page in a real browser — twice: plain, and wearing its look.
+Standard library only. The suite stands up a fake harness and a fake inference engine and drives the real client, the real installer (`--dry-run`, under macOS's bash 3.2), the launcher (with a stand-in for docker and for the browser), the icon's installer for each system (in folders of its own: nothing is put among your apps), the mind probe, and the dashboard server against them. If `node`, `puppeteer-core` and Chrome are on the machine, it also drives the dashboard page in a real browser — twice: as a deck starts, wearing its look, and plain. If PowerShell 7 is there, the Windows scripts are parsed and run in their say-what-you-would-do mode.
 
 ## Credits so far
 

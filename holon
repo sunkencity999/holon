@@ -2,15 +2,23 @@
 # ─────────────────────────────────────────────────────────────────────
 # holon — open the deck.
 #
-#   holon                  bring the deck up if it is down, and open it full-screen
+#   holon                  bring the deck up if it is down, and open it full-screen;
+#                          if its window is already open, bring that to the front
 #   holon talk [words…]    talk to it in this terminal instead
 #   holon doctor           check it, end to end
-#   holon look [name]      say which look it wears, or change it (plain, yako)
+#   holon look [name]      say which look it wears, or change it (yako, plain)
 #   holon status           is it up, and where
+#   holon desktop          can the deck see and operate this computer's desktop,
+#                          and what this machine still needs for that
+#   holon start            bring the deck up and open nothing
 #   holon stop             stop its containers (holon starts them again)
+#   holon app […]          put the deck's icon among this machine's apps, or take it
+#                          away (--remove); --window, --kiosk, --tab choose how the
+#                          icon opens it
 #   holon install […]      build or rebuild it (the class installer; see its --help)
 #
 # Opening:
+#   --fullscreen       full-screen in a window of its own (what holon does unasked)
 #   --window           a window of its own, not full-screen
 #   --kiosk            full-screen with no way out but closing it — a deck with no desktop
 #   --tab              in your usual browser instead
@@ -24,6 +32,7 @@
 #
 # Env: HOLON_BROWSER  HOLON_HOME (~/.holon)
 #      HOLON_WAIT (90: seconds to wait for a deck that is starting)
+#      HOLON_OS (Darwin, Linux: act as on that system; for tests)
 #
 # Written for bash 3.2, because that is what macOS ships.
 # ─────────────────────────────────────────────────────────────────────
@@ -42,6 +51,11 @@ CLASS_DIR="${HOLON_CLASS_DIR:-$ROOT/image/classes/deck-container}"
 BUILD="$CLASS_DIR/.build"
 HOLON_HOME="${HOLON_HOME:-$HOME/.holon}"
 WAIT="${HOLON_WAIT:-90}"
+OS="${HOLON_OS:-$(uname -s)}"
+# The class the deck's window carries on Linux: the app entry names the same
+# one (StartupWMClass), so the window sits under the deck's icon, and it is how
+# an open window is found again.
+WM_CLASS="holon-deck"
 
 say()  { echo "[holon] $*"; }
 die()  { echo "[holon] $*" >&2; exit 1; }
@@ -51,6 +65,7 @@ case "$WAIT" in ""|*[!0-9]*) die "HOLON_WAIT must be a number of seconds: $WAIT"
 MODE="fullscreen" THEME="" DRY_RUN=0 CMD=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --fullscreen) MODE="fullscreen"; shift ;;
     --window)  MODE="window"; shift ;;
     --kiosk)   MODE="kiosk"; shift ;;
     --tab)     MODE="tab"; shift ;;
@@ -58,7 +73,7 @@ while [[ $# -gt 0 ]]; do
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help|help) usage; exit 0 ;;
     open)      [[ -z "$CMD" ]] || die "unknown argument: $1 (try --help)"; CMD="open"; shift ;;
-    talk|doctor|look|status|stop|install)
+    talk|doctor|look|status|start|stop|install|desktop|app)
                [[ -z "$CMD" ]] || die "unknown argument: $1 (try --help)"; CMD="$1"; shift; break ;;
     *) die "unknown argument: $1 (try --help)" ;;
   esac
@@ -90,7 +105,7 @@ docker_ready() {
   command -v docker >/dev/null 2>&1 || die "the deck runs in Docker, and docker is not on this machine's PATH."
   docker info >/dev/null 2>&1 && return 0
   # On a Mac the engine is an app that may simply not be open yet.
-  if [[ "$(uname -s)" == "Darwin" && -d /Applications/Docker.app ]]; then
+  if [[ "$OS" == "Darwin" && -d /Applications/Docker.app ]]; then
     say "Docker Desktop is not running — starting it ..."
     open -ga Docker || true
     local waited=0
@@ -127,7 +142,7 @@ find_browser() {
     [[ -n "$BROWSER" ]] || die "HOLON_BROWSER names nothing that is here: $HOLON_BROWSER"
     return 0
   fi
-  if [[ "$(uname -s)" == "Darwin" ]]; then
+  if [[ "$OS" == "Darwin" ]]; then
     for name in "Google Chrome" "Chromium" "Brave Browser" "Microsoft Edge" "Vivaldi"; do
       for base in /Applications "$HOME/Applications"; do
         if [[ -d "$base/$name.app" ]]; then BROWSER="$base/$name.app"; return 0; fi
@@ -141,8 +156,45 @@ find_browser() {
   return 1
 }
 
+# The deck's window, if one is open: the browser's own process for the deck's
+# profile (its helpers carry --type=… and are not it).
+window_pid() {
+  # The profile is handed to awk in its environment, not its arguments, so
+  # nothing in this pipeline can be taken for the window. Finding none is not
+  # a failure (pipefail).
+  ps -A -ww -o pid=,args= 2>/dev/null | NEEDLE="--user-data-dir=$1" awk '
+    { at = index($0, ENVIRON["NEEDLE"]) }
+    at && !index($0, "--type=") {
+      after = substr($0, at + length(ENVIRON["NEEDLE"]), 1)     # …/browser, not …/browser-old
+      if (after == "" || after == " ") { print $1; exit }
+    }' || true
+}
+# Bring that window to the front. Fails where this machine gives no way to.
+raise_window() {
+  local pid="$1" id
+  if [[ "$OS" == "Darwin" ]]; then
+    command -v osascript >/dev/null 2>&1 || return 1
+    # AppKit is asked directly: no Apple events, so no permission is asked for.
+    osascript -l JavaScript -e 'ObjC.import("AppKit");
+      function run(argv) {
+        var app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(parseInt(argv[0], 10));
+        return (!app.isNil() && app.activateWithOptions(3)) ? "raised" : "no";
+      }' "$pid" 2>/dev/null | grep -q '^raised$'
+    return
+  fi
+  [[ -n "${DISPLAY:-}" ]] || return 1            # a Wayland session keeps windows from each other
+  if command -v wmctrl >/dev/null 2>&1; then
+    wmctrl -x -a "$WM_CLASS" >/dev/null 2>&1
+  elif command -v xdotool >/dev/null 2>&1; then
+    id="$(xdotool search --class "$WM_CLASS" 2>/dev/null | tail -n 1)"
+    [[ -n "$id" ]] && xdotool windowactivate "$id" >/dev/null 2>&1
+  else
+    return 1
+  fi
+}
+
 open_deck() {
-  local url="$BASE/" profile="$HOLON_HOME/browser" state="up" how
+  local url="$BASE/" profile="$HOLON_HOME/browser" state="up" how pid
   [[ -z "$THEME" ]] || url="$url?theme=$THEME"
   if ! answers; then
     installed || not_installed
@@ -160,7 +212,7 @@ open_deck() {
   [[ "$state" == "up" ]] || ensure_up
 
   if [[ "$MODE" == "tab" ]]; then
-    if [[ "$(uname -s)" == "Darwin" ]]; then open "$url"
+    if [[ "$OS" == "Darwin" ]]; then open "$url"
     elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$url" >/dev/null 2>&1 &
     else say "open this in a browser:  $url"; exit 0
     fi
@@ -169,13 +221,19 @@ open_deck() {
   fi
 
   # One window is enough: two would be two conversations with the same mind.
-  if command -v pgrep >/dev/null 2>&1 && pgrep -f -- "--user-data-dir=$profile" >/dev/null 2>&1; then
-    say "the deck's window is already open. (Close it and run holon again for a fresh one.)"
+  pid="$(window_pid "$profile")"
+  if [[ -n "$pid" ]]; then
+    if raise_window "$pid"; then
+      say "the deck's window is already open — brought to the front."
+    else
+      say "the deck's window is already open. (Close it and run holon again for a fresh one.)"
+    fi
     exit 0
   fi
   mkdir -p "$profile"
   local flags
   flags=("--app=$url" "--user-data-dir=$profile" "--no-first-run" "--no-default-browser-check")
+  [[ "$OS" == "Darwin" ]] || flags+=("--class=$WM_CLASS")
   case "$MODE" in
     fullscreen) flags+=("--start-fullscreen"); how="full-screen" ;;
     kiosk)      flags+=("--kiosk"); how="as a kiosk" ;;
@@ -219,9 +277,34 @@ status() {
   else
     not_installed
   fi
+  if installed && [[ "$(env_of HOLON_DESKTOP off)" == "on" ]]; then
+    say "desktop: shared with the deck (holon desktop says how it stands)"
+  fi
   if installed && command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     (cd "$BUILD" && docker compose ps) || true
   fi
+}
+
+# The deck's hands on this computer: PRE's host bridge, set up by
+# `holon install --desktop`. The helper itself says what this body still needs
+# (permissions on a Mac, a few programs on a Linux desktop).
+desktop() {
+  installed || not_installed
+  local helper="$BUILD/web/pre-host-bridge.js" node="${HOLON_HOST_NODE-$(command -v node 2>/dev/null || true)}"
+  [[ -f "$helper" ]] || die "this deck was built before it could share a desktop. Rebuild it:  $ROOT/holon install --desktop"
+  if [[ "$(env_of HOLON_DESKTOP off)" != "on" ]]; then
+    say "this deck does not share this computer's desktop: its agent works inside its container."
+    say "To share it:  $ROOT/holon install --desktop"
+    return 0
+  fi
+  [[ -n "$node" ]] || die "the desktop helper needs Node.js (18 or newer), and node is not on this machine's PATH."
+  # Anything after `holon desktop` goes to the helper as it is: --stop, --status --json, ...
+  if [[ $# -gt 0 ]]; then exec "$node" "$helper" "$@"; fi
+  local attached=0
+  "$node" "$helper" --status && attached=1
+  echo ""
+  "$node" "$helper" --check || attached=0
+  [[ $attached -eq 1 ]]
 }
 
 case "$CMD" in
@@ -230,6 +313,12 @@ case "$CMD" in
   doctor)  exec python3 "$ROOT/deck/holon_deck.py" --doctor "$@" ;;
   look)    look "$@" ;;
   status)  [[ $# -eq 0 ]] || die "holon status takes no arguments"; status ;;
+  desktop) desktop "$@" ;;
+  start)   [[ $# -eq 0 ]] || die "holon start takes no arguments"
+           ensure_up
+           say "the deck is up:  $BASE/" ;;
+  app)     [[ -x "$ROOT/app/install-app.sh" ]] || die "this copy of holon has no app/install-app.sh"
+           exec "$ROOT/app/install-app.sh" "$@" ;;
   stop)    [[ $# -eq 0 ]] || die "holon stop takes no arguments"
            installed || not_installed
            docker_ready

@@ -11,7 +11,8 @@ deck's few interface settings, and carries speech to the deck's ears.
 The page has one look of its own — plain — and may wear another: a theme is
 a stylesheet and an optional script in themes/, written into the page when
 it is served. A theme changes how the deck looks, never what it does: the
-plain page underneath is the whole deck, and stays the default.
+plain page underneath is the whole deck. A deck starts in 夜光 (yako), the
+look it ships, and falls back to plain whenever that cannot be worn.
 
 It answers only to its own machine. Requests whose Host header is not a
 loopback name are refused — that is what stops a page elsewhere on the web
@@ -44,7 +45,8 @@ Env:
                        whisper.cpp ignores it)
   HOLON_SETTINGS_FILE  where settings live (default /var/lib/holon/settings.json)
   HOLON_THEME          the look a deck starts with, until someone chooses one
-                       in the page (default plain)
+                       in the page (default yako; plain if this deck has no
+                       such look)
   HOLON_TOKEN_FILE     bearer token file; only matters if the harness enforces one
   HOLON_IDENTITY_FILE  the deck's self-description (default ~/.pre/holon-deck.json)
 """
@@ -77,6 +79,7 @@ SESSION = "web:general"  # the harness's default conversation — shared with it
 THEME_DIR = os.path.join(HERE, "themes")
 THEME_NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")
 PLAIN = "plain"          # the page as it is, with nothing added
+STARTS_IN = "yako"       # what a deck wears when nobody has said: the look it ships
 
 # A minute of 16 kHz mono speech is under 2 MiB; nothing longer is a
 # push-to-talk utterance.
@@ -157,8 +160,14 @@ def themes():
 
 
 def default_theme():
+    """The look a deck wears until someone chooses one: the installer's
+    (HOLON_THEME) when this deck carries it, else the look it ships, else
+    plain — which is always here."""
+    looks = themes()
     name = os.environ.get("HOLON_THEME", "").strip().lower()
-    return name if name in themes() else PLAIN
+    if name in looks:
+        return name
+    return STARTS_IN if STARTS_IN in looks else PLAIN
 
 
 def theme_parts(name):

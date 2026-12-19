@@ -101,6 +101,14 @@ class Conversation(DeckCase):
         self.assertIn("⚙ bash  ls -la", self.text)
         self.assertIn("↳ done: total 0", self.text)
 
+    def test_a_step_that_failed_is_not_shown_as_done(self):
+        deck = self.up()
+        deck.handle_line("take a picture !fail")
+        self.settle()
+        self.assertIn("⚙ screenshot", self.text)
+        self.assertIn("↳ failed: Error: screenshot is not possible here", self.text)
+        self.assertNotIn("↳ done: Error", self.text)
+
     def test_reasoning_stream_can_be_shown(self):
         deck = self.up(show_thinking=True)
         deck.handle_line("!think about it")

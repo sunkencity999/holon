@@ -68,6 +68,8 @@ class Installer(unittest.TestCase):
             # A fixed body — a Mac with Docker Desktop — so no decision under
             # test depends on the machine the tests happen to run on.
             **MAC,
+            # ... nor on whether this machine's own deck shares its desktop.
+            "HOLON_HOST_DESKTOP": "no",
         }
         for name, port in (ports or {}).items():
             full[f"HOLON_{name.upper()}_PORT"] = str(port)
@@ -142,6 +144,102 @@ class Installer(unittest.TestCase):
         code, plan, out = self.plan("--tailnet", "--lan", env=self.fake_tailscale())
         self.assertNotEqual(code, 0)
         self.assertIn("choose one", out)
+
+    # ── --desktop: the deck's hands on the computer it runs on ──
+
+    def fake_node(self, version="v20.11.0", new_enough=True):
+        """A stand-in node: answers the version questions and nothing else."""
+        bindir = os.path.join(self.tmp, "bin")
+        os.makedirs(bindir, exist_ok=True)
+        path = os.path.join(bindir, "node")
+        with open(path, "w") as f:
+            f.write(f'#!/bin/sh\ncase "$1" in -e) exit {0 if new_enough else 1} ;; --version) echo {version} ;; esac\n')
+        os.chmod(path, 0o755)
+        return {"HOLON_HOST_NODE": path}
+
+    def test_the_deck_gets_an_icon_unless_refused(self):
+        code, plan, out = self.plan()
+        self.assertEqual((code, plan["app"]), (0, "on"), out)
+        self.assertIn("icon:      Holon, among this machine's apps", out)
+        code, plan, out = self.plan("--no-app")
+        self.assertEqual((code, plan["app"]), (0, "off"), out)
+        self.assertIn("icon:      none; one that holon put there is taken away", out)
+        # A dry run puts nothing anywhere.
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "Applications")))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, ".holon")))
+
+    def test_the_desktop_is_not_shared_unless_asked(self):
+        code, plan, out = self.plan()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["desktop"], "off")
+        self.assertIn("desktop:   not shared (--desktop", out)
+        self.assertNotIn("keyboard and pointer", out)
+
+    def test_desktop_shares_this_computers_screen_through_the_host_bridge(self):
+        token = os.path.join(CLASS, "data", "pre", "host-bridge-token")
+        before = os.path.exists(token)
+        code, plan, out = self.plan("--desktop", env=self.fake_node())
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["desktop"], "on")
+        self.assertIn("this computer's, through PRE's host bridge (Node.js v20.11.0, started at login)", out)
+        self.assertNotIn("keyboard and pointer", out)       # loopback only: nothing to warn about
+        self.assertEqual(os.path.exists(token), before)      # a dry run makes no token
+
+    def test_desktop_without_node_is_explained_for_the_body_and_stops_nothing(self):
+        code, plan, out = self.plan("--desktop", env={"HOLON_HOST_NODE": ""})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["desktop"], "blocked")
+        self.assertIn("Node.js is not on this machine", out)
+        self.assertIn("brew install node", out)
+        code, plan, out = self.plan("--desktop", env={**LINUX_PC, "HOLON_HOST_NODE": ""})
+        self.assertEqual(plan["desktop"], "blocked", out)
+        self.assertNotIn("brew", out)
+        self.assertIn("nodejs", out)
+
+    def test_a_node_too_old_for_the_helper_is_said_so(self):
+        code, plan, out = self.plan("--desktop", env=self.fake_node(version="v16.20.2", new_enough=False))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["desktop"], "blocked")
+        self.assertIn("older than 18", out)
+
+    def test_a_shared_desktop_is_kept_across_installs_until_taken_back(self):
+        kept = {**self.fake_node(), "HOLON_HOST_DESKTOP": "yes"}
+        code, plan, out = self.plan(env=kept)
+        self.assertEqual(plan["desktop"], "on", out)
+        self.assertIn("kept from the last install", out)
+        code, plan, out = self.plan("--no-desktop", env=kept)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["desktop"], "off")
+        self.assertIn("the helper and its token will be removed", out)
+
+    def test_desktop_and_no_desktop_refuse_each_other(self):
+        for args in (("--desktop", "--no-desktop"), ("--no-desktop", "--desktop")):
+            code, _, out = self.plan(*args)
+            self.assertNotEqual(code, 0)
+            self.assertIn("choose one: --desktop or --no-desktop", out)
+
+    def test_a_shared_desktop_on_a_published_harness_is_loud(self):
+        # Beyond loopback, "the agent's container" stops being the limit of
+        # what a stranger on the wire can reach.
+        code, plan, out = self.plan("--desktop", "--lan", env=self.fake_node())
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["desktop"], "on")
+        self.assertIn("⚠ --desktop, with the harness published on 0.0.0.0:7749", out)
+        self.assertIn("keyboard and pointer", out)
+        self.assertIn("answer the agent's \"allow this", out)
+        code, plan, out = self.plan("--desktop", "--tailnet", env={**self.fake_node(), **self.fake_tailscale()})
+        self.assertEqual(code, 0, out)
+        self.assertIn("⚠ --desktop, with the harness published on 100.64.0.7:7749", out)
+        # Published, but nothing shared: only the older warning.
+        code, plan, out = self.plan("--lan")
+        self.assertNotIn("keyboard and pointer", out)
+
+    def test_under_wsl_the_helper_belongs_on_the_windows_side(self):
+        code, plan, out = self.plan("--desktop", env={**LINUX_PC, "HOLON_HOST_OS": "WSL", **self.fake_node()})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(plan["os"], "wsl")
+        self.assertEqual(plan["desktop"], "windows")
+        self.assertIn("on the Windows side", out)
 
     def test_ollama_model_is_found(self):
         # Ollama's /api/tags has "name", not "id" — the old probe never got one.
@@ -447,19 +545,22 @@ class Installer(unittest.TestCase):
 
     def test_a_deck_can_be_installed_wearing_a_look(self):
         code, plan, out = self.plan("--engine", "none")
-        self.assertEqual((code, plan["theme"]), (0, "plain"), out)        # plain unless asked
-        code, plan, out = self.plan("--engine", "none", "--theme", "yako")
-        self.assertEqual((code, plan["theme"]), (0, "yako"), out)
+        self.assertEqual((code, plan["theme"]), (0, "yako"), out)         # the look the deck ships, unless asked
         self.assertIn("look:      yako", out)
-        code, plan, out = self.plan("--engine", "none", env={"HOLON_THEME": "yako"})
-        self.assertEqual((code, plan["theme"]), (0, "yako"), out)
+        code, plan, out = self.plan("--engine", "none", "--theme", "plain")
+        self.assertEqual((code, plan["theme"]), (0, "plain"), out)        # the page with nothing on is still a choice
+        self.assertIn("look:      plain", out)
+        code, plan, out = self.plan("--engine", "none", env={"HOLON_THEME": "plain"})
+        self.assertEqual((code, plan["theme"]), (0, "plain"), out)
+        code, plan, out = self.plan("--engine", "none", "--theme", "yako", env={"HOLON_THEME": "plain"})
+        self.assertEqual((code, plan["theme"]), (0, "yako"), out)         # the flag over the environment
         for bad in ("neon", "../yako", "Yako", "yako.css", ""):
             code, _, out = self.plan("--engine", "none", "--theme", bad)
             self.assertEqual(code, 1, bad)
             self.assertIn("this deck has: plain, yako", out, bad)         # the refusal says what there is
         # What the installer writes down is what the dashboard is started with.
         with open(os.path.join(CLASS, "compose.yaml")) as f:
-            self.assertIn('HOLON_THEME: "${HOLON_THEME:-plain}"', f.read())
+            self.assertIn('HOLON_THEME: "${HOLON_THEME:-yako}"', f.read())
         with open(os.path.join(CLASS, "install.sh")) as f:
             self.assertIn("\nHOLON_THEME=$THEME\n", f.read())
 
@@ -490,6 +591,226 @@ class Installer(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("docker") and subprocess.run(
     ["docker", "compose", "version"], capture_output=True).returncode == 0, "needs docker compose")
+class DesktopInstall(unittest.TestCase):
+    """--desktop for real, on stand-ins: the installer itself runs to the end
+    in a copy of the class directory, with a docker that agrees to everything,
+    a harness that only answers the health check, and a node that writes down
+    what it was asked — PRE's host bridge has tests of its own, in PRE."""
+
+    def setUp(self):
+        import http.server
+        self.tmp = tempfile.mkdtemp(prefix="holon-desktop-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        # A repo of our own: the class directory, and the one file it takes from outside it.
+        self.cls = os.path.join(self.tmp, "repo", "image", "classes", "deck-container")
+        shutil.copytree(CLASS, self.cls, ignore=shutil.ignore_patterns(".build", "data", "models", "__pycache__"))
+        os.makedirs(os.path.join(self.tmp, "repo", "deck"))
+        shutil.copy(os.path.join(ROOT, "deck", "holon_deck.py"), os.path.join(self.tmp, "repo", "deck"))
+        # A PRE checkout with just enough in it to be staged.
+        web = os.path.join(self.tmp, "pre", "web")
+        os.makedirs(web)
+        for name in ("server.js", "pre-host-bridge.js"):
+            with open(os.path.join(web, name), "w") as f:
+                f.write("// stand-in\n")
+        self.bin = os.path.join(self.tmp, "bin")
+        os.makedirs(self.bin)
+        with open(os.path.join(self.bin, "docker"), "w") as f:
+            f.write("#!/bin/sh\nexit 0\n")
+        os.chmod(os.path.join(self.bin, "docker"), 0o755)
+        # node: one line per call in node.asked; what it answers is set per test.
+        self.asked = os.path.join(self.tmp, "node.asked")
+        self.node = os.path.join(self.bin, "node")
+        with open(self.node, "w") as f:
+            f.write(f'''#!/bin/sh
+case "$1" in -e) exit 0 ;; --version) echo v20.11.0; exit 0 ;; esac
+echo "$*" >> "{self.asked}"
+case "$2" in
+  --install) echo "Starts at login: /somewhere/com.pre.host-bridge.plist"; echo "Started." ;;
+  --status)  if [ "$3" = "--json" ]; then
+               if [ "${{FAKE_ATTACHED:-1}}" = "1" ]; then echo '{{"connected":true,"desktop":{{"where":"host","label":"macOS 15.5","computer":"elements"}}}}'; exit 0; fi
+               echo '{{"connected":false,"desktop":null}}'; exit 1
+             fi
+             echo "  Helper:           not running"; exit 1 ;;
+  --check)   if [ "${{FAKE_READY:-1}}" = "1" ]; then echo "Ready: a PRE server with this bridge's token can see and operate this desktop."; exit 0; fi
+             echo "  Accessibility:      NOT allowed"; echo "To do:"; echo "  - Accessibility — System Settings → Privacy & Security → Accessibility"; exit 1 ;;
+esac
+exit 0
+''')
+        os.chmod(self.node, 0o755)
+
+        class Health(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200 if self.path == "/api/health" else 404)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+            def log_message(self, *a):
+                pass
+
+        self.harness = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Health)
+        self.port = self.harness.server_address[1]
+        threading.Thread(target=self.harness.serve_forever, daemon=True).start()
+        self.addCleanup(self.harness.server_close)
+        self.addCleanup(self.harness.shutdown)
+        self.token = os.path.join(self.cls, "data", "pre", "host-bridge-token")
+        self.helper = os.path.join(self.cls, ".build", "web", "pre-host-bridge.js")
+
+    def install(self, *args, **env):
+        full = {
+            "PATH": self.bin + os.pathsep + os.environ["PATH"], "HOME": self.tmp,
+            "PRE_SRC": os.path.join(self.tmp, "pre"), "MODEL_DIR": os.path.join(self.tmp, "models"),
+            "PRE_WEB_PORT": str(self.port), "AMBIENT_PORT": "1", "HOLON_PROBE_TIMEOUT": "1",
+            "HOLON_OLLAMA_PORT": DEAD_PORT, "HOLON_LMSTUDIO_PORT": DEAD_PORT, "HOLON_LLAMACPP_PORT": DEAD_PORT,
+            "HOLON_HOST_NODE": self.node, "HOLON_DESKTOP_WAIT": "1", **MAC, **env,
+        }
+        r = subprocess.run([BASH, os.path.join(self.cls, "install.sh"), "--no-voice", *args],
+                           capture_output=True, text=True, env=full, stdin=subprocess.DEVNULL, timeout=120)
+        return r.returncode, r.stdout + r.stderr
+
+    def asked_of_node(self):
+        try:
+            with open(self.asked) as f:
+                return f.read().splitlines()
+        except FileNotFoundError:
+            return []
+
+    def env_file(self):
+        with open(os.path.join(self.cls, ".build", ".env")) as f:
+            return f.read()
+
+    def test_desktop_makes_a_token_starts_the_helper_and_says_what_the_deck_now_has(self):
+        code, out = self.install("--desktop")
+        self.assertEqual(code, 0, out)
+        # One token, in the folder the container sees as ~/.pre, for its owner's eyes only.
+        with open(self.token) as f:
+            token = f.read()
+        self.assertRegex(token, r"^[0-9a-f]{64}$")
+        self.assertEqual(os.stat(self.token).st_mode & 0o777, 0o600)
+        # It is never printed and never an argument: the helper is told where it is.
+        asked = self.asked_of_node()
+        self.assertNotIn(token, out)
+        self.assertNotIn(token, "\n".join(asked))
+        self.assertNotIn(token, self.env_file())
+        self.assertIn(f"{self.helper} --install --url http://127.0.0.1:{self.port} --token-file {self.token}", asked)
+        self.assertIn("HOLON_DESKTOP=on", self.env_file())
+        self.assertIn("│ desktop:  this computer's (macOS 15.5)", out)
+        self.assertIn("✓ the agent can see it and operate it", out)
+        self.assertIn("holon desktop", out)
+        self.assertNotIn("one more step", out)
+
+    def test_a_reinstall_keeps_the_desktop_and_its_token_and_restarts_the_helper_on_the_new_code(self):
+        self.assertEqual(self.install("--desktop")[0], 0)
+        with open(self.token) as f:
+            token = f.read()
+        os.remove(self.asked)
+        code, out = self.install()                       # no flag: as the last install left it
+        self.assertEqual(code, 0, out)
+        with open(self.token) as f:
+            self.assertEqual(f.read(), token)
+        asked = self.asked_of_node()
+        # Asked to leave before its files are replaced; started again after.
+        self.assertEqual(asked[0], f"{self.helper} --stop")
+        self.assertTrue(any(" --install " in line for line in asked[1:]), asked)
+        self.assertIn("HOLON_DESKTOP=on", self.env_file())
+
+    def test_no_desktop_takes_it_back(self):
+        self.assertEqual(self.install("--desktop")[0], 0)
+        os.remove(self.asked)
+        code, out = self.install("--no-desktop")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(os.path.exists(self.token))
+        self.assertIn(f"{self.helper} --uninstall", self.asked_of_node())
+        self.assertFalse(any(" --install " in line for line in self.asked_of_node()))
+        self.assertIn("HOLON_DESKTOP=off", self.env_file())
+        self.assertIn("│ desktop:  not shared", out)
+
+    # ── the icon ──
+
+    def app_installer(self, code=0, says=""):
+        """A stand-in for app/install-app.sh in this repo of our own: writes
+        down what it was asked, and with what."""
+        log = os.path.join(self.tmp, "app.asked")
+        path = os.path.join(self.tmp, "repo", "app", "install-app.sh")
+        os.makedirs(os.path.dirname(path))
+        with open(path, "w") as f:
+            f.write(f'#!/bin/sh\necho "$* :: class=$HOLON_CLASS_DIR port=$AMBIENT_PORT" >> "{log}"\n'
+                    f'[ -z "{says}" ] || echo "{says}" >&2\nexit {code}\n')
+        os.chmod(path, 0o755)
+        return log
+
+    def test_the_icon_is_put_among_this_machines_apps_once_the_deck_is_up(self):
+        log = self.app_installer()
+        code, out = self.install()
+        self.assertEqual(code, 0, out)
+        with open(log) as f:
+            self.assertEqual(f.read().splitlines(), [f"--quiet :: class={self.cls} port=1"])
+        self.assertIn("│           or its icon: Holon, among this machine's apps", out)
+        # Refused: the one that is there is taken away, and nothing is said of an icon.
+        code, out = self.install("--no-app")
+        self.assertEqual(code, 0, out)
+        with open(log) as f:
+            self.assertEqual(f.read().splitlines()[-1].split(" :: ")[0], "--remove --quiet")
+        self.assertNotIn("its icon", out)
+
+    def test_an_icon_that_cannot_be_placed_is_said_and_is_not_the_decks_failure(self):
+        self.app_installer(code=1, says="[holon] app: cannot create /somewhere/Applications")
+        code, out = self.install()
+        self.assertEqual(code, 0, out)
+        self.assertIn("✗ its icon could not be put among this machine's apps", out)
+        self.assertIn("cannot create /somewhere/Applications", out)   # its own words
+        self.assertIn("holon app", out)                               # and how to try again
+
+    def test_a_copy_of_holon_without_the_app_folder_installs_as_before(self):
+        code, out = self.install()                                    # this repo of our own has no app/
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("icon", out)
+
+    def test_without_the_option_nothing_of_the_desktop_is_touched(self):
+        code, out = self.install()
+        self.assertEqual(code, 0, out)
+        self.assertFalse(os.path.exists(self.token))
+        self.assertEqual(self.asked_of_node(), [])
+        self.assertIn("HOLON_DESKTOP=off", self.env_file())
+        self.assertIn("re-run with --desktop", out)
+
+    def test_a_helper_that_does_not_attach_is_reported_with_its_own_words_and_the_deck_still_stands(self):
+        code, out = self.install("--desktop", FAKE_ATTACHED="0", FAKE_READY="0")
+        self.assertEqual(code, 0, out)
+        self.assertIn("│ desktop:  ✗ the helper on this machine is not attached yet", out)
+        self.assertIn("the deck does not see it yet", out)
+        self.assertIn("Helper:           not running", out)          # the helper's --status
+        self.assertIn("host-bridge.log", out)
+        self.assertIn("holon desktop", out)
+
+    def test_a_shared_desktop_this_machine_still_holds_back_says_what_is_left_to_do(self):
+        # A Mac that has not yet allowed the helper: attached, and not ready.
+        code, out = self.install("--desktop", FAKE_READY="0")
+        self.assertEqual(code, 0, out)
+        self.assertIn("│ desktop:  this computer's (macOS 15.5)", out)
+        self.assertIn("✗ shared, but this machine still holds part of it back", out)
+        self.assertIn("one more step is needed on this machine", out)
+        self.assertIn("Privacy & Security → Accessibility", out)     # the helper's --check
+
+    def test_without_node_the_deck_comes_up_and_says_how_to_get_the_desktop(self):
+        code, out = self.install("--desktop", HOLON_HOST_NODE="")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(os.path.exists(self.token))
+        self.assertIn("│ desktop:  not shared — Node.js is not on this machine", out)
+        self.assertIn("brew install node", out)
+        self.assertIn("holon install --desktop", out)
+        self.assertIn("HOLON_DESKTOP=blocked", self.env_file())
+
+    def test_under_wsl_the_token_is_made_and_the_windows_side_steps_are_printed(self):
+        code, out = self.install("--desktop", **{**LINUX_PC, "HOLON_HOST_OS": "WSL"})
+        self.assertEqual(code, 0, out)
+        self.assertTrue(os.path.exists(self.token))
+        self.assertEqual(self.asked_of_node(), [])                   # nothing is started inside WSL
+        self.assertIn("on the Windows side", out)
+        self.assertIn("--install --url http://127.0.0.1:%d --token-file" % self.port, out)
+        self.assertIn("has not been tried on a real Windows machine", out)
+
+
 class Compose(unittest.TestCase):
     """The compose files as the installer combines them: each combination must
     parse, and each must mean what the installer thinks it means."""
@@ -862,8 +1183,35 @@ class Dashboard(unittest.TestCase):
 
     # ── looks ──
 
+    def installed_wearing(self, look):
+        """As if the installer had started this deck in a look."""
+        self.addCleanup(os.environ.pop, "HOLON_THEME", None)
+        os.environ["HOLON_THEME"] = look
+
+    def test_a_deck_starts_in_the_look_it_ships(self):
+        server = self.fresh_settings()
+        os.environ.pop("HOLON_THEME", None)                               # nobody said anything
+        self.assertEqual(self.call("GET", "/settings")[1]["theme"], "yako")
+        status, _, body = self.get("/")
+        self.assertEqual(status, 200)
+        self.assertIn('"theme": "yako"', body)
+        self.assertIn('body[data-theme="yako"]', body)                    # dressed when it is served
+        self.assertFalse(os.path.exists(server.SETTINGS_PATH))            # and nothing was written down for it
+        # The page with nothing on can be tried from there, and chosen.
+        self.assertIn('"theme": "plain"', self.get("/?theme=plain")[2])
+        self.assertIn('"theme": "yako"', self.get("/")[2])
+        self.assertEqual(self.put_settings({"theme": "plain"})[1]["theme"], "plain")
+        self.assertIn('"theme": "plain"', self.get("/")[2])
+        # A deck that does not carry that look starts plain: plain is always here.
+        self.addCleanup(setattr, server, "THEME_DIR", server.THEME_DIR)
+        os.unlink(server.SETTINGS_PATH)
+        server.THEME_DIR = os.path.join(self.tmp, "no-looks-here")
+        self.assertEqual(self.call("GET", "/settings")[1]["theme"], "plain")
+        self.assertIn('"theme": "plain"', self.get("/")[2])
+
     def test_the_deck_has_a_plain_look_and_names_the_others(self):
         server = self.fresh_settings()
+        self.installed_wearing("plain")
         self.assertEqual(list(server.themes())[0], "plain")
         self.assertEqual(server.themes()["yako"], "夜光 yakō")           # read from the stylesheet's first line
         status, headers, body = self.get("/")
@@ -875,6 +1223,7 @@ class Dashboard(unittest.TestCase):
 
     def test_a_look_can_be_tried_without_being_kept(self):
         server = self.fresh_settings()
+        self.installed_wearing("plain")
         status, headers, body = self.get("/?theme=yako")
         self.assertEqual(status, 200)
         self.assertIn('"theme": "yako"', body)
@@ -933,7 +1282,7 @@ class Dashboard(unittest.TestCase):
         self.assertIn('"theme": "plain"', self.get("/")[2])
         os.environ["HOLON_THEME"] = "no-such-look"                        # a look this deck does not have
         os.unlink(server.SETTINGS_PATH)
-        self.assertEqual(self.call("GET", "/settings")[1]["theme"], "plain")
+        self.assertEqual(self.call("GET", "/settings")[1]["theme"], "yako")    # the one it ships, then
         self.assertEqual(self.get("/")[0], 200)
 
     def test_a_look_that_is_gone_or_unsafe_is_not_worn(self):
@@ -1045,7 +1394,7 @@ class Dashboard(unittest.TestCase):
         with open(server.SETTINGS_PATH) as f:
             stored = json.load(f)                         # still JSON
         answered = self.call("GET", "/settings")[1]
-        self.assertEqual(answered.pop("theme"), "plain")
+        self.assertEqual(answered.pop("theme"), "yako")
         self.assertEqual(stored, answered)                # a look nobody chose is not written down
         self.assertIn(stored["ptt"]["code"], keys)        # one of the keys that was asked for
         self.assertEqual(stored["ptt_release"], "fill")   # and the other change was not lost
@@ -1151,23 +1500,28 @@ class DashboardInBrowser(unittest.TestCase):
     """The page itself, in a real browser: what a link, a model, and a stray
     keypress can and cannot make it do."""
 
-    def test_dashboard_behaves_in_a_real_browser(self):
-        env = dict(os.environ, HOLON_PUPPETEER=PUPPETEER, HOLON_CHROME=CHROME, HOLON_PYTHON=sys.executable)
+    def drive(self, **more):
+        env = dict(os.environ, HOLON_PUPPETEER=PUPPETEER, HOLON_CHROME=CHROME, HOLON_PYTHON=sys.executable, **more)
+        env.pop("HOLON_THEME", None)                      # the deck under test decides its own look
+        if "HOLON_DASH_THEME" not in more:
+            env.pop("HOLON_DASH_THEME", None)
         r = subprocess.run(["node", os.path.join(HERE, "browser", "dashboard.js")],
                            capture_output=True, text=True, timeout=180, env=env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("checks passed", r.stdout)
+        return r.stdout
 
-    def test_and_behaves_the_same_wearing_a_look(self):
-        # Every check again, with the deck dressed: a look may move the
-        # page's parts, never change what they do.
-        env = dict(os.environ, HOLON_PUPPETEER=PUPPETEER, HOLON_CHROME=CHROME, HOLON_PYTHON=sys.executable,
-                   HOLON_DASH_THEME="yako")
-        r = subprocess.run(["node", os.path.join(HERE, "browser", "dashboard.js")],
-                           capture_output=True, text=True, timeout=180, env=env)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("checks passed", r.stdout)
-        self.assertIn("the deck starts in the look it was given", r.stdout)
+    def test_dashboard_behaves_in_a_real_browser(self):
+        # A deck as it starts: nobody chose a look, so it wears the one it ships.
+        out = self.drive()
+        self.assertIn("the deck starts in its look", out)
+        self.assertNotIn("the plain page wears nothing", out)
+
+    def test_and_behaves_the_same_on_the_plain_page(self):
+        # Every check again, with nothing on: a look may move the page's
+        # parts, never change what they do.
+        out = self.drive(HOLON_DASH_THEME="plain")
+        self.assertIn("the plain page wears nothing", out)
 
 
 if __name__ == "__main__":

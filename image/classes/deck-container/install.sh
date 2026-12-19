@@ -29,12 +29,23 @@
 #   --voice-endpoint <url>   a transcription service elsewhere instead
 #   --no-voice               no ears: a deck you type to
 # The look — what the dashboard wears until someone chooses in the page:
-#   --theme <name>     plain (the default), or a look in ambient/themes: yako
+#   --theme <name>     a look in ambient/themes: yako (the default), or plain
 # Reach:
 #   --lan              publish the harness on every interface (see warning)
 #   --bind <addr>      also publish the harness on one address, e.g. a wired link
 #   --tailnet          also publish it on this machine's tailnet address:
 #                      membership in the tailnet is the credential
+# The desktop — a deck in a container has no screen of its own:
+#   --desktop          let the agent see and operate this computer's desktop:
+#                      PRE's host bridge, a small helper that runs here in your
+#                      session (and at login) and connects to the harness.
+#                      Needs Node.js 18 or newer on this machine. Kept across
+#                      re-installs until you say otherwise.
+#   --no-desktop       stop sharing it: the helper and its token are removed
+# The icon — the deck among this machine's apps (Holon.app on a Mac, an entry
+# in a Linux app launcher, a Start menu shortcut on Windows): it opens the
+# deck as `holon` does. Put there unless you say:
+#   --no-app           no icon; one that holon put there is taken away
 # And:
 #   --install-docker   install Docker when missing (Linux only)
 #   --dry-run          resolve everything, print the plan, touch nothing
@@ -45,6 +56,8 @@
 #      PRE_REF  HOLON_EXTRA_ORIGINS (browser origins allowed at the harness)
 #      HOLON_TURN_WAIT (180: seconds the closing check waits for a first answer)
 #      HOLON_THEME (the same as --theme)  HOLON_TAILSCALE (the tailscale binary)
+#      HOLON_HOST_NODE (the node the desktop helper runs on, when not the first on PATH)
+#      HOLON_DESKTOP_WAIT (20: seconds the closing check waits for the desktop helper)
 #
 # Written for bash 3.2, because that is what macOS ships.
 # ─────────────────────────────────────────────────────────────────────
@@ -61,7 +74,9 @@ usage() { sed -n '2,/^# Written for bash/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,
 INSTALL_DOCKER=0 LAN=0 TAILNET=0 MIND=0 DRY_RUN=0 NO_VOICE=0
 ENGINE_CHOICE="" ENDPOINT_URL="" MODEL_CHOICE="" BIND_ADDR=""
 CLASS_CHOICE="" ACCEL_CHOICE="" NET_CHOICE="" VOICE_ENDPOINT="" VOICE_CHOICE="${VOICE_MODEL:-}"
-THEME="${HOLON_THEME:-plain}"
+THEME="${HOLON_THEME:-yako}"
+DESKTOP=""            # on | off; empty = as the last install left it
+APP="on"              # on | off; none = this copy of holon has no app installer
 need() { [[ $# -ge 2 ]] || die "$1 needs a value"; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -81,6 +96,9 @@ while [[ $# -gt 0 ]]; do
     --voice-model)    need "$@"; VOICE_CHOICE="$2"; shift 2 ;;
     --voice-endpoint) need "$@"; VOICE_ENDPOINT="$2"; shift 2 ;;
     --theme)    need "$@"; THEME="$2"; shift 2 ;;
+    --desktop)  [[ "$DESKTOP" != "off" ]] || die "choose one: --desktop or --no-desktop"; DESKTOP="on"; shift ;;
+    --no-desktop) [[ "$DESKTOP" != "on" ]] || die "choose one: --desktop or --no-desktop"; DESKTOP="off"; shift ;;
+    --no-app)   APP="off"; shift ;;
     --dry-run)  DRY_RUN=1; shift ;;
     -h|--help)  usage; exit 0 ;;
     *) die "unknown argument: $1 (try --help)" ;;
@@ -109,11 +127,17 @@ case "$THEME" in
   *) [[ -f "$HERE/ambient/themes/$THEME.css" ]] || die "unknown --theme: $THEME (this deck has: $(looks))" ;;
 esac
 
+# The icon is put there by the script that also serves `holon app`.
+APP_INSTALLER="$REPO_ROOT/app/install-app.sh"
+[[ -x "$APP_INSTALLER" ]] || APP="none"
+
 PORT="${PRE_WEB_PORT:-7749}"
 AMBIENT="${AMBIENT_PORT:-7750}"
 VOICE_PORT="${VOICE_PORT:-7751}"
 MIND_PORT="${MIND_PORT:-7752}"
 TURN_WAIT="${HOLON_TURN_WAIT:-180}"
+DESKTOP_WAIT="${HOLON_DESKTOP_WAIT:-20}"
+case "$DESKTOP_WAIT" in ""|*[!0-9]*) die "HOLON_DESKTOP_WAIT must be a number of seconds: $DESKTOP_WAIT" ;; esac
 DATA_DIR="$HERE/data/pre"
 STATE_DIR="$HERE/data/holon"
 VOICE_DIR="${VOICE_DIR:-$HERE/models/voice}"
@@ -704,6 +728,63 @@ elif [[ "$REACH" != "127.0.0.1" ]]; then
   warn ""
 fi
 
+# ── The desktop ──────────────────────────────────────────────────────
+# A deck in a container has no screen: asked for a screenshot, it can only
+# say so. With --desktop, PRE's host bridge — a helper that runs on this
+# machine, in your own session — connects out to the harness and carries out
+# the agent's desktop steps here. Nothing listens on this machine for it. The
+# two prove themselves to each other with a token that lives in the deck's
+# data folder (the container's ~/.pre) and nowhere else.
+DESKTOP_TOKEN="$DATA_DIR/host-bridge-token"
+HELPER="$BUILD/web/pre-host-bridge.js"
+# Whether an earlier install shared the desktop. (HOLON_HOST_DESKTOP: tests.)
+DESKTOP_WAS="${HOLON_HOST_DESKTOP:-}"
+if [[ -z "$DESKTOP_WAS" ]]; then
+  if [[ -s "$DESKTOP_TOKEN" ]]; then DESKTOP_WAS="yes"; else DESKTOP_WAS="no"; fi
+fi
+DESKTOP_NOTE="" DESKTOP_WHY="" DESKTOP_REMOVE=0 NODE_BIN="" NODE_VER=""
+if [[ -z "$DESKTOP" ]]; then
+  if [[ "$DESKTOP_WAS" == "yes" ]]; then DESKTOP="on"; DESKTOP_NOTE=" — kept from the last install"; else DESKTOP="off"; fi
+elif [[ "$DESKTOP" == "off" && "$DESKTOP_WAS" == "yes" ]]; then
+  DESKTOP_REMOVE=1
+fi
+if [[ "$DESKTOP" == "on" || $DESKTOP_REMOVE -eq 1 ]]; then
+  # ${VAR-…}: an empty HOLON_HOST_NODE means "there is none", for the tests.
+  NODE_BIN="${HOLON_HOST_NODE-$(command -v node 2>/dev/null || true)}"
+fi
+if [[ "$DESKTOP" == "on" ]]; then
+  if [[ "$BODY_OS" == "wsl" ]]; then
+    # The desktop there is Windows' own: a helper inside WSL would see WSL's
+    # display, not the screen you look at. It has to run on the Windows side.
+    DESKTOP="windows"
+  elif [[ -z "$NODE_BIN" ]]; then
+    DESKTOP="blocked" DESKTOP_WHY="Node.js is not on this machine"
+  elif ! "$NODE_BIN" -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)' >/dev/null 2>&1; then
+    DESKTOP="blocked" DESKTOP_WHY="the Node.js on this machine is older than 18"
+  else
+    NODE_VER="$("$NODE_BIN" --version 2>/dev/null || true)"
+  fi
+fi
+# How to get Node.js on this body, in its own words.
+node_hint() {
+  case "$BODY_OS:$DISTRO" in
+    macos:*)                              echo "brew install node     (or the installer from https://nodejs.org)" ;;
+    *:debian|*:ubuntu|*:raspbian|*:linuxmint|*:pop) echo "sudo apt install nodejs" ;;
+    *:fedora|*:rhel|*:centos|*:rocky|*:almalinux)   echo "sudo dnf install nodejs" ;;
+    *:arch|*:manjaro|*:endeavouros)       echo "sudo pacman -S nodejs" ;;
+    *)                                    echo "https://nodejs.org (version 18 or newer)" ;;
+  esac
+}
+if [[ ( "$DESKTOP" == "on" || "$DESKTOP" == "windows" ) && "$REACH" != "127.0.0.1" ]]; then
+  warn ""
+  warn "⚠ --desktop, with the harness published on $REACH:$PORT:"
+  warn "  whoever can reach that port can have the agent look at this computer's screen"
+  warn "  and work its keyboard and pointer — and can answer the agent's \"allow this"
+  warn "  step?\" questions themselves. That is this machine's own desktop, not a"
+  warn "  container. Keep the two together only where every device on the wire is yours."
+  warn ""
+fi
+
 # ── Where PRE comes from ─────────────────────────────────────────────
 PRE_DIR="${PRE_SRC:-}"
 if [[ -z "$PRE_DIR" && -f "$HOME/pre/web/server.js" ]]; then PRE_DIR="$HOME/pre"; fi
@@ -741,10 +822,22 @@ if [[ $DRY_RUN -eq 1 ]]; then
   esac
   echo "  harness:   $BIND:$PORT${BIND_ALSO:+ and $BIND_ALSO:$PORT}      ambient: 127.0.0.1:$AMBIENT"
   echo "  look:      $THEME"
+  case "$DESKTOP" in
+    on)      echo "  desktop:   this computer's, through PRE's host bridge (Node.js $NODE_VER, started at login)$DESKTOP_NOTE" ;;
+    windows) echo "  desktop:   Windows', through PRE's host bridge — started by you on the Windows side (the steps are printed at the end)" ;;
+    blocked) echo "  desktop:   not shared — $DESKTOP_WHY. The helper needs Node.js 18 or newer:  $(node_hint)" ;;
+    *)       if [[ $DESKTOP_REMOVE -eq 1 ]]; then echo "  desktop:   not shared — the helper and its token will be removed"
+             else echo "  desktop:   not shared (--desktop lets the agent see and operate this computer)"; fi ;;
+  esac
+  case "$APP" in
+    on)   echo "  icon:      Holon, among this machine's apps — opens the deck (--no-app for none)" ;;
+    off)  echo "  icon:      none; one that holon put there is taken away" ;;
+    *)    echo "  icon:      none — this copy of holon carries no app/install-app.sh" ;;
+  esac
   echo "  profiles:  $PROFILES"
   echo "  compose:   $COMPOSE_FILES"
   echo "  PRE from:  $PRE_FROM"
-  echo "PLAN engine=${ENGINE_NAME:-none} url=${ENGINE_URL:-} model=${ENGINE_MODEL:-} bind=$REACH profiles=${PROFILES// /,} os=$BODY_OS arch=$BODY_ARCH class=$BODY_CLASS net=$NET accel=$ACCEL voice=$voice_plan voice_url=${VOICE_URL:-} mind_image=$MIND_IMAGE mind_ctx=$MIND_CTX compose=$COMPOSE_FILES theme=$THEME"
+  echo "PLAN engine=${ENGINE_NAME:-none} url=${ENGINE_URL:-} model=${ENGINE_MODEL:-} bind=$REACH profiles=${PROFILES// /,} os=$BODY_OS arch=$BODY_ARCH class=$BODY_CLASS net=$NET accel=$ACCEL voice=$voice_plan voice_url=${VOICE_URL:-} mind_image=$MIND_IMAGE mind_ctx=$MIND_CTX compose=$COMPOSE_FILES theme=$THEME desktop=$DESKTOP app=$APP"
   exit 0
 fi
 
@@ -805,6 +898,12 @@ HOLON_REV=$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unkno
 if [[ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null | head -1)" ]]; then HOLON_REV="$HOLON_REV+dirty"; fi
 say "PRE: $PRE_FROM @ $PRE_REV"
 
+# A desktop helper from an earlier install runs out of the staged copy that
+# is about to be replaced. Ask it to leave first; it is started again, on the
+# new code, once the harness is up.
+if [[ "$DESKTOP_WAS" == "yes" && -n "$NODE_BIN" && -f "$HELPER" ]]; then
+  "$NODE_BIN" "$HELPER" --stop >/dev/null 2>&1 || true
+fi
 rm -rf "$BUILD/web" "$BUILD/ambient"
 mkdir -p "$BUILD/web"
 # The host's node_modules must never enter the image: they were built for
@@ -817,6 +916,31 @@ cp "$HERE"/compose.yaml "$HERE"/compose.*.yaml "$BUILD/"
 # Earlier installers left the LAN binding in an override file that outlived
 # --lan. The binding lives in .env now; make sure the old file is gone.
 rm -f "$BUILD/compose.override.yaml"
+
+# The desktop's token: made here, once, readable by you alone. The harness
+# reads it as ~/.pre/host-bridge-token; the helper is told where it is. It is
+# never an argument, never in the image, never printed.
+if [[ "$DESKTOP" == "on" || "$DESKTOP" == "windows" ]]; then
+  if [[ ! -s "$DESKTOP_TOKEN" ]]; then
+    token_made=0
+    if ( umask 077; od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$DESKTOP_TOKEN.new" ) 2>/dev/null \
+       && [[ "$(wc -c < "$DESKTOP_TOKEN.new" | tr -d ' ')" == "64" ]] \
+       && mv "$DESKTOP_TOKEN.new" "$DESKTOP_TOKEN"; then token_made=1; fi
+    if [[ $token_made -ne 1 ]]; then
+      rm -f "$DESKTOP_TOKEN.new"
+      DESKTOP="blocked" DESKTOP_WHY="its token could not be written to $DATA_DIR"
+    fi
+  fi
+  [[ "$DESKTOP" == "blocked" ]] || chmod 600 "$DESKTOP_TOKEN" 2>/dev/null || true
+elif [[ $DESKTOP_REMOVE -eq 1 ]]; then
+  say "no longer sharing this computer's desktop ..."
+  if [[ -n "$NODE_BIN" && -f "$HELPER" ]]; then
+    "$NODE_BIN" "$HELPER" --uninstall >/dev/null 2>&1 || warn "the desktop helper's login item could not be removed; without its token it can do nothing"
+  else
+    warn "no Node.js here to remove the desktop helper's login item with; without its token it can do nothing"
+  fi
+  rm -f "$DESKTOP_TOKEN"
+fi
 
 json_str() { printf '%s' "$1" | sed 's/[\\"]/\\&/g'; }
 cat > "$BUILD/holon-build.json" <<JSON
@@ -853,6 +977,7 @@ VOICE_THREADS=$VOICE_THREADS
 VOICE_URL=$VOICE_URL
 VOICE_NAME="$VOICE_NAME"
 HOLON_THEME=$THEME
+HOLON_DESKTOP=$DESKTOP
 ENV
 
 # ── Bring up the deck ────────────────────────────────────────────────
@@ -897,6 +1022,35 @@ if [[ $up -ne 1 ]]; then
   warn "the harness did not come up within 90s. Its last words:"
   docker compose logs --tail 30 harness >&2 || true
   exit 1
+fi
+
+# ── The desktop: start the helper here, and see that the deck has it ──
+# The helper's own words are kept for the closing report: what this body
+# still needs differs by system (two permissions on a Mac, a few programs on
+# a Linux desktop), and PRE's helper is the one that knows.
+desktop_attached="" desktop_ready="" desktop_label="" desktop_said=""
+if [[ "$DESKTOP" == "on" ]]; then
+  say "sharing this computer's desktop with the deck ..."
+  if ! "$NODE_BIN" "$HELPER" --install --url "http://127.0.0.1:$PORT" --token-file "$DESKTOP_TOKEN" > "$BUILD/desktop-install.log" 2>&1; then
+    warn "the desktop helper could not be set up:"
+    sed 's/^/    /' "$BUILD/desktop-install.log" >&2 || true
+  fi
+  for _ in $(seq 1 "$DESKTOP_WAIT"); do
+    if desktop_json=$("$NODE_BIN" "$HELPER" --status --json 2>/dev/null); then desktop_attached=1; break; fi
+    sleep 1
+  done
+  desktop_label=$(printf '%s' "${desktop_json:-}" | sed -n 's/.*"label":"\([^"]*\)".*/\1/p')
+  if desktop_said=$("$NODE_BIN" "$HELPER" --check 2>&1); then desktop_ready=1; fi
+fi
+
+# ── The icon: the deck among this machine's apps ──────────────────────
+# An icon that is already there keeps the way it opens the deck (holon app
+# --window, say); a failure here is reported and is not the deck's.
+app_state="" app_said=""
+if [[ "$APP" == "on" ]]; then
+  if app_said=$(HOLON_CLASS_DIR="$HERE" AMBIENT_PORT="$AMBIENT" "$APP_INSTALLER" --quiet 2>&1); then app_state="placed"; else app_state="failed"; fi
+elif [[ "$APP" == "off" ]]; then
+  HOLON_CLASS_DIR="$HERE" "$APP_INSTALLER" --remove --quiet >/dev/null 2>&1 || true
 fi
 
 IDENTITY="$DATA_DIR/holon-deck.json"
@@ -952,7 +1106,7 @@ echo "│ body:     $BODY_OS/$BODY_ARCH · ${BODY_RAM} GB · $BODY_CORES cores �
 echo "│ harness:  http://$HEALTH_HOST:$PORT   (PRE web GUI)"
 [[ "$REACH" == "127.0.0.1" ]] || echo "│           and on $REACH:$PORT — beyond this machine, with no login"
 echo "│ ambient:  http://127.0.0.1:$AMBIENT   (the dashboard)"
-[[ "$THEME" == "plain" ]] || echo "│           wearing $THEME, until someone chooses another look in its settings"
+echo "│           wearing $THEME, until someone chooses another look in its settings"
 if [[ -n "$ENGINE_URL" ]]; then
   echo "│ mind:     $ENGINE_MODEL"
   echo "│           via $(engine_label "$ENGINE_NAME") at $ENGINE_URL"
@@ -980,11 +1134,68 @@ else
     echo "│           ✗ not answering yet:  docker compose -p holon logs voice"
   fi
 fi
+case "$DESKTOP" in
+  on)
+    if [[ -n "$desktop_attached" && -n "$desktop_ready" ]]; then
+      echo "│ desktop:  this computer's${desktop_label:+ ($desktop_label)}"
+      echo "│           ✓ the agent can see it and operate it; risky steps are asked about first"
+    elif [[ -n "$desktop_attached" ]]; then
+      echo "│ desktop:  this computer's${desktop_label:+ ($desktop_label)}"
+      echo "│           ✗ shared, but this machine still holds part of it back — see below"
+    else
+      echo "│ desktop:  ✗ the helper on this machine is not attached yet — see below"
+    fi ;;
+  windows) echo "│ desktop:  Windows' — one step is yours, on the Windows side: see below" ;;
+  blocked) echo "│ desktop:  not shared — $DESKTOP_WHY" ;;
+  *)       echo "│ desktop:  not shared (re-run with --desktop: the agent can then see and operate this computer)" ;;
+esac
 echo "│"
 echo "│ open:     $REPO_ROOT/holon          (the dashboard, full-screen)"
+case "$app_state" in
+  placed)  echo "│           or its icon: Holon, among this machine's apps" ;;
+  failed)  echo "│           ✗ its icon could not be put among this machine's apps — see below" ;;
+esac
 echo "│ talk:     $REPO_ROOT/holon talk     (in this terminal)"
 echo "│ check:    $REPO_ROOT/holon doctor"
+[[ "$DESKTOP" != "on" ]] || echo "│ desktop:  $REPO_ROOT/holon desktop  (what it can do here, and what is missing)"
 echo "└──────────────────────────────────────────────────"
+
+if [[ "$app_state" == "failed" ]]; then
+  warn "the icon: $APP_INSTALLER said:"
+  printf '%s\n' "$app_said" | sed 's/^/    /' >&2
+  warn "  The deck itself is fine. Try again any time:  $REPO_ROOT/holon app"
+fi
+
+# What is left to do for the desktop, in this body's own terms.
+if [[ "$DESKTOP" == "on" && ( -z "$desktop_attached" || -z "$desktop_ready" ) ]]; then
+  if [[ -z "$desktop_attached" ]]; then
+    warn "the desktop: the helper is set up, but the deck does not see it yet."
+    "$NODE_BIN" "$HELPER" --status 2>&1 | sed 's/^/    /' >&2 || true
+    if [[ "$BODY_OS" == "linux" ]]; then
+      warn "  On Linux the helper lives in your desktop session. Installed from a shell with no"
+      warn "  screen (over ssh, say), it starts the next time you log in to the desktop."
+    fi
+    warn "  Its log:  ~/.pre/logs/host-bridge.log"
+  else
+    warn "the desktop is shared, and one more step is needed on this machine:"
+  fi
+  printf '%s\n' "$desktop_said" | sed 's/^/    /' >&2
+  warn "  Check again any time:  $REPO_ROOT/holon desktop"
+elif [[ "$DESKTOP" == "windows" ]]; then
+  win_helper=$(wslpath -w "$HELPER" 2>/dev/null || echo "$HELPER")
+  win_token=$(wslpath -w "$DESKTOP_TOKEN" 2>/dev/null || echo "$DESKTOP_TOKEN")
+  say "the desktop: under WSL the screen you look at is Windows' own, so the helper has to"
+  say "run on the Windows side. In a Windows terminal (PowerShell), with Node.js for Windows"
+  say "installed (winget install OpenJS.NodeJS.LTS):"
+  say "    node \"$win_helper\" --install --url http://127.0.0.1:$PORT --token-file \"$win_token\""
+  say "and to see whether the deck has it:"
+  say "    node \"$win_helper\" --status"
+  say "(This path is new and has not been tried on a real Windows machine yet.)"
+elif [[ "$DESKTOP" == "blocked" ]]; then
+  warn "the desktop was not shared: $DESKTOP_WHY."
+  warn "  The helper needs Node.js 18 or newer here:  $(node_hint)"
+  warn "  Then:  $REPO_ROOT/holon install --desktop"
+fi
 
 if [[ -z "$ENGINE_URL" ]]; then
   say "re-run with --engine, --endpoint or --mind when there is a mind to wire."

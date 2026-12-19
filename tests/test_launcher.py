@@ -115,6 +115,7 @@ class Launcher(unittest.TestCase):
         self.built()
         self.deck()
         for args, has, lacks in ((["--window"], [], ["--start-fullscreen", "--kiosk"]),
+                                 (["--fullscreen"], ["--start-fullscreen"], ["--kiosk"]),
                                  (["open", "--kiosk"], ["--kiosk"], ["--start-fullscreen"]),
                                  (["--theme", "yako"], [f"--app=http://127.0.0.1:{self.port}/?theme=yako", "--start-fullscreen"], [])):
             if os.path.exists(self.asked):
@@ -150,16 +151,69 @@ class Launcher(unittest.TestCase):
         self.addCleanup(open_already.terminate)
         self.assertTrue(wait_for(lambda: subprocess.run(["pgrep", "-f", "--", f"--user-data-dir={self.home}/browser"],
                                                         capture_output=True).returncode == 0))
-        r = self.run_it()
+        # This machine has no way to bring it forward (a stand-in says so): it is still not opened twice.
+        bin_dir = os.path.join(self.tmp, "ways")
+        os.makedirs(bin_dir)
+        for name in ("osascript", "wmctrl", "xdotool"):
+            script(os.path.join(bin_dir, name), "#!/bin/sh\nexit 1\n")
+        r = self.run_it(PATH=bin_dir + os.pathsep + self.env["PATH"])
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("already open", r.stdout)
+        self.assertIn("already open. (Close it", r.stdout)
         time.sleep(0.3)
         self.assertFalse(os.path.exists(self.asked))
+
+    def test_an_open_window_is_brought_to_the_front(self):
+        self.built()
+        self.deck()
+        window = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)",
+                                   f"--user-data-dir={self.home}/browser"])
+        self.addCleanup(window.wait, 5)
+        self.addCleanup(window.terminate)
+        # One of the browser's helpers, started later: it carries the profile too, and is not the window.
+        helper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "--type=renderer",
+                                   f"--user-data-dir={self.home}/browser"])
+        self.addCleanup(helper.wait, 5)
+        self.addCleanup(helper.terminate)
+        self.assertTrue(wait_for(lambda: subprocess.run(["pgrep", "-f", "--", f"--user-data-dir={self.home}/browser"],
+                                                        capture_output=True).returncode == 0))
+        bin_dir = os.path.join(self.tmp, "ways")
+        os.makedirs(bin_dir)
+        asked = os.path.join(self.tmp, "raise.asked")
+        script(os.path.join(bin_dir, "osascript"),
+               f'#!/bin/sh\nfor a in "$@"; do last="$a"; done\necho "osascript $last" >> "{asked}"\necho raised\n')
+        script(os.path.join(bin_dir, "wmctrl"), f'#!/bin/sh\necho "wmctrl $*" >> "{asked}"\n')
+        path = bin_dir + os.pathsep + self.env["PATH"]
+        # A Mac: AppKit is asked for that process, by its id.
+        r = self.run_it(PATH=path, HOLON_OS="Darwin")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("already open — brought to the front", r.stdout)
+        # Linux under X: the window is found by the class it was opened with.
+        r = self.run_it(PATH=path, HOLON_OS="Linux", DISPLAY=":9")
+        self.assertIn("already open — brought to the front", r.stdout)
+        with open(asked) as f:
+            self.assertEqual(f.read().splitlines(), [f"osascript {window.pid}", "wmctrl -x -a holon-deck"])
+        # Linux with no X display (Wayland keeps windows from each other): said, and nothing pretended.
+        r = self.run_it(PATH=path, HOLON_OS="Linux")
+        self.assertIn("already open. (Close it", r.stdout)
+        time.sleep(0.3)
+        self.assertFalse(os.path.exists(self.asked))                  # and never a second window
+
+    def test_on_linux_the_window_carries_the_decks_class(self):
+        # The app entry names the same class, so the window sits under the deck's icon.
+        self.built()
+        self.deck()
+        r = self.run_it(HOLON_OS="Linux")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("--class=holon-deck", self.asked_for())
+        os.unlink(self.asked)
+        r = self.run_it(HOLON_OS="Darwin")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("--class=holon-deck", self.asked_for())
 
     # ── a deck that is not up ──
 
     def test_a_deck_that_was_never_built_is_said_plainly(self):
-        for args in ([], ["--dry-run"], ["look"], ["status"], ["stop"]):
+        for args in ([], ["--dry-run"], ["look"], ["status"], ["start"], ["stop"], ["desktop"]):
             r = self.run_it(*args)
             self.assertEqual(r.returncode, 2, args)
             self.assertIn("no deck has been built here yet", r.stderr)
@@ -204,6 +258,35 @@ class Launcher(unittest.TestCase):
         self.assertTrue(self.answering())
         self.assertIn(f"--app=http://127.0.0.1:{self.port}/", self.asked_for())
 
+    def test_start_brings_the_deck_up_and_opens_nothing(self):
+        self.built()
+        log, env = self.docker(starts_deck=True)
+        self.addCleanup(self.stop_started_deck)
+        r = self.run_it("start", **env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(f"the deck is up:  http://127.0.0.1:{self.port}/", r.stdout)
+        self.assertTrue(self.answering())
+        with open(log) as f:
+            asked = f.read()
+        self.assertIn("compose up -d", asked)
+        # Already up: said again, and docker is left alone.
+        r = self.run_it("start", **env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(log) as f:
+            self.assertEqual(f.read(), asked)
+        self.assertEqual(self.run_it("start", "now", **env).returncode, 1)
+        time.sleep(0.3)
+        self.assertFalse(os.path.exists(self.asked))                  # the browser was never asked
+
+    def test_app_is_the_icons_installer(self):
+        apps = os.path.join(self.tmp, "Applications")
+        r = self.run_it("app", "--window", "--dry-run", HOLON_APPS_DIR=apps, HOLON_APP_OS="Darwin")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f"PLAN app=install os=macos at={apps}/Holon.app mode=window holon={HOLON}", r.stdout)
+        self.assertFalse(os.path.exists(apps))
+        r = self.run_it("app", "--sideways")
+        self.assertEqual(r.returncode, 2)
+
     def test_a_deck_that_does_not_come_up_is_not_opened(self):
         self.built()
         log, env = self.docker(starts_deck=False)
@@ -226,11 +309,14 @@ class Launcher(unittest.TestCase):
         self.built()
         self.deck()
         r = self.run_it("look")
-        self.assertEqual((r.returncode, r.stdout.strip()), (0, "plain"), r.stderr)
-        r = self.run_it("look", "yako")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "yako"), r.stderr)   # what a deck starts in
+        r = self.run_it("look", "plain")
         self.assertEqual(r.returncode, 0, r.stderr)
         with open(os.path.join(self.tmp, "state", "settings.json")) as f:
-            self.assertEqual(json.load(f)["theme"], "yako")           # kept by the deck
+            self.assertEqual(json.load(f)["theme"], "plain")          # kept by the deck
+        self.assertEqual(self.run_it("look").stdout.strip(), "plain")
+        self.assertIn("look: plain", self.run_it("status").stdout)
+        self.assertEqual(self.run_it("look", "yako").returncode, 0)
         self.assertEqual(self.run_it("look").stdout.strip(), "yako")
         self.assertIn("look: yako", self.run_it("status").stdout)
         r = self.run_it("look", "nope")
@@ -243,6 +329,65 @@ class Launcher(unittest.TestCase):
         self.assertEqual(self.run_it("look").stdout.strip(), "yako")  # the refusals changed nothing
 
     # ── the rest ──
+
+    # ── the desktop ──
+
+    def helper(self, desktop="on", attached=True, ready=True):
+        """A deck built with the desktop option, and a stand-in node that
+        writes down what the helper was asked."""
+        self.built()
+        with open(os.path.join(self.build, ".env"), "a") as f:
+            f.write(f"HOLON_DESKTOP={desktop}\n")
+        os.makedirs(os.path.join(self.build, "web"))
+        helper = script(os.path.join(self.build, "web", "pre-host-bridge.js"), "// stand-in\n")
+        log = os.path.join(self.tmp, "node.asked")
+        node = script(os.path.join(self.tmp, "node"),
+                      f'#!/bin/sh\necho "$*" >> "{log}"\n'
+                      f'case "$2" in --status) echo "PRE host bridge"; exit {0 if attached else 1} ;; '
+                      f'--check) echo "what this computer can offer"; exit {0 if ready else 1} ;; esac\nexit 0\n')
+        return helper, log, {"HOLON_HOST_NODE": node}
+
+    def test_desktop_asks_the_helper_how_it_stands_and_what_is_missing(self):
+        helper, log, env = self.helper()
+        r = self.run_it("desktop", **env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("PRE host bridge", r.stdout)
+        self.assertIn("what this computer can offer", r.stdout)
+        with open(log) as f:
+            self.assertEqual(f.read().splitlines(), [f"{helper} --status", f"{helper} --check"])
+
+    def test_desktop_fails_when_the_helper_is_not_attached_or_the_machine_is_not_ready(self):
+        for attached, ready in ((False, True), (True, False)):
+            shutil.rmtree(self.build, ignore_errors=True)
+            _, _, env = self.helper(attached=attached, ready=ready)
+            r = self.run_it("desktop", **env)
+            self.assertEqual(r.returncode, 1, (attached, ready))
+            self.assertIn("what this computer can offer", r.stdout)   # both are always shown
+
+    def test_what_follows_desktop_goes_to_the_helper_as_it_is(self):
+        helper, log, env = self.helper()
+        self.assertEqual(self.run_it("desktop", "--status", "--json", **env).returncode, 0)
+        with open(log) as f:
+            self.assertEqual(f.read().splitlines(), [f"{helper} --status --json"])
+
+    def test_a_deck_that_does_not_share_the_desktop_says_how_to(self):
+        _, log, env = self.helper(desktop="off")
+        r = self.run_it("desktop", **env)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("does not share this computer's desktop", r.stdout)
+        self.assertIn("holon install --desktop", r.stdout)
+        self.assertFalse(os.path.exists(log))
+
+    def test_a_deck_from_before_the_desktop_option_and_a_machine_without_node(self):
+        self.built()
+        r = self.run_it("desktop")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("built before it could share a desktop", r.stderr)
+        shutil.rmtree(self.build)
+        _, _, _ = self.helper()
+        r = self.run_it("desktop", HOLON_HOST_NODE="")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("needs Node.js", r.stderr)
 
     def test_it_is_found_through_a_link(self):
         # The expected way onto the PATH: a link in ~/bin.
