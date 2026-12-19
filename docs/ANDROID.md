@@ -1,14 +1,34 @@
 # An Android deck
 
-*The deck client on a phone, a tablet — or a surplus drone controller.*
+*The deck on a phone, a tablet — or a surplus drone controller.*
 
 ---
 
 Android can't be a `deck-container`: there is no Docker to stand the containers on.
-It doesn't need to be. The deck client is a single stdlib-only Python file, and holon
-already blesses the shape this implies — **the mind doesn't have to live on the deck.**
-An Android device is a deck *client*: a body that carries the interface, reaching a
-mind that lives on a machine you own, over a wire you own.
+There are two ways for it to be a deck anyway.
+
+**The app.** `android/` builds one file you put on the device: the deck's own page, in
+its look, with a harness written for Android inside it. It is wired to a model on a
+machine of yours, to a service you hold a key for, or to a small model that runs on
+the device itself; it hears through the device's own speech recognition; and it can
+do things a phone does — open an app, set a timer, draft a message, look at the
+calendar. Nothing listens to the network. Building it, putting it on a device, what
+it carries of PRE and what it leaves out: [`android/README.md`](../android/README.md).
+
+```sh
+android/build-apk.sh             # -> android/dist/holon-deck-<version>.apk
+```
+
+**The client.** The rest of this page: the device carries only the interface, and
+reaches a whole deck (PRE, its tools, its memory) that lives on a machine you own.
+The deck client is a single stdlib-only Python file, and holon already blesses the
+shape this implies — **the mind doesn't have to live on the deck.** Here an Android
+device is a deck *client*: a body that carries the interface, reaching a mind that
+lives on a machine you own, over a wire you own.
+
+Which one: the app when the device should stand on its own, or reach nothing but a
+model; the client when you want the deck you already have, with everything PRE does,
+in your hand.
 
 The wire that makes this honest is a tailnet. Install Tailscale on the Android device
 and on the machine that carries the mind, and the two share a private address space no

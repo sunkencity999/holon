@@ -92,6 +92,19 @@ with no cache, none was made and the icon was found; with one already there, the
 was found after install, was gone after `--remove`, and another program's icon in the
 same folder was found throughout.
 
+Checked for the **Android app** (`android/`), 2026-12-19 — built on macOS (Apple
+Silicon), run on an **Android 16 arm64 emulator with no window**. No real phone or
+tablet has run it:
+
+| Claim | How it was checked |
+|---|---|
+| The app is one signed file to put on a device, with and without the on-device model runner | `android/build-apk.sh` (7.0 MB), `--lite` (1.1 MB), `--debug`; `apksigner verify` on the result; the release and the lite build each installed on the emulator and started, answering nothing without the app's key |
+| The engine the app carries does what the harness does: a turn in words, steps with approval, Stop, words said mid-turn, a window too small, the OpenAI, Anthropic and Ollama wire formats, a model on the machine itself, conversations, memory, the connections page | `cd android && ./gradlew :engine:test` — 36 tests on a JVM, no Android needed; also `python3 -m unittest tests.test_android` |
+| The page fits and works at the sizes of phones, tablets and the windows between (nine sizes, 320 px wide and up): nothing off the side, everything pressed is finger-sized, the keyboard is not raised unasked, a turn and an approval work | `tests/browser/phone.js` in headless Chrome, through `tests.test_android`: the app's engine in its look (331 checks) and plain (198), a computer's deck in its look (288) and plain (155) |
+| The installed app does what the deck does: its window and key, the look, Back and FULL, the connections saved and the key sealed, a turn, an approval, the real soft keyboard, each of the 22 device tools (among them a notification, the calendar, contacts, location, a timer, the dialler without a call, and a text message whose words were read back from the messages app, unsent), a page built by script read through a hidden browser, words shared from another app, the microphone asked for, the service that ends when idle, and six other screen sizes | `tests/android/device.js` on the emulator, a stand-in model server on the Mac: 141 checks. The emulator has no account, so its mail, calendar and maps apps opened on their welcome screens: that the deck handed them a draft was checked, what they showed of it was not |
+| A model fetched onto the device runs there and answers; its server refuses a request without the app's key | the same, with `HOLON_ANDROID_MODEL_URL`: Qwen3 0.6B (0.6 GB) fetched in 37 s, started, a question answered (four further checks; run once, earlier the same day). The emulator runs on the Mac's processor, so its speed says nothing about a phone |
+| The app's engine holds a turn with a real model on another machine, and takes a step on the device | emulator → LM Studio on the Mac (`10.0.2.2:1234`): the window read from the server (301,251 tokens), an answer in 4 s, one `device_status` step and its answer |
+
 ## What is built but not yet checked by anyone
 
 - **A bare Linux machine.** The Linux run above was a container pretending to be one.
@@ -154,6 +167,14 @@ same folder was found throughout.
 - **A fleet harness (`--url … --user …`).** The login path is kept from the first
   client and was not exercised.
 - **`--install-docker`** on a bare Linux box.
+- **The Android app on a real device.** Everything above ran on one emulator image
+  (Android 16, arm64, Google's speech service present). Not run: any phone or tablet,
+  Android 8 to 15, a device with no speech service, the lite build on a 32-bit or x86
+  device, a model on a phone's own processor and memory, hours in a pocket (what
+  Android does to the app in the background), mobile data.
+- **Building the Android app anywhere but a Mac.** The scripts are written for macOS
+  and Linux; `.github/workflows/android.yml` is there to run the engine's tests on
+  Linux, macOS and Windows and to build the app on Linux, and has not run yet.
 
 ## What is scaffolded
 

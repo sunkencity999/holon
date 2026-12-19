@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The night glow's own: themes/yako.css. -->
+    <color name="bg">#05060C</color>
+    <color name="line">#1C2647</color>
+    <color name="ink">#D9E4FF</color>
+    <color name="cyan">#36E6FF</color>
+    <color name="magenta">#FF3D8B</color>
+</resources>

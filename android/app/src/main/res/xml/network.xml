@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain http is allowed: the deck's own page is served on 127.0.0.1, and a model server on
+     the person's own network (LM Studio, llama.cpp, Ollama) speaks http. Certificates the
+     person installed themselves are trusted too, for a network that inspects https. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -49,7 +49,7 @@
     return [h, note];
   };
   const [coreHead, coreNote] = heading("存在", "PRESENCE");
-  const [sideHead] = heading("機体状況", "DECK STATUS");
+  const [sideHead, sideNote] = heading("機体状況", "DECK STATUS");
   const [commHead, commNote] = heading("交信記録", "COMM LOG");
   // A new conversation is started where the conversation is. Taken now, while the
   // bar it comes from is still in the page: once moved, the page cannot find it by name.
@@ -108,12 +108,49 @@
 
   const foot = make("div", "yk-foot"), well = make("span"), last = make("span");
   well.id = "yk-well"; last.id = "yk-last";
-  foot.append(well, last);
+  // Where the readouts are put away (a phone, a low window) the foot brings them back
+  // as a sheet over the page. These three are drawn only there (yako.css).
+  const stat = make("span"), shade = make("div", "yk-shade"), shut = make("button");
+  stat.id = "yk-stat"; stat.setAttribute("aria-hidden", "true"); stat.append(make("b", "", "機体状況"), "STATUS ▴");
+  shut.id = "yk-shut"; shut.type = "button"; shut.append(make("b", "", "閉"), "close");
+  sideHead.append(shut);
+  foot.append(well, last, stat);
 
-  root.append(top, side, core, comm, foot);
+  root.append(top, side, core, comm, foot, shade);
   document.body.insertBefore(root, document.body.firstChild);
   document.body.dataset.theme = "yako";       // from here on yako.css applies
-  if (document.activeElement === document.body) box.focus();
+  // A screen you touch is not given the box unasked: that is a keyboard over half of it.
+  if (!window.holon.state().touch && document.activeElement === document.body) box.focus();
+
+  const away = window.matchMedia("(max-width: 62rem), (max-width: 84rem) and (max-height: 30rem)");
+  function sheet(open) {
+    open = !!open && away.matches;
+    root.classList.toggle("yk-sheet", open);
+    if (away.matches) foot.setAttribute("aria-expanded", String(open));
+    stat.lastChild.textContent = open ? "STATUS ▾" : "STATUS ▴";
+    if (open) shut.focus({ preventScroll: true });
+  }
+  function footRole() {
+    if (away.matches) {
+      foot.setAttribute("role", "button"); foot.tabIndex = 0; foot.title = "the deck's readouts";
+      foot.setAttribute("aria-expanded", String(root.classList.contains("yk-sheet")));
+    } else {
+      sheet(false);
+      for (const a of ["role", "tabindex", "title", "aria-expanded"]) foot.removeAttribute(a);
+    }
+  }
+  const toggleSheet = () => { if (away.matches) sheet(!root.classList.contains("yk-sheet")); };
+  foot.addEventListener("click", toggleSheet);
+  foot.addEventListener("keydown", (e) => { if (e.target === foot && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggleSheet(); } });
+  shut.addEventListener("click", () => sheet(false));
+  shade.addEventListener("click", () => sheet(false));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && root.classList.contains("yk-sheet")) sheet(false); });
+  away.addEventListener("change", footRole);
+  footRole();
+  // The way back (a phone's back gesture) closes the sheet before anything else.
+  if (Array.isArray(window.holon.closers)) {
+    window.holon.closers.unshift(() => { if (!root.classList.contains("yk-sheet")) return false; sheet(false); return true; });
+  }
 
   // ── dot-matrix type ─────────────────────────────────────────────────
   // Text as a display of the period would show it: drawn small, every dot
@@ -151,8 +188,13 @@
     }
   }
   const flat = (hex) => { const c = rgb(hex); return () => c; };
-  // The name, in the colours of a title card: hot pink running down to amber.
-  dots(logo, "ホロン", 13, 3, (t) => { const a = rgb("#ff3d8b"), b = rgb("#ffb02e"); return a.map((v, i) => Math.round(v + (b[i] - v) * t)); }, 800);
+  // The name, in the colours of a title card: hot pink running down to amber. On a
+  // narrow screen it is made of smaller dots, not fewer.
+  const slim = window.matchMedia("(max-width: 34rem)");
+  const title = () => dots(logo, "ホロン", 13, slim.matches ? 2 : 3,
+    (t) => { const a = rgb("#ff3d8b"), b = rgb("#ffb02e"); return a.map((v, i) => Math.round(v + (b[i] - v) * t)); }, 800);
+  title();
+  slim.addEventListener("change", title);
 
   // ── what is known ───────────────────────────────────────────────────
   const K = {
@@ -176,6 +218,8 @@
     else plain(kanji, WORD[p] || p, px, HUE[p] || HUE.offline);
   }
 
+  // A screen with no keyboard in front of it has no talk key to name (the page marks its settings so).
+  const keyless = () => $("settings").classList.contains("nokeys");
   function paint() {
     const st = K.st, p = st.presence, id = K.id || {};
     document.body.style.setProperty("--yk-p", HUE[p] || HUE.offline);
@@ -196,7 +240,7 @@
     // 機体 — the machine underneath, as the installer measured it.
     const b = id.body || {};
     G.body.set(b.os ? b.os + " / " + dash(b.arch) : "", [["MEM", b.ram_gb ? b.ram_gb + " GB · " + dash(b.cores) + " cores" : ""],
-                    ["CLASS", b.class], ["NET", b.docker ? b.docker + " · " + dash(b.net) : ""]],
+                    ["CLASS", b.class], ["NET", b.docker ? b.docker + " · " + dash(b.net) : b.net]],
                "yes", b.accel ? String(b.accel).toUpperCase() : "");
 
     // 頭脳 — the mind, as measured at boot and as the harness is wired now.
@@ -216,7 +260,7 @@
     G.ears.set(e.available ? (e.name || "ready") : (e.reason || "no ears"),
                [["STATE", !e.available ? "none" : st.talk === "arming" ? "opening" : st.talk === "recording" ? "hearing"
                           : st.talk === "transcribing" ? "transcribing" : "ready"],
-                ["KEY", key], ["RELEASE", st.settings.ptt_release === "fill" ? "to the box" : "send"]],
+                ...(keyless() ? [] : [["KEY", key]]), ["RELEASE", st.settings.ptt_release === "fill" ? "to the box" : "send"]],
                e.available ? "yes" : "warn", e.available ? (st.talk === "recording" ? "MIC OPEN" : "MIC CLOSED") : "NONE");
     G.ears.bar.classList.add("hot");
 
@@ -236,7 +280,7 @@
     commNote.textContent = st.busy ? "turn in progress" : "";
     if (!st.busy) coreNote.textContent = "";
     const d = id.deck || {};
-    serial.textContent = ["DECK-CONTAINER", d.holon_rev ? "HOLON " + d.holon_rev : "", d.pre_rev && d.pre_rev !== "unknown" ? "PRE " + d.pre_rev : "",
+    serial.textContent = [String(d.class || "deck-container").toUpperCase(), d.holon_rev ? "HOLON " + d.holon_rev : "", d.pre_rev && d.pre_rev !== "unknown" ? "PRE " + d.pre_rev : "",
                           d.built_at ? "BUILT " + String(d.built_at).slice(0, 10) : ""].filter(Boolean).join(" · ");
 
     // Is everything well? Only what was measured is claimed.
@@ -246,7 +290,7 @@
     else if (!K.id) { ok = "warn"; jp = "確認中"; say = "reading the deck"; }
     else if (!e.available) { ok = "warn"; jp = "聴覚なし"; say = "no ears — typing only"; }
     well.dataset.ok = ok;
-    well.textContent = ""; well.append(make("b", "", jp), say.toUpperCase());
+    well.textContent = ""; well.append(make("b", "", jp), make("span", "", say.toUpperCase()));
     last.textContent = K.secs == null ? "" : "前回 LAST TURN  " + [K.tier, K.tokens != null ? num(K.tokens) + " tok" : "", K.rate ? K.rate + " tok/s" : "",
       K.secs.toFixed(1) + " s", c.pct != null ? "ctx " + c.pct + "%" : ""].filter(Boolean).join(" · ");
     if (still.matches) draw(performance.now());
@@ -299,6 +343,7 @@
     clock.textContent = two(n.getHours()) + ":" + two(n.getMinutes()) + ":" + two(n.getSeconds());
     date.textContent = "";
     date.append(n.getFullYear() + "." + two(n.getMonth() + 1) + "." + two(n.getDate()) + " ", make("b", "", "日月火水木金土"[n.getDay()] + "曜"));
+    sideNote.textContent = clock.textContent.slice(0, 5);       // the sheet carries the time the narrow bar has no room for
   }
   tick(); setInterval(tick, 1000);
   setInterval(() => { if (K.st.busy && K.t0) coreNote.textContent = "T+ " + ((performance.now() - K.t0) / 1000).toFixed(1) + " s"; }, 100);
@@ -337,6 +382,7 @@
     ring.width = Math.round(W * dpr); ring.height = Math.round(H * dpr);
     document.body.style.setProperty("--yk-hit", Math.round(Math.min(W, H) * 0.6) + "px");
     readout.classList.toggle("yk-small", Math.min(W, H) < 440);
+    readout.classList.toggle("yk-tiny", Math.min(W, H) < 170);      // a ring this small holds the word and the microphone, no more
     readout.style.maxWidth = Math.round(Math.min(W, H) * 0.45) + "px";
     paintWord(false);
     draw(performance.now());

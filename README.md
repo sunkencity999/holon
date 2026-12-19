@@ -39,7 +39,7 @@ Early. Philosophy first, hardware second. See:
 - [`docs/LANDSCAPE.md`](docs/LANDSCAPE.md) — what exists in AI-first hardware and where the gap is
 - [`docs/DIRECTION.md`](docs/DIRECTION.md) — working notes on hardware, OS, and software stack
 - [`docs/V0-REPURPOSE.md`](docs/V0-REPURPOSE.md) — the first deck: a laptop + $12 of microcontroller, useful day one
-- [`docs/ANDROID.md`](docs/ANDROID.md) — an Android deck: the client in Termux, over a tailnet — a phone, a tablet, or a surplus drone controller
+- [`docs/ANDROID.md`](docs/ANDROID.md) — an Android deck: the app that runs on the device ([`android/`](android/README.md)), or the client in Termux over a tailnet — a phone, a tablet, or a surplus drone controller
 - [`docs/IMAGE-PIPELINE.md`](docs/IMAGE-PIPELINE.md) — the image pipeline with a soul: reproducible builds where the machine knows what mind it carries
 - [`docs/NEXT-STEPS.md`](docs/NEXT-STEPS.md) — the plan of record: hardware kit, the `deck-container` class, active sensor input
 - [`docs/STATUS.md`](docs/STATUS.md) — where things stand, and how to check each claim yourself
@@ -179,13 +179,24 @@ It speaks the harness's WebSocket protocol directly. Replies stream as text; too
 
 `--state-file` keeps a small JSON presence file current — `offline · shallow · listening · thinking · speaking · acting · asking` — the same vocabulary the dashboard shows and the one an LED bridge should read. See [`docs/V0-REPURPOSE.md`](docs/V0-REPURPOSE.md) for the hardware plan that turns those prompts into buttons.
 
+## On Android — the deck as an app
+
+A phone or a tablet can be a deck by itself. `android/` builds one file to put on the device (sideloaded; no store): the same page in the same look, arranged for a small screen, with a harness written for Android inside it, since PRE itself does not run there.
+
+```sh
+android/build-apk.sh             # -> android/dist/holon-deck-<version>.apk, signed with a key of your own
+android/build-apk.sh --install   # and install it on the device attached over adb
+```
+
+Wire it, on its connections page, to a model on a computer of yours (LM Studio, Ollama, llama.cpp), to a service you hold a key for (OpenAI-style, Azure, Anthropic), or to a small model that runs on the device itself. It carries the turn loop with approvals, conversations, memory, web search and a page reader with a real browser, files in its own folder, the device's speech recognition, and the things a phone does: open an app, set a timer, draft a message, read the calendar. It does not carry PRE's desktop control, schedules, RAG, sub-agents, Deep Research or cloud integrations. What is in it, how to build and check it, and what has been run (an emulator; no real phone yet): [`android/README.md`](android/README.md).
+
 ## Tests
 
 ```sh
 python3 -m unittest discover -s tests
 ```
 
-Standard library only. The suite stands up a fake harness and a fake inference engine and drives the real client, the real installer (`--dry-run`, under macOS's bash 3.2), the launcher (with a stand-in for docker and for the browser), the icon's installer for each system (in folders of its own: nothing is put among your apps), the mind probe, and the dashboard server against them. If `node`, `puppeteer-core` and Chrome are on the machine, it also drives the dashboard page in a real browser — twice: as a deck starts, wearing its look, and plain. If PowerShell 7 is there, the Windows scripts are parsed and run in their say-what-you-would-do mode.
+Standard library only. The suite stands up a fake harness and a fake inference engine and drives the real client, the real installer (`--dry-run`, under macOS's bash 3.2), the launcher (with a stand-in for docker and for the browser), the icon's installer for each system (in folders of its own: nothing is put among your apps), the mind probe, and the dashboard server against them. If `node`, `puppeteer-core` and Chrome are on the machine, it also drives the dashboard page in a real browser — twice: as a deck starts, wearing its look, and plain. If PowerShell 7 is there, the Windows scripts are parsed and run in their say-what-you-would-do mode. For the Android app (`tests/test_android.py`): its scripts and manifest always; with a JDK 17 or later the engine's own tests through Gradle (`HOLON_ANDROID_TESTS=0` leaves them out); with the browser, the page at nine phone and tablet sizes; and, only when asked with `HOLON_ANDROID_DEVICE=1` and an emulator attached, the installed app itself.
 
 ## Credits so far
 

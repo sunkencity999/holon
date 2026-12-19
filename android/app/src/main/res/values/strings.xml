@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Holon</string>
+    <string name="channel_deck">The deck is running</string>
+    <string name="channel_deck_about">Shown while the deck keeps a turn, a model on this device or a download going.</string>
+    <string name="channel_words">From the deck</string>
+    <string name="channel_words_about">An answer that is ready, and what the deck was asked to tell you.</string>
+</resources>

@@ -1,0 +1,93 @@
+# The deck's Android app, where no phone is needed to check it.
+#
+# The app is developed on a Mac and run there on an emulator (docs/STATUS.md).
+# This runs what a runner can: the engine the app carries, on a JVM, on all
+# three systems; the page at phone and tablet sizes in a headless browser; and
+# the app's build, on Linux, kept as a debug file to look at.
+#
+# Not covered: the app running on Android (tests/android/device.js needs an
+# emulator with a screen's worth of time; it is run by hand), and a real phone.
+name: android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "image/classes/deck-container/ambient/**"
+      - "tests/test_android.py"
+      - "tests/android/**"
+      - "tests/browser/phone.js"
+      - "tests/browser/fake-mind.js"
+      - "tests/browser/dashboard_env.py"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    name: the engine, on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: The engine's own tests
+        working-directory: android
+        shell: bash
+        run: |
+          # The engine alone: with no Android SDK named, the app is left out of the build.
+          unset ANDROID_HOME ANDROID_SDK_ROOT
+          ./gradlew --no-daemon --console=plain :engine:test
+      - name: Keep the report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-tests-${{ matrix.os }}
+          path: android/engine/build/reports/tests/test
+          if-no-files-found: ignore
+          retention-days: 14
+
+  app:
+    name: the page at phone sizes, and the app's build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Something to drive a browser with
+        run: npm install --prefix "$RUNNER_TEMP/drive" --no-audit --no-fund --loglevel=error puppeteer-core@24
+      - name: The scripts, the manifest, the engine, and the page at phone sizes
+        env:
+          HOLON_PUPPETEER: ${{ runner.temp }}/drive/node_modules/puppeteer-core
+          # A runner's Chrome is not given the kernel's sandbox.
+          HOLON_CHROME_ARGS: --no-sandbox
+        run: python3 -m unittest -v tests.test_android
+      - name: Build the app
+        run: |
+          # The runner (llama.cpp, with the NDK) when the tools for it are here; the lite app otherwise.
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          android/build-apk.sh --debug
+      - name: Keep the app that was built
+        uses: actions/upload-artifact@v4
+        with:
+          name: holon-deck-debug
+          path: android/dist/*.apk
+          if-no-files-found: error
+          retention-days: 14

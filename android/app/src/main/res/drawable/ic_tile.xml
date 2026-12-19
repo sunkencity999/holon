@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The tile behind the mark: near-black, lit faintly from two corners as the deck's page is.
+     Written by android/tools/make-icon.py. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="108" android:endY="108">
+                <item android:offset="0" android:color="#FF0D1124" />
+                <item android:offset="0.6" android:color="#FF05060C" />
+                <item android:offset="1" android:color="#FF030409" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="30" android:centerY="38" android:gradientRadius="70">
+                <item android:offset="0" android:color="#2936E6FF" />
+                <item android:offset="0.7" android:color="#0036E6FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="86" android:centerY="96" android:gradientRadius="62">
+                <item android:offset="0" android:color="#2BFF3D8B" />
+                <item android:offset="0.7" android:color="#00FF3D8B" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

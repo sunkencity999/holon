@@ -42,6 +42,18 @@ SWIFT = (sys.platform == "darwin" and shutil.which("swiftc") is not None
 PNG = b"\x89PNG\r\n\x1a\n"
 
 
+def screen_locked():
+    """Is this Mac's screen locked (or its display off behind the lock)? macOS shows
+    nothing then, and WebKit opens no microphone for a page nobody can see."""
+    if sys.platform != "darwin":
+        return False
+    try:
+        out = subprocess.run(["ioreg", "-n", "Root", "-d1", "-a"], capture_output=True, timeout=10).stdout
+        return any(u.get("CGSSessionScreenIsLocked") for u in (plistlib.loads(out).get("IOConsoleUsers") or []))
+    except Exception:
+        return False
+
+
 def script(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
@@ -636,7 +648,12 @@ class OwnWindow(unittest.TestCase):
         self.assertEqual(page["hint"], "hold Right Option to talk")
         # … which arrives at the page as that key, going down and coming up,
         self.assertEqual(talk["keys"], ["keydown AltRight alt", "keyup AltRight"])
-        # and the app answers for the microphone, for the deck's page.
+        # and the app answers for the microphone, for the deck's page. (Behind a locked screen WebKit
+        # holds the request until someone can see the page: found 2026-12-19, when the same commit
+        # that had passed in the evening stopped here in the small hours, display off.)
+        if "microphoneAskedOf" not in report and screen_locked():
+            self.skipTest("the screen is locked, and WebKit opens no microphone for a page nobody can see: "
+                          "everything before the microphone passed; run this again at the Mac")
         self.assertEqual(report["microphoneAskedOf"], base)
         self.assertTrue(any("hearing you" in h for h in talk["hints"]), talk["hints"])
         self.assertEqual((talk["state"], talk["hints"][-1]), ("idle", "hold Right Option to talk"))

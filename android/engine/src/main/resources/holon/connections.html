@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>holon — connections</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">
+<link rel="icon" type="image/png" sizes="256x256" href="/icon-256.png">
+<meta name="theme-color" content="#05060c">
+<!--
+  The deck's connections, where the harness is part of the deck itself (the
+  Android app): the mind it thinks with, its ears, what it may do on this
+  device, its conversations and what it remembers. The look is the deck's
+  own night glow — the same colours and type as themes/yako.css — on a page
+  made for a phone first: one column, everything large enough for a finger.
+
+  Nothing is fetched from anywhere: no fonts, no images, no script but this.
+  A key that is typed here is sent to the deck and never comes back.
+-->
+<style>
+  :root {
+    --bg: #05060c; --deep: #080a14; --panel: #0a0d1a; --line: #1c2647;
+    --ink: #d9e4ff; --dim: #6c7aa8; --faint: #38436b;
+    --cy: #36e6ff; --mg: #ff3d8b; --am: #ffb02e; --gr: #5dff9e; --vi: #b48cff; --rd: #ff4438;
+    --jp: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", "Noto Sans JP", "Yu Gothic", "Meiryo", sans-serif;
+    --tech: "DIN Condensed", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { background: var(--bg); color-scheme: dark; touch-action: manipulation; }
+  body {
+    min-height: 100vh; color: var(--ink); font: 1rem/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    background:
+      radial-gradient(120% 60% at 20% 0%, rgba(54, 230, 255, .07), transparent 60%),
+      radial-gradient(90% 50% at 90% 100%, rgba(255, 61, 139, .08), transparent 60%),
+      var(--bg);
+    background-attachment: fixed;
+  }
+  body::before {      /* the tube's scanlines; they take no touch */
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 40;
+    background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, .26) 0, rgba(0, 0, 0, .26) 1px, transparent 1px, transparent 3px);
+  }
+  [hidden] { display: none !important; }
+
+  /* ── the bar ── */
+  .top {
+    position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: .8rem;
+    padding: .55rem 1rem; background: var(--bg); border-bottom: 1px solid var(--line);
+  }
+  .top::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: -5px; height: 4px; opacity: .7; pointer-events: none;
+    background: repeating-linear-gradient(to right, var(--faint) 0, var(--faint) 1px, transparent 1px, transparent 12px);
+  }
+  .top h1 { font: 700 .8rem/1 var(--tech); letter-spacing: .3em; text-transform: uppercase; color: var(--dim); min-width: 0;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .top h1 b { font: 800 1rem/1 var(--jp); letter-spacing: .1em; color: var(--mg); margin-right: .5em; }
+  #chip {
+    margin-left: auto; font: .68rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap;
+    border: 1px solid var(--c, var(--dim)); color: var(--c, var(--dim)); padding: .36rem .55rem; background: rgba(10, 13, 26, .8);
+    display: flex; align-items: center; gap: .45rem; max-width: 46%; overflow: hidden;
+  }
+  #chip::before { content: ""; width: .5rem; height: .5rem; background: var(--c, var(--dim)); box-shadow: 0 0 8px var(--c, var(--dim)); flex-shrink: 0; }
+  #chip span { overflow: hidden; text-overflow: ellipsis; }
+
+  main { max-width: 46rem; margin: 0 auto; padding: 1.2rem 1rem 3rem; display: grid; gap: 1.1rem; }
+
+  /* ── a card: the cut corners of the deck's readouts ── */
+  .card { background: var(--line); padding: 1px; min-width: 0;
+          clip-path: polygon(0 0, calc(100% - .9rem) 0, 100% .9rem, 100% 100%, .9rem 100%, 0 calc(100% - .9rem)); }
+  .card > div { background: rgba(8, 10, 20, .95); padding: .9rem 1rem 1.1rem; display: grid; gap: .8rem;
+                clip-path: polygon(0 0, calc(100% - .9rem) 0, 100% .9rem, 100% 100%, .9rem 100%, 0 calc(100% - .9rem)); }
+  .card h2 { display: flex; align-items: baseline; gap: .55rem; font: 700 .72rem/1 var(--tech); letter-spacing: .28em;
+             color: var(--dim); text-transform: uppercase; padding-bottom: .55rem; border-bottom: 1px solid var(--line); }
+  .card h2 b { font: 800 .95rem/1 var(--jp); letter-spacing: .1em; color: var(--cy); }
+  .card h2 i { margin-left: auto; font: normal .64rem/1 var(--mono); letter-spacing: .08em; color: var(--faint); text-transform: uppercase; text-align: right; }
+  .card h2 i.ok { color: var(--gr); } .card h2 i.bad { color: var(--rd); } .card h2 i.warn { color: var(--am); }
+  .card p { font-size: .88rem; color: var(--dim); line-height: 1.5; }
+  .card p b, .card li b { color: var(--ink); font-weight: 600; }
+  .card code { font: .86em var(--mono); color: var(--cy); background: rgba(54, 230, 255, .08); padding: .05em .3em; overflow-wrap: anywhere; }
+  .stack { display: grid; gap: .8rem; }
+
+  /* ── things to fill in ── */
+  label.f { display: grid; gap: .3rem; min-width: 0; }
+  label.f > span { font: 700 .64rem/1 var(--tech); letter-spacing: .22em; text-transform: uppercase; color: var(--dim); }
+  label.f > span em { font-style: normal; color: var(--faint); letter-spacing: .1em; margin-left: .6em; text-transform: none; font-family: var(--mono); font-weight: 400; }
+  input[type="text"], input[type="url"], input[type="password"], input[type="number"] {
+    width: 100%; min-width: 0; min-height: 2.9rem; padding: .55rem .7rem; font: 1rem/1.3 var(--mono); color: var(--ink);
+    background: rgba(5, 6, 12, .9); border: 1px solid var(--line); border-radius: 0; outline: none; caret-color: var(--mg);
+  }
+  input::placeholder { color: var(--faint); }
+  input:focus { border-color: var(--cy); box-shadow: 0 0 0 1px rgba(54, 230, 255, .25), 0 0 18px rgba(54, 230, 255, .12); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
+  .row { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; }
+  .row.end { justify-content: flex-end; }
+
+  button, a.btn {
+    font: 700 .72rem/1 var(--tech); letter-spacing: .18em; text-transform: uppercase; text-decoration: none; cursor: pointer;
+    color: var(--dim); background: none; border: 1px solid var(--line); border-radius: 0; padding: 0 .9rem; min-height: 2.75rem;
+    display: inline-flex; align-items: center; justify-content: center; gap: .45em; white-space: nowrap;
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  }
+  button b, a.btn b { font: 800 .86rem/1 var(--jp); letter-spacing: .05em; }
+  button:hover, a.btn:hover, button:focus-visible, a.btn:focus-visible { color: var(--cy); border-color: var(--cy); outline: none; }
+  button:disabled { opacity: .45; cursor: default; color: var(--dim); border-color: var(--line); }
+  button.go { color: var(--cy); border-color: var(--cy); background: rgba(54, 230, 255, .06); }
+  button.go:hover:not(:disabled) { background: var(--cy); color: var(--bg); }
+  button.bad { color: var(--rd); border-color: rgba(255, 68, 56, .6); }
+  button.bad:hover:not(:disabled) { background: var(--rd); color: var(--bg); border-color: var(--rd); }
+  button.small { padding: 0 .7rem; font-size: .66rem; }
+
+  /* one of several: the kinds of mind, how careful */
+  .seg { display: flex; flex-wrap: wrap; gap: .4rem; }
+  .seg button { flex: 1 1 auto; }
+  .seg button[aria-pressed="true"] {
+    color: var(--mg); border-color: var(--mg); background: rgba(255, 61, 139, .08);
+    box-shadow: 0 0 14px rgba(255, 61, 139, .25), inset 0 0 10px rgba(255, 61, 139, .12); text-shadow: 0 0 8px var(--mg);
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+  .chips button { min-height: 2.4rem; font-size: .64rem; letter-spacing: .12em; padding: 0 .6rem; color: var(--vi); border-color: rgba(180, 140, 255, .4);
+                  max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-block; }
+
+  .note { font: .74rem/1.5 var(--mono); color: var(--dim); overflow-wrap: anywhere; }
+  .card p.note { font-size: .74rem; }
+  .note.ok { color: var(--gr); } .note.bad { color: var(--rd); } .note.warn { color: var(--am); }
+  .note:empty { display: none; }
+  dl.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .15rem .8rem; font: .76rem/1.45 var(--mono); }
+  dl.facts:empty { display: none; }
+  dl.facts dt { color: var(--faint); letter-spacing: .1em; text-transform: uppercase; }
+  dl.facts dd { color: var(--ink); overflow-wrap: anywhere; }
+
+  details { border-top: 1px dashed var(--line); padding-top: .3rem; }
+  summary { font: 700 .66rem/1 var(--tech); letter-spacing: .22em; text-transform: uppercase; color: var(--dim); cursor: pointer;
+            min-height: 2.75rem; display: flex; align-items: center; gap: .5rem; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: "▶"; color: var(--mg); font-size: .8em; }
+  details[open] summary::before { content: "▼"; }
+  details > div { display: grid; gap: .8rem; padding-top: .3rem; }
+
+  /* ── lists: tools, permissions, conversations, memories, models ── */
+  ul.list { list-style: none; display: grid; gap: 0; }
+  ul.list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .2rem .8rem; align-items: center;
+               padding: .55rem 0; border-top: 1px solid rgba(28, 38, 71, .7); }
+  ul.list li:first-child { border-top: 0; }
+  ul.list .name { font: .86rem/1.35 var(--mono); color: var(--ink); overflow-wrap: anywhere; }
+  ul.list .name.on { color: var(--cy); }
+  ul.list .name.on::before { content: "▶ "; color: var(--mg); }
+  ul.list .about { grid-column: 1; font-size: .8rem; line-height: 1.4; color: var(--dim); overflow-wrap: anywhere; }
+  ul.list .about em { font-style: normal; font: .7rem var(--mono); color: var(--am); }
+  ul.list .acts { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: .4rem; align-items: center; }
+  ul.list li.off .name, ul.list li.off .about { opacity: .45; }
+  ul.list li.head { padding: .7rem 0 .1rem; border-top: 0; }
+  ul.list h3 { grid-column: 1 / -1; font: 700 .62rem/1 var(--tech); letter-spacing: .24em; text-transform: uppercase; color: var(--vi); }
+  .empty { font: .78rem var(--mono); color: var(--faint); }
+
+  /* a switch: on is lit */
+  button.sw { min-width: 3.6rem; padding: 0 .5rem; color: var(--faint); }
+  button.sw[aria-pressed="true"] { color: var(--gr); border-color: rgba(93, 255, 158, .55); background: rgba(93, 255, 158, .06); text-shadow: 0 0 8px var(--gr); opacity: 1; }
+
+  .bar { height: .45rem; background: rgba(28, 38, 71, .8); position: relative; overflow: hidden; }
+  .bar i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--cy); box-shadow: 0 0 8px var(--cy); transition: width .3s linear; }
+  .bar::after { content: ""; position: absolute; inset: 0;
+                background: repeating-linear-gradient(to right, transparent 0, transparent 5px, var(--deep) 5px, var(--deep) 7px); }
+
+  @media (max-width: 30rem) {
+    main { padding: 1rem .7rem 2.5rem; gap: .9rem; }
+    .top { padding: .5rem .7rem; gap: .6rem; }
+    .top h1 { letter-spacing: .2em; }
+    .top h1 span { display: none; }
+    #chip { max-width: 62%; }
+    .card > div { padding: .8rem .8rem 1rem; }
+    .two { grid-template-columns: 1fr; }
+    /* a row with two things to press: they go under what they act on */
+    ul.list li.wide { grid-template-columns: minmax(0, 1fr); }
+    ul.list li.wide .acts { grid-column: 1; grid-row: auto; justify-content: flex-end; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="top">
+  <a class="btn" id="back" href="/"><b>戻る</b>deck</a>
+  <h1><b>接続</b><span>connections</span></h1>
+  <div id="chip"><span id="chipword">—</span></div>
+</div>
+<main>
+
+<section class="card" id="mind"><div>
+  <h2><b>頭脳</b>mind<i id="m-tag"></i></h2>
+  <p>What this deck thinks with. A model on a computer of yours, a model on this device, or a service you have a key for.</p>
+  <div class="seg" id="m-kinds" role="group" aria-label="the kind of mind"></div>
+  <p id="m-about"></p>
+  <div id="m-remote" class="stack">
+    <label class="f"><span>address</span><input id="m-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <div class="chips" id="m-presets"></div>
+    <label class="f"><span>model<em id="m-served"></em></span><input id="m-model" type="text" list="m-models" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <datalist id="m-models"></datalist>
+    <div class="chips" id="m-pick"></div>
+    <label class="f"><span>key<em id="m-keyhas"></em></span><input id="m-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <details id="m-more">
+      <summary>more</summary>
+      <div>
+        <label class="f" id="m-verrow"><span>api version</span><input id="m-ver" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <div class="two">
+          <label class="f"><span>window<em>tokens · empty: ask the server</em></span><input id="m-ctx" type="number" inputmode="numeric" min="1024" step="1"></label>
+          <label class="f"><span>longest answer<em>tokens · empty: the usual</em></span><input id="m-max" type="number" inputmode="numeric" min="16" step="1"></label>
+        </div>
+      </div>
+    </details>
+  </div>
+  <dl class="facts" id="m-facts"></dl>
+  <p class="note" id="m-note" aria-live="polite"></p>
+  <div class="row end">
+    <button id="m-forget" type="button" class="bad" hidden>forget the key</button>
+    <button id="m-test" type="button"><b>試験</b>test</button>
+    <button id="m-save" type="button" class="go"><b>保存</b>save</button>
+  </div>
+</div></section>
+
+<section class="card" id="local" hidden><div>
+  <h2><b>搭載</b>on this device<i id="l-tag"></i></h2>
+  <p>A model file kept on this device and run here by llama.cpp. Nothing you say leaves the device. It is slower than a computer, and a
+     model must fit in this device's memory with room to spare: one of a few billion parameters at most.</p>
+  <ul class="list" id="l-models"></ul>
+  <div id="l-get" class="stack">
+    <label class="f"><span>fetch a model<em>the https address of a .gguf file</em></span><input id="l-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…/model.gguf"></label>
+    <div class="chips" id="l-presets"></div>
+    <div class="row end"><button id="l-fetch" type="button" class="go"><b>取得</b>fetch</button></div>
+  </div>
+  <div id="l-down" class="stack" hidden>
+    <p class="note" id="l-prog"></p>
+    <div class="bar"><i id="l-fill"></i></div>
+    <div class="row end"><button id="l-cancel" type="button" class="bad">stop fetching</button></div>
+  </div>
+  <p class="note" id="l-note" aria-live="polite"></p>
+</div></section>
+
+<section class="card" id="ears"><div>
+  <h2><b>聴覚</b>ears<i id="e-tag"></i></h2>
+  <p id="e-about"></p>
+  <details id="e-more">
+    <summary>a speech server of your own</summary>
+    <div>
+      <p>A whisper.cpp server, or any OpenAI-style transcription address. With an address here the deck records what you say and sends it
+         there; with none it uses this device's own speech recognition.</p>
+      <label class="f"><span>address</span><input id="e-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://192.168.1.20:8080"></label>
+      <div class="two">
+        <label class="f"><span>model<em>if the server asks for one</em></span><input id="e-model" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label class="f"><span>key<em id="e-keyhas"></em></span><input id="e-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      </div>
+      <div class="row end"><button id="e-save" type="button" class="go"><b>保存</b>save</button></div>
+    </div>
+  </details>
+  <p class="note" id="e-note" aria-live="polite"></p>
+</div></section>
+
+<section class="card" id="care"><div>
+  <h2><b>権限</b>what it may do<i id="c-tag"></i></h2>
+  <p>The deck asks you before it takes a step:</p>
+  <div class="seg" id="c-confirm" role="group" aria-label="when the deck asks first"></div>
+  <p class="note" id="c-what"></p>
+  <ul class="list" id="c-tools"></ul>
+  <p class="note" id="c-note" aria-live="polite"></p>
+</div></section>
+
+<section class="card" id="perms" hidden><div>
+  <h2><b>許可</b>this device<i id="p-tag"></i></h2>
+  <p>What Android lets the deck reach. Each is asked for by Android itself, and can be taken back in the system's settings.</p>
+  <ul class="list" id="p-list"></ul>
+  <p class="note" id="p-note" aria-live="polite"></p>
+</div></section>
+
+<section class="card" id="search"><div>
+  <h2><b>検索</b>web search<i id="s-tag"></i></h2>
+  <p id="s-about"></p>
+  <label class="f"><span>brave search key<em id="s-keyhas"></em></span><input id="s-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <div class="row end">
+    <button id="s-forget" type="button" class="bad" hidden>forget the key</button>
+    <button id="s-save" type="button" class="go"><b>保存</b>save</button>
+  </div>
+  <p class="note" id="s-note" aria-live="polite"></p>
+</div></section>
+
+<section class="card" id="talks"><div>
+  <h2><b>交信</b>conversations<i id="t-tag"></i></h2>
+  <div class="row end"><button id="t-new" type="button" class="go"><b>新規</b>new conversation</button></div>
+  <ul class="list" id="t-list"></ul>
+  <p class="note" id="t-note" aria-live="polite"></p>
+</div></section>
+
+<section class="card" id="memory"><div>
+  <h2><b>記憶</b>memory<i id="y-tag"></i></h2>
+  <p>What the deck has kept to have in later conversations. It keeps something when you ask it to remember, and it is shown the list at
+     the start of every turn.</p>
+  <ul class="list" id="y-list"></ul>
+  <p class="note" id="y-note" aria-live="polite"></p>
+</div></section>
+
+<section class="card" id="about"><div>
+  <h2><b>機体</b>this deck<i id="a-tag"></i></h2>
+  <label class="f"><span>its name<em>what the mind is told it is called</em></span><input id="a-name" type="text" autocomplete="off" maxlength="40"></label>
+  <div class="row end"><button id="a-save" type="button" class="go"><b>保存</b>save</button></div>
+  <p class="note" id="a-note" aria-live="polite"></p>
+  <p>This is a holon deck that carries its own harness. On a computer the deck is run by PRE; a phone cannot run PRE, so this app has
+     the parts of it a deck needs, written for Android: the conversation with a mind and its steps, approvals, conversations and
+     memory kept on the device, reading and searching the web, files in the deck's own folder, and what the phone itself can do.</p>
+  <p>Not here: control of a desktop, scheduled and triggered runs, deep research, sub-agents, and PRE's connections to other
+     services. A deck on a computer has those.</p>
+</div></section>
+
+</main>
+<script nonce="__NONCE__">
+"use strict";
+let STATE = /*HOLON_STATE*/null;
+const $ = (id) => document.getElementById(id);
+function h(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") n.className = v;
+    else if (k === "on") for (const [ev, fn] of Object.entries(v)) n.addEventListener(ev, fn);
+    else if (k === "pressed") n.setAttribute("aria-pressed", "true");
+    else n.setAttribute(k, v === true ? "" : String(v));
+  }
+  if (attrs && attrs.pressed === false) n.setAttribute("aria-pressed", "false");
+  for (const kid of kids.flat()) if (kid != null && kid !== false) n.append(kid);
+  return n;
+}
+const num = (n) => (typeof n === "number" && isFinite(n) ? n.toLocaleString("en-US") : "—");
+const size = (bytes) => {
+  if (!(bytes > 0)) return "";
+  return bytes >= 1e9 ? (bytes / 1e9).toFixed(bytes >= 1e10 ? 0 : 1) + " GB" : Math.max(1, Math.round(bytes / 1e6)) + " MB";
+};
+function ago(ms) {
+  if (!(ms > 0)) return "";
+  const s = Math.max(0, (Date.now() - ms) / 1000);
+  if (s < 90) return "just now";
+  if (s < 5400) return Math.round(s / 60) + " min ago";
+  if (s < 129600) return Math.round(s / 3600) + " h ago";
+  return new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+function say(id, text, cls) { const n = $(id); n.textContent = text || ""; n.className = "note" + (cls ? " " + cls : ""); }
+function tag(id, text, cls) { const n = $(id); n.textContent = text || ""; n.className = cls || ""; }
+
+async function call(method, path, body) {
+  const r = await fetch(path, body === undefined ? { method }
+    : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || "the deck did not take that (" + r.status + ")");
+  return d;
+}
+// One thing at a time per button: it is disabled while its request is out, and what
+// went wrong is said in the words the deck used, next to the thing that was pressed.
+async function act(button, noteId, work, done) {
+  if (button) button.disabled = true;
+  try {
+    const out = await work();
+    if (done) say(noteId, typeof done === "function" ? done(out) : done, "ok");
+    return out;
+  } catch (err) {
+    say(noteId, String((err && err.message) || err), "bad");
+    return null;
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+function adopt(state) { if (state && typeof state === "object" && state.mind) { STATE = state; paint(); } return state; }
+// Something that cannot be undone takes two presses: the first arms it for a few seconds.
+function twice(button, word, go) {
+  const was = button.textContent;
+  let armed = 0, timer = 0;
+  button.addEventListener("click", () => {
+    clearTimeout(timer);
+    if (Date.now() < armed) { armed = 0; button.textContent = was; go(); return; }
+    armed = Date.now() + 4000; button.textContent = word;
+    timer = setTimeout(() => { armed = 0; button.textContent = was; }, 4000);
+  });
+}
+
+// ── the mind ───────────────────────────────────────────────────────────
+const KIND = {
+  local:     { word: "this device",
+               about: "A model file on this device, run here. Nothing leaves the device. Choose or fetch the model below." },
+  openai:    { word: "openai-style",
+               about: "Anything that speaks the OpenAI chat API: LM Studio, llama.cpp, vLLM or Ollama's /v1 on a computer of yours, or a service. The address usually ends in /v1. For a computer on your network give its address there, such as http://192.168.1.20:1234/v1, and let it accept connections from the network.",
+               url: "http://192.168.1.20:1234/v1", model: "the model's name on that server",
+               presets: [["OpenAI", "https://api.openai.com/v1"], ["OpenRouter", "https://openrouter.ai/api/v1"], ["Groq", "https://api.groq.com/openai/v1"], ["Together", "https://api.together.xyz/v1"]] },
+  anthropic: { word: "anthropic",
+               about: "Claude, through Anthropic's own API. The key is one from the Claude Console.",
+               url: "https://api.anthropic.com", model: "claude-opus-5-5", ver: "2023-06-01",
+               presets: [["Anthropic", "https://api.anthropic.com"]], models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"] },
+  azure:     { word: "azure",
+               about: "Azure AI Foundry or Azure OpenAI: the resource's address, and the deployment's name as the model.",
+               url: "https://your-resource.openai.azure.com", model: "the deployment's name", ver: "2024-10-21" },
+  ollama:    { word: "ollama",
+               about: "Ollama on a computer of yours, by its own API. It must listen on the network (OLLAMA_HOST=0.0.0.0).",
+               url: "http://192.168.1.20:11434", model: "llama3.2" },
+};
+const M = { type: "openai", dirty: false };
+
+function paintKinds() {
+  const box = $("m-kinds");
+  box.textContent = "";
+  for (const kind of STATE.kinds) {
+    const k = KIND[kind]; if (!k) continue;
+    box.append(h("button", { type: "button", "data-kind": kind, pressed: M.type === kind, on: { click: () => { M.type = kind; M.dirty = true; paintKinds(); paintMind(); } } }, k.word));
+  }
+  const k = KIND[M.type] || KIND.openai, local = M.type === "local";
+  $("m-about").textContent = k.about;
+  $("m-remote").hidden = local;
+  $("m-url").placeholder = k.url || ""; $("m-model").placeholder = k.model || "";
+  $("m-verrow").hidden = !k.ver; $("m-ver").placeholder = k.ver || "";
+  const presets = $("m-presets"); presets.textContent = "";
+  for (const [name, url] of k.presets || []) {
+    presets.append(h("button", { type: "button", on: { click: () => { $("m-url").value = url; if (k.models && !$("m-model").value) $("m-model").value = k.models[0]; M.dirty = true; paintPick(); } } }, name));
+  }
+  presets.hidden = !presets.children.length;
+  paintPick();
+}
+// The models to choose from: the ones the server said it serves — or, for a service
+// that was not asked yet, the ones this page knows by name.
+function paintPick() {
+  const k = KIND[M.type] || {}, saved = STATE.mind.type === M.type && STATE.mind.base_url === $("m-url").value.trim();
+  const served = saved ? (STATE.status.models || []) : [];
+  const names = served.length ? served : (k.models || []);
+  const list = $("m-models"); list.textContent = "";
+  for (const name of names) list.append(h("option", { value: name }));
+  const pick = $("m-pick"); pick.textContent = "";
+  for (const name of names.slice(0, 12)) pick.append(h("button", { type: "button", on: { click: () => { $("m-model").value = name; M.dirty = true; } } }, name));
+  pick.hidden = !pick.children.length;
+  $("m-served").textContent = served.length ? served.length + " served there" : "";
+}
+function fillMind() {
+  const m = STATE.mind;
+  M.type = STATE.kinds.includes(m.type) ? m.type : STATE.kinds[0];
+  $("m-url").value = m.base_url || ""; $("m-model").value = m.model || "";
+  $("m-ver").value = m.api_version || ""; $("m-ctx").value = m.context || ""; $("m-max").value = m.max_tokens || "";
+  $("m-key").value = "";
+  if (m.api_version || m.context || m.max_tokens) $("m-more").open = true;
+  M.dirty = false;
+  paintKinds();
+}
+const FROM = { server: "told by the server", settings: "set here", "known-model": "known for this model", default: "not told, so a careful guess" };
+function paintMind() {
+  const m = STATE.mind, st = STATE.status || {}, local = m.type === "local", L = STATE.local || {};
+  $("m-keyhas").textContent = m.has_key ? "one is kept · empty leaves it" : "if the server asks for one";
+  $("m-key").placeholder = m.has_key ? "••••••••" : "";
+  $("m-forget").hidden = !m.has_key || M.type === "local";
+  const facts = $("m-facts"); facts.textContent = "";
+  const fact = (k, v) => { if (v) facts.append(h("dt", {}, k), h("dd", {}, v)); };
+  let word = "not set", cls = "warn", c = "var(--am)";
+  if (local) {
+    const ready = !!(L.available && L.model);
+    word = !L.available ? "cannot run here" : !L.model ? "no model yet" : L.running ? "running" : "ready";
+    cls = ready ? "ok" : "warn"; c = ready ? "var(--gr)" : "var(--am)";
+    fact("model", L.model || "");
+    fact("state", L.running ? "running on this device" : ready ? "starts when it is spoken to" : (L.reason || "choose or fetch a model below"));
+    if (st.context) fact("window", num(st.context) + " tokens");
+  } else if (m.configured) {
+    const good = st.reachable && st.served;
+    word = !st.at ? "not asked yet" : !st.reachable ? "unreachable" : !st.served ? "no such model" : "wired";
+    cls = good ? "ok" : !st.at ? "warn" : "bad"; c = good ? "var(--gr)" : !st.at ? "var(--am)" : "var(--rd)";
+    fact("model", m.model); fact("at", m.base_url);
+    if (st.context) fact("window", num(st.context) + " tokens · " + (FROM[st.context_from] || st.context_from || ""));
+    if (st.error) fact("said", st.error);
+  }
+  tag("m-tag", word, cls);
+  $("chip").style.setProperty("--c", c);
+  $("chipword").textContent = (local ? (L.model || "this device") : m.configured ? m.model : "no mind") + " · " + word;
+  if (!M.dirty) paintPick();
+}
+function mindForm() {
+  const n = (id) => { const v = parseInt($(id).value, 10); return isFinite(v) && v > 0 ? v : null; };
+  const out = { type: M.type, base_url: $("m-url").value.trim(), model: $("m-model").value.trim(), api_version: $("m-ver").value.trim(),
+                context: n("m-ctx"), max_tokens: n("m-max") };
+  if ($("m-key").value) out.key = $("m-key").value;
+  return out;
+}
+for (const id of ["m-url", "m-model", "m-key", "m-ver", "m-ctx", "m-max"]) $(id).addEventListener("input", () => { M.dirty = true; });
+$("m-url").addEventListener("change", paintPick);
+async function saveMind(button) {
+  const f = mindForm();
+  if (f.type !== "local" && (!f.base_url || !f.model)) { say("m-note", "an address and a model are both needed", "bad"); return null; }
+  say("m-note", f.type === "local" ? "" : "asking the mind's server what it serves…");
+  const out = await act(button, "m-note", () => call("PUT", "/api/mind", f));
+  if (!out) return null;
+  adopt(out); fillMind(); paintMind();
+  const st = STATE.status || {};
+  if (STATE.mind.type === "local") say("m-note", "kept. The model on this device is the mind now.", "ok");
+  else if (st.reachable && st.served) say("m-note", "kept. The server answers and serves that model.", "ok");
+  else if (st.reachable) say("m-note", "kept, but the server does not list that model" + (st.models && st.models.length ? ". It serves: " + st.models.slice(0, 6).join(", ") : "") + ".", "warn");
+  else say("m-note", "kept, but the server did not answer" + (st.error ? ": " + st.error : "") + ".", "warn");
+  return out;
+}
+$("m-save").addEventListener("click", () => saveMind($("m-save")));
+$("m-test").addEventListener("click", async () => {
+  if (M.dirty && !(await saveMind($("m-test")))) return;
+  say("m-note", STATE.mind.type === "local" ? "starting the model and asking it for one word. The first time takes a while…" : "asking the mind for one word…");
+  const out = await act($("m-test"), "m-note", () => call("POST", "/api/mind/test"));
+  if (!out) return;
+  if (out.ok) say("m-note", "it answered “" + String(out.said || "").trim() + "” in " + (out.ms / 1000).toFixed(1) + " s" + (out.tok_s ? " · " + out.tok_s + " tok/s" : "") + ".", "ok");
+  else say("m-note", "it did not answer: " + (out.error || "no reason given"), "bad");
+  refresh();
+});
+twice($("m-forget"), "really forget it?", async () => {
+  const out = await act($("m-forget"), "m-note", () => call("PUT", "/api/mind", Object.assign({}, STATE.mind, { key: null })), "the key is forgotten.");
+  if (out) { adopt(out); fillMind(); paintMind(); }
+});
+
+// ── a model on this device ─────────────────────────────────────────────
+// Models to fetch, as the app that carries this page names them (none on a desk).
+// A press only fills in the address; nothing is fetched until "fetch" is pressed.
+function paintLocal() {
+  const L = STATE.local;
+  $("local").hidden = !L;
+  if (!L) return;
+  tag("l-tag", !L.available ? "cannot run here" : L.running ? "running" : L.model ? "ready" : "no model", L.available && L.model ? "ok" : "warn");
+  const list = $("l-models"); list.textContent = "";
+  for (const m of L.models || []) {
+    const use = h("button", { type: "button", class: "small", disabled: m.name === L.model }, m.name === L.model ? "in use" : "use");
+    use.addEventListener("click", async () => adopt(await act(use, "l-note", () => call("POST", "/api/local", { do: "choose", name: m.name }), "that model is the one this device runs now.")));
+    const gone = h("button", { type: "button", class: "small bad" }, "remove");
+    twice(gone, "really?", async () => adopt(await act(gone, "l-note", () => call("POST", "/api/local", { do: "remove", name: m.name }), "removed from this device.")));
+    list.append(h("li", { class: "wide" }, h("span", { class: "name" + (m.name === L.model ? " on" : "") }, m.name), h("span", { class: "about" }, size(m.size)), h("span", { class: "acts" }, use, gone)));
+  }
+  if (!(L.models || []).length) list.append(h("li", {}, h("span", { class: "empty" }, L.available ? "no model on this device yet" : (L.reason || "this device cannot run a model itself"))));
+  const d = L.download || null, going = !!(d && d.active);
+  $("l-get").hidden = going || !L.available; $("l-down").hidden = !going;
+  if (going) {
+    const pct = d.total > 0 ? Math.min(100, (d.done / d.total) * 100) : 0;
+    $("l-prog").textContent = "fetching " + (d.name || "the model") + " · " + (size(d.done) || "0 MB") + (d.total > 0 ? " of " + size(d.total) + " · " + pct.toFixed(0) + "%" : "");
+    $("l-fill").style.width = pct + "%";
+  } else if (d && d.error && $("l-note").dataset.told !== d.error) {
+    say("l-note", "the model was not fetched: " + d.error, "bad"); $("l-note").dataset.told = d.error;
+  }
+  const presets = $("l-presets");
+  if (!presets.children.length) for (const p of L.suggested || []) {
+    presets.append(h("button", { type: "button", on: { click: () => { $("l-url").value = p.url; say("l-note", p.about || ""); } } }, p.name + (p.size ? " · " + p.size : "")));
+  }
+  presets.hidden = !presets.children.length;
+}
+$("l-fetch").addEventListener("click", async () => {
+  const url = $("l-url").value.trim();
+  if (!/^https:\/\/\S+$/.test(url)) { say("l-note", "a model is fetched from an https address", "bad"); return; }
+  // A model is hundreds of megabytes at the least: on a connection that is paid for by the megabyte, that is said first.
+  if (STATE.local && STATE.local.metered && $("l-fetch").dataset.sure !== url) {
+    $("l-fetch").dataset.sure = url;
+    say("l-note", "This device is on a metered connection (mobile data, or a hotspot). A model is a large download: press fetch again to go ahead.", "warn");
+    return;
+  }
+  const out = await act($("l-fetch"), "l-note", () => call("POST", "/api/local", { do: "download", url }), "fetching. This page can be left; the deck goes on.");
+  if (out) { $("l-url").value = ""; adopt(out); soon(); }
+});
+$("l-cancel").addEventListener("click", async () => adopt(await act($("l-cancel"), "l-note", () => call("POST", "/api/local", { do: "cancel" }), "stopped.")));
+
+// ── ears ───────────────────────────────────────────────────────────────
+const E = { dirty: false };
+function paintEars() {
+  const e = STATE.ears || {}, now = e.now || {}, dev = e.device;
+  tag("e-tag", now.available ? (now.how === "device" ? "this device" : "by address") : "none", now.available ? "ok" : "warn");
+  $("e-about").textContent = now.available
+    ? (now.how === "device" ? "The deck hears you through this device's own speech recognition" + (now.name ? " (" + now.name + ")" : "") + ": hold the ring, speak, let go."
+       : "The deck records what you say and sends it to your speech server" + (now.name ? " (" + now.name + ")" : "") + ".")
+    : "The deck cannot hear you now: " + (now.reason || (dev && dev.unavailable) || "it has no ears") + ". Typing works as ever.";
+  $("e-keyhas").textContent = e.has_key ? "one is kept" : "if it asks for one";
+  if (!E.dirty) {
+    $("e-url").value = e.url || ""; $("e-model").value = e.model || "";
+    if (e.url) $("e-more").open = true;
+  }
+}
+for (const id of ["e-url", "e-model", "e-key"]) $(id).addEventListener("input", () => { E.dirty = true; });
+$("e-save").addEventListener("click", async () => {
+  const url = $("e-url").value.trim();
+  const body = { url, model: $("e-model").value.trim(), name: url ? "your speech server" : "" };
+  if ($("e-key").value) body.key = $("e-key").value;
+  const out = await act($("e-save"), "e-note", () => call("PUT", "/api/ears", body), url ? "kept. The deck sends what it records there." : "kept. The deck uses this device's own speech recognition.");
+  if (out) { E.dirty = false; $("e-key").value = ""; adopt(out); }
+});
+
+// ── what it may do ─────────────────────────────────────────────────────
+const CARE = {
+  risky:  ["when it matters", "Before a step that cannot be undone or that leaves this device: deleting, sending, opening something outside the deck."],
+  always: ["every step", "Before every step that changes anything."],
+  never:  ["never", "It never asks. Only for a deck you are watching."],
+};
+const GROUP = { core: "always there", web: "the web", memory: "memory", files: "files in the deck's folder", device: "this device", phone: "calls and messages", people: "calendar and contacts" };
+function paintCare() {
+  const box = $("c-confirm"); box.textContent = "";
+  for (const [key, [word]] of Object.entries(CARE)) {
+    const b = h("button", { type: "button", "data-care": key, pressed: STATE.confirm === key }, word);
+    b.addEventListener("click", async () => adopt(await act(b, "c-note", () => call("PUT", "/api/prefs", { confirm: key }))));
+    box.append(b);
+  }
+  $("c-what").textContent = (CARE[STATE.confirm] || CARE.risky)[1];
+  const list = $("c-tools"); list.textContent = "";
+  const tools = STATE.tools || [], off = tools.filter((t) => t.off).map((t) => t.name);
+  let group = null;
+  for (const t of tools) {
+    if (t.group !== group) { group = t.group; list.append(h("li", { class: "head" }, h("h3", {}, GROUP[group] || group))); }
+    const on = !t.off && !t.unavailable;
+    const sw = h("button", { type: "button", class: "sw small", "data-tool": t.name, pressed: on, disabled: !!t.unavailable, "aria-label": t.name + (on ? ", on" : ", off") }, on ? "on" : "off");
+    sw.addEventListener("click", async () => {
+      const next = t.off ? off.filter((n) => n !== t.name) : off.concat(t.name);
+      adopt(await act(sw, "c-note", () => call("PUT", "/api/prefs", { tools_off: next })));
+    });
+    list.append(h("li", { class: on ? "" : "off" }, h("span", { class: "name" }, t.name),
+      h("span", { class: "about" }, t.about, t.asks ? h("em", {}, " · asks first") : null, t.unavailable ? h("em", {}, " · " + t.unavailable) : null),
+      h("span", { class: "acts" }, sw)));
+  }
+  tag("c-tag", tools.filter((t) => !t.off && !t.unavailable).length + " of " + tools.length + " on");
+}
+
+// ── what Android lets it reach ─────────────────────────────────────────
+function paintPerms() {
+  const perms = STATE.permissions || [];
+  $("perms").hidden = !perms.length;
+  const list = $("p-list"); list.textContent = "";
+  for (const p of perms) {
+    const b = p.granted ? h("button", { type: "button", class: "sw small", pressed: true, disabled: true }, "allowed")
+      : h("button", { type: "button", class: "small go", "data-permission": p.name }, "allow");
+    if (!p.granted) b.addEventListener("click", async () => {
+      await act(b, "p-note", () => call("POST", "/api/permission", { name: p.name }), "Android is asking. Answer it there.");
+      soon();
+    });
+    list.append(h("li", {}, h("span", { class: "name" }, p.label), h("span", { class: "about" }, p.why), h("span", { class: "acts" }, b)));
+  }
+  tag("p-tag", perms.filter((p) => p.granted).length + " of " + perms.length + " allowed");
+}
+
+// ── search ─────────────────────────────────────────────────────────────
+function paintSearch() {
+  const s = STATE.search || {};
+  tag("s-tag", s.has_key ? "brave" : "duckduckgo", "ok");
+  $("s-about").textContent = s.has_key ? "The deck searches with Brave Search, with your key."
+    : "With no key the deck searches DuckDuckGo's page" + (s.browser ? ", read through a browser of its own on this device" : "")
+      + ". Many searches in a short time get it turned away for a while; a Brave Search key does not have that limit.";
+  $("s-keyhas").textContent = s.has_key ? "one is kept · empty leaves it" : "optional";
+  $("s-key").placeholder = s.has_key ? "••••••••" : "";
+  $("s-forget").hidden = !s.has_key;
+}
+$("s-save").addEventListener("click", async () => {
+  if (!$("s-key").value) { say("s-note", "no key was typed", "warn"); return; }
+  const out = await act($("s-save"), "s-note", () => call("PUT", "/api/prefs", { search_key: $("s-key").value }), "kept.");
+  if (out) { $("s-key").value = ""; adopt(out); }
+});
+twice($("s-forget"), "really forget it?", async () => adopt(await act($("s-forget"), "s-note", () => call("PUT", "/api/prefs", { search_key: null }), "the key is forgotten.")));
+
+// ── conversations ──────────────────────────────────────────────────────
+async function openTalk(button, id) {
+  const out = await act(button, "t-note", () => call("PUT", "/settings", { session: id }));
+  if (out) location.href = "/";
+}
+$("t-new").addEventListener("click", () => openTalk($("t-new"), "new"));
+function paintTalks() {
+  const talks = STATE.sessions || [], here = STATE.session || "web:general";
+  const list = $("t-list"); list.textContent = "";
+  for (const t of talks) {
+    const current = t.id === here;
+    const open = h("button", { type: "button", class: "small" + (current ? "" : " go"), "data-open": t.id }, current ? "back to it" : "open");
+    open.addEventListener("click", () => openTalk(open, t.id === "web:general" ? null : t.id));
+    const gone = h("button", { type: "button", class: "small bad", "data-delete": t.id, disabled: !!t.busy }, "delete");
+    twice(gone, "really?", async () => adopt(await act(gone, "t-note", () => call("DELETE", "/api/session?id=" + encodeURIComponent(t.id)), "deleted.")));
+    list.append(h("li", { class: "wide" }, h("span", { class: "name" + (current ? " on" : "") }, t.title || "(nothing said yet)"),
+      h("span", { class: "about" }, [t.messages + (t.messages === 1 ? " message" : " messages"), ago(t.updated), t.busy ? "a turn is going on" : ""].filter(Boolean).join(" · ")),
+      h("span", { class: "acts" }, open, gone)));
+  }
+  if (!talks.length) list.append(h("li", {}, h("span", { class: "empty" }, "nothing has been said yet")));
+  tag("t-tag", talks.length + " kept");
+}
+
+// ── memory ─────────────────────────────────────────────────────────────
+function paintMemory() {
+  const all = STATE.memory || [];
+  const list = $("y-list"); list.textContent = "";
+  for (const m of all) {
+    const gone = h("button", { type: "button", class: "small bad", "data-forget": m.name }, "forget");
+    twice(gone, "really?", async () => adopt(await act(gone, "y-note", () => call("DELETE", "/api/memory?name=" + encodeURIComponent(m.name)), "forgotten.")));
+    list.append(h("li", {}, h("span", { class: "name" }, m.name), h("span", { class: "about" }, m.about || "", m.type ? h("em", {}, (m.about ? " · " : "") + m.type) : null), h("span", { class: "acts" }, gone)));
+  }
+  if (!all.length) list.append(h("li", {}, h("span", { class: "empty" }, "nothing is kept yet. Ask the deck to remember something.")));
+  tag("y-tag", all.length + " kept");
+}
+
+// ── this deck ──────────────────────────────────────────────────────────
+const A = { dirty: false };
+$("a-name").addEventListener("input", () => { A.dirty = true; });
+$("a-save").addEventListener("click", async () => {
+  const name = $("a-name").value.trim();
+  if (!name) { say("a-note", "a name is needed", "bad"); return; }
+  const out = await act($("a-save"), "a-note", () => call("PUT", "/api/prefs", { name }), "kept.");
+  if (out) { A.dirty = false; adopt(out); }
+});
+
+function paint() {
+  paintMind(); paintLocal(); paintEars(); paintCare(); paintPerms(); paintSearch(); paintTalks(); paintMemory();
+  tag("a-tag", STATE.version ? "holon " + STATE.version : "");
+  if (!A.dirty) $("a-name").value = STATE.name || "";
+}
+
+// What changes by itself — a model being fetched, a permission Android was asked for, a
+// turn going on — is read again: often while something is under way, seldom otherwise.
+let timer = 0;
+async function refresh() {
+  clearTimeout(timer);
+  try { adopt(await call("GET", "/api/state")); } catch { /* the deck is away: the next look will tell */ }
+  clearTimeout(timer);
+  const d = STATE.local && STATE.local.download;
+  timer = setTimeout(refresh, d && d.active ? 1000 : 15000);
+}
+function soon() { clearTimeout(timer); timer = setTimeout(refresh, 1200); }
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+// The way back, for the app this page is shown in: nothing is open over this page.
+window.holon = { back: () => false };
+
+fillMind();
+paint();
+timer = setTimeout(refresh, STATE.status && STATE.status.at ? 15000 : 1500);
+</script>
+</body>
+</html>

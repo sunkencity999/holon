@@ -1,0 +1,12 @@
+.gradle/
+build/
+local.properties
+.kotlin/
+*.apk
+dist/
+*.aab
+# The on-device mind is built from llama.cpp's source (llama/build-llama.sh), never committed.
+app/src/main/jniLibs/
+llama/src/
+llama/build/
+llama/.built-*

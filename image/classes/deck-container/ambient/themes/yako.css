@@ -84,7 +84,7 @@ body[data-theme="yako"] .yk-serial {
   font: .66rem/1.2 var(--yk-mono); color: var(--yk-dim); letter-spacing: .06em; padding-bottom: .16rem;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-body[data-theme="yako"] .yk-topright { display: flex; align-items: center; gap: 1rem; min-width: 0; }
+body[data-theme="yako"] .yk-topright { display: flex; align-items: center; justify-content: flex-end; gap: 1rem; min-width: 0; flex: 1 1 auto; }
 body[data-theme="yako"] .yk-topright > :not(#presence) { flex-shrink: 0; }
 body[data-theme="yako"] .yk-clock { font: 1.05rem/1 var(--yk-mono); letter-spacing: .08em; color: var(--yk-ink); }
 body[data-theme="yako"] .yk-date { font: .66rem/1 var(--yk-mono); color: var(--yk-dim); letter-spacing: .08em; }
@@ -95,8 +95,9 @@ body[data-theme="yako"] #presence {
   background: rgba(10, 13, 26, .8);
 }
 body[data-theme="yako"] #presence #dot { background: var(--yk-p); opacity: 1; border-radius: 0; box-shadow: 0 0 8px var(--yk-p); }
-body[data-theme="yako"] #presence #state { color: var(--yk-p) !important; }
-body[data-theme="yako"] #presence #mind { text-transform: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body[data-theme="yako"] #presence #state { color: var(--yk-p) !important; flex-shrink: 0; white-space: nowrap; }
+body[data-theme="yako"] #presence #mind { text-transform: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+body[data-theme="yako"] #presence #mind:empty { display: none; }
 body[data-theme="yako"] #yk-full {
   font: 700 .68rem/1 var(--yk-tech); letter-spacing: .16em; color: var(--yk-dim); background: none; cursor: pointer;
   border: 1px solid var(--yk-line); padding: .38rem .55rem;
@@ -134,6 +135,8 @@ body[data-theme="yako"] #yk-en {
 body[data-theme="yako"] .yk-small { gap: .35rem; }
 body[data-theme="yako"] .yk-small #yk-sub { display: none; }       /* the talk bar under the ring says it */
 body[data-theme="yako"] .yk-small #yk-en { font-size: .68rem; letter-spacing: .4em; text-indent: .4em; }
+body[data-theme="yako"] .yk-tiny { transform: translateY(-.55rem); }
+body[data-theme="yako"] .yk-tiny #yk-en { display: none; }
 body[data-theme="yako"] #yk-sub {
   font: .64rem/1.3 var(--yk-mono); letter-spacing: .08em; color: var(--yk-dim); text-align: center; max-width: 16rem;
 }
@@ -192,6 +195,7 @@ body[data-theme="yako"] #talkbar a, body[data-theme="yako"] #settings a {
   color: var(--yk-dim); border: 1px solid var(--yk-line); padding: .34rem .55rem;
 }
 body[data-theme="yako"] #door::before { content: "接続 "; font-family: var(--yk-jp); letter-spacing: .05em; }
+body[data-theme="yako"][data-unwired] #door { color: var(--yk-am); border-color: var(--yk-am); box-shadow: 0 0 .7rem rgba(255, 176, 46, .28); animation: yk-blink 1.6s steps(2, end) infinite; }
 body[data-theme="yako"] #talkbar a:hover, body[data-theme="yako"] #settings a:hover { color: var(--yk-cy); border-color: var(--yk-cy); }
 body[data-theme="yako"] #talkbar button:hover, body[data-theme="yako"] #settings button:hover { color: var(--yk-cy); border-color: var(--yk-cy); }
 body[data-theme="yako"] kbd {
@@ -334,11 +338,26 @@ body[data-theme="yako"] .yk-foot {
   font: .66rem/1 var(--yk-mono); letter-spacing: .08em; color: var(--yk-dim); white-space: nowrap; min-width: 0;
 }
 body[data-theme="yako"] #yk-well { display: flex; align-items: baseline; gap: .55rem; color: var(--yk-gr); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-body[data-theme="yako"] #yk-well b { font: 800 .8rem/1 var(--yk-jp); letter-spacing: .1em; }
+body[data-theme="yako"] #yk-well b { font: 800 .8rem/1 var(--yk-jp); letter-spacing: .1em; flex-shrink: 0; }
+body[data-theme="yako"] #yk-well span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 body[data-theme="yako"] #yk-well[data-ok="warn"] { color: var(--yk-am); }
 body[data-theme="yako"] #yk-well[data-ok="no"] { color: var(--yk-rd); animation: yk-blink 1.1s steps(1) infinite; }
 body[data-theme="yako"] #yk-last { overflow: hidden; text-overflow: ellipsis; }
 @keyframes yk-blink { 50% { opacity: .35; } }
+
+/* The readouts' sheet: where they are put away (a narrow or a low window) the foot
+   brings them back over the page, and puts them away again. Nothing of it shows on
+   a screen with room for the readouts beside the core. */
+body[data-theme="yako"] #yk-stat, body[data-theme="yako"] #yk-shut, body[data-theme="yako"] .yk-shade { display: none; }
+body[data-theme="yako"] #yk-stat { margin-left: auto; flex-shrink: 0; color: var(--yk-dim); letter-spacing: .14em; font: 700 .64rem/1 var(--yk-tech); }
+body[data-theme="yako"] #yk-stat b { font: 800 .74rem/1 var(--yk-jp); letter-spacing: .08em; margin-right: .4em; color: var(--yk-cy); }
+body[data-theme="yako"] .yk-side .yk-head i { display: none; }       /* the time, for the sheet only: the bar has a clock */
+body[data-theme="yako"] #yk-shut {
+  margin-left: .8rem; font: 700 .64rem/1 var(--yk-tech); letter-spacing: .16em; color: var(--yk-dim); background: none; cursor: pointer;
+  border: 1px solid var(--yk-line); padding: .34rem .55rem; text-transform: uppercase;
+}
+body[data-theme="yako"] #yk-shut b { font: 800 .74rem/1 var(--yk-jp); letter-spacing: .05em; margin-right: .35em; color: inherit; }
+body[data-theme="yako"] #yk-shut:hover { color: var(--yk-cy); border-color: var(--yk-cy); }
 
 /* ── a window of middling width: the readouts go under the core ──── */
 @media (max-width: 84rem) {
@@ -352,8 +371,10 @@ body[data-theme="yako"] #yk-last { overflow: hidden; text-overflow: ellipsis; }
 /* ── a narrow window: the core on top, the readouts put away ──────── */
 @media (max-width: 62rem) {
   /* The core is never shorter than what it holds — the ring, and under it the bar with the talk
-     key, the connections and the settings. At 11rem a window some 40rem tall cut that bar in half. */
-  body[data-theme="yako"] #yk { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(13.5rem, 34vh) minmax(0, 1fr) auto;
+     key, the connections and the settings — whatever size those are on this screen (under a finger
+     they are taller). A fixed least height cut that bar in half, first in a window some 40rem tall
+     and then on a small phone. */
+  body[data-theme="yako"] #yk { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(min-content, 34vh) minmax(0, 1fr) auto;
                                  grid-template-areas: "top" "core" "comm" "foot"; }
   body[data-theme="yako"] .yk-stage { min-height: 9.5rem; }
   body[data-theme="yako"] .yk-side, body[data-theme="yako"] .yk-ann, body[data-theme="yako"] .yk-serial, body[data-theme="yako"] .yk-date,
@@ -362,6 +383,9 @@ body[data-theme="yako"] #yk-last { overflow: hidden; text-overflow: ellipsis; }
   body[data-theme="yako"] .yk-core { padding: .5rem 0 .3rem; }
   body[data-theme="yako"] .yk-comm { padding-top: .4rem; }
 }
+@media (max-width: 62rem) and (max-height: 40rem) {       /* a small phone: a smaller ring, so the conversation has room */
+  body[data-theme="yako"] .yk-stage { min-height: 7.5rem; }
+}
 @media (max-height: 46rem) {
   body[data-theme="yako"] .yk-ann b { display: none; }
   body[data-theme="yako"] .yk-minds { display: none; }
@@ -369,6 +393,114 @@ body[data-theme="yako"] #yk-last { overflow: hidden; text-overflow: ellipsis; }
 @media (max-height: 56rem) and (max-width: 84rem) {      /* short as well: the readouts keep their headline only */
   body[data-theme="yako"] .yk-g dl { display: none; }
   body[data-theme="yako"] .yk-g h3 { margin-bottom: .2rem; }
+}
+/* ── a middling window that is also low (a tablet on its side with a keyboard up, half
+      a split screen): the readouts are put away here too, and the lamps with them ── */
+@media (min-width: 62.01rem) and (max-width: 84rem) and (max-height: 30rem) {
+  body[data-theme="yako"] #yk { grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "top top" "core comm" "foot foot"; }
+  body[data-theme="yako"] .yk-side, body[data-theme="yako"] .yk-ann { display: none; }
+  body[data-theme="yako"] .yk-stage { min-height: 6rem; }
+}
+/* ── wherever the readouts are put away: the foot opens them as a sheet ── */
+@media (max-width: 62rem), (max-width: 84rem) and (max-height: 30rem) {
+  body[data-theme="yako"] .yk-foot { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  body[data-theme="yako"] .yk-foot:focus-visible { outline: 1px solid var(--yk-cy); outline-offset: -1px; }
+  body[data-theme="yako"] #yk-stat { display: inline; }
+  body[data-theme="yako"] #yk-last { display: none; }
+  body[data-theme="yako"] #yk.yk-sheet .yk-shade { display: block; position: fixed; inset: 0; z-index: 29; background: rgba(2, 3, 8, .66); }
+  body[data-theme="yako"] #yk.yk-sheet .yk-side {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; max-height: 84%;
+    padding: .9rem 1rem 1rem; overflow: hidden;
+    background: linear-gradient(to bottom, rgba(10, 13, 26, .98), rgba(5, 6, 12, .98));
+    border-top: 1px solid var(--yk-cy); box-shadow: 0 -1px 22px rgba(54, 230, 255, .28), 0 -18px 50px rgba(0, 0, 0, .7);
+  }
+  body[data-theme="yako"] #yk.yk-sheet .yk-side .yk-head { display: flex; align-items: center; }
+  body[data-theme="yako"] #yk.yk-sheet #yk-shut { display: inline-block; }
+  body[data-theme="yako"] #yk.yk-sheet .yk-side .yk-head i { display: inline; }
+  body[data-theme="yako"] #yk.yk-sheet .yk-gauges {
+    grid-template-columns: repeat(auto-fit, minmax(15.5rem, 1fr)); padding-top: .8rem; overflow-y: auto;
+    scrollbar-width: thin; scrollbar-color: var(--yk-line) transparent; overscroll-behavior: contain;
+  }
+  body[data-theme="yako"] #yk.yk-sheet .yk-g dl { display: grid; }
+  body[data-theme="yako"] #yk.yk-sheet .yk-g h3 { margin-bottom: .35rem; }
+  body[data-theme="yako"] #yk.yk-sheet .yk-minds:not([hidden]) { display: block; }
+}
+/* ── a phone held upright ─────────────────────────────────────────── */
+@media (max-width: 34rem) {
+  body[data-theme="yako"] #yk { padding: 0 .7rem; }
+  body[data-theme="yako"] .yk-top { gap: .6rem; padding: .5rem 0 .45rem; }
+  body[data-theme="yako"] .yk-topright { gap: .5rem; }
+  body[data-theme="yako"] .yk-clock { display: none; }      /* the phone shows the time itself; the sheet has it too */
+  body[data-theme="yako"] #presence { padding: .34rem .5rem; flex: 0 1 auto; }
+  body[data-theme="yako"] main { padding: .8rem .35rem .8rem .1rem; gap: .85rem; }
+  body[data-theme="yako"] .turn, body[data-theme="yako"] .turn.you, body[data-theme="yako"] .ask { max-width: none; }
+  body[data-theme="yako"] .ask { padding: 1.2rem .8rem .8rem; }
+  body[data-theme="yako"] .ask button { margin: 0 .5rem .4rem 0; }
+  body[data-theme="yako"] form { gap: .45rem; }
+  body[data-theme="yako"] #go {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .28rem;
+    min-width: 3.7rem; padding: .3rem .45rem; font-size: .6rem; letter-spacing: .14em;
+  }
+  body[data-theme="yako"] #go::before { content: attr(data-jp); }
+  body[data-theme="yako"] #talkbar { gap: .35rem .6rem; }
+  body[data-theme="yako"] #settings .note { margin-left: 0; }
+  /* The new-conversation button keeps its name for a reader and wears a short one. */
+  body[data-theme="yako"] #fresh { font-size: 0; letter-spacing: 0; margin-left: .5rem; }
+  body[data-theme="yako"] #fresh::before { content: "新規"; font: 800 .72rem/1 var(--yk-jp); letter-spacing: .05em; }
+  body[data-theme="yako"] #fresh::after { content: " NEW"; font: 700 .62rem/1 var(--yk-tech); letter-spacing: .16em; white-space: pre; }
+}
+@media (max-width: 30rem) {
+  body[data-theme="yako"] #yk-full b { display: none; }       /* room for the mind's name beside it */
+}
+@media (max-width: 22rem) {
+  body[data-theme="yako"] form::before { display: none; }
+  body[data-theme="yako"] #yk-stat b { display: none; }
+}
+/* ── a narrow window that is also low (half a split screen): the ring gives way,
+      the doors stay ── */
+@media (max-width: 35.99rem) and (max-height: 30rem) {
+  body[data-theme="yako"] #yk { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  body[data-theme="yako"] .yk-stage { display: none; }
+  body[data-theme="yako"] .yk-core { padding: .35rem 0 .1rem; overflow: visible; }
+  body[data-theme="yako"] .yk-core::before { display: none; }
+  body[data-theme="yako"] #talkhint:not(.warn):not(.live) { display: none; }      /* it names a control that is not on screen */
+}
+/* ── a phone on its side: the core beside the conversation ────────── */
+@media (min-width: 36rem) and (max-width: 62rem) and (max-height: 30rem) {
+  body[data-theme="yako"] #yk { grid-template-columns: minmax(12.5rem, 34%) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
+                                 grid-template-areas: "top top" "core comm" "foot foot"; gap: 0 .9rem; }
+  body[data-theme="yako"] .yk-top { padding: .4rem 0 .35rem; }
+  body[data-theme="yako"] .yk-stage { min-height: 5rem; }
+  body[data-theme="yako"] .yk-core { padding: .5rem 0 .3rem; gap: .3rem; }
+  body[data-theme="yako"] #talkbar { justify-content: center; gap: .3rem .5rem; }
+  body[data-theme="yako"] #talkends { margin-left: 0; }
+  body[data-theme="yako"] #talkhint:not(.warn):not(.live) { display: none; }      /* the ring says it */
+  body[data-theme="yako"] .yk-comm { padding-top: .4rem; }
+  body[data-theme="yako"] .yk-foot { padding: .35rem 0 .4rem; }
+}
+/* ── the keyboard is on the screen (the page says so): what is left is the conversation's ── */
+@media (max-width: 62rem) {
+  body.typing[data-theme="yako"] #yk { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "top" "comm"; }
+  body.typing[data-theme="yako"] .yk-core, body.typing[data-theme="yako"] .yk-foot { display: none; }
+  body.typing[data-theme="yako"] .yk-comm { padding-bottom: .5rem; }
+}
+@media (max-width: 62rem) and (max-height: 17rem) {      /* and so little is left that the bar goes too */
+  body.typing[data-theme="yako"] #yk { grid-template-rows: minmax(0, 1fr); grid-template-areas: "comm"; }
+  body.typing[data-theme="yako"] .yk-top, body.typing[data-theme="yako"] .yk-comm .yk-head { display: none; }
+  body.typing[data-theme="yako"] .yk-comm { padding-top: .2rem; }
+}
+/* ── a finger, not a pointer: what is pressed is large enough to press ── */
+@media (pointer: coarse) {
+  body[data-theme="yako"] #yk-full, body[data-theme="yako"] #yk-shut, body[data-theme="yako"] #fresh,
+  body[data-theme="yako"] #talkbar button, body[data-theme="yako"] #talkbar a,
+  body[data-theme="yako"] #settings button, body[data-theme="yako"] #settings a { padding-top: 1rem; padding-bottom: 1rem; }
+  body[data-theme="yako"] .yk-foot { min-height: 2.5rem; }
+  body[data-theme="yako"] .yk-comm .yk-head { align-items: center; padding-bottom: .3rem; }
+  body[data-theme="yako"] .ask button { padding: .95rem 1.2rem; }
+  body[data-theme="yako"] .meta button { padding: .6rem .2rem; }
+  body[data-theme="yako"] #go { min-height: 2.9rem; }
+  body[data-theme="yako"] #settings label { padding: .45rem 0; }
+  body[data-theme="yako"] #settings .row { gap: .3rem 1rem; align-items: center; }
 }
 @media (prefers-reduced-motion: reduce) {
   body[data-theme="yako"] #yk-well[data-ok="no"] { animation: none; }

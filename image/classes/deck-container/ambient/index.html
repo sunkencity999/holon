@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>holon</title>
 <link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">
 <link rel="icon" type="image/png" sizes="256x256" href="/icon-256.png">
@@ -15,6 +15,8 @@
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; }
+  /* A touch is a press at once: without this a screen waits a quarter of a second, in case a second tap was coming to zoom. */
+  html { touch-action: manipulation; }
   body {
     background: var(--bg); color: var(--ink);
     font-family: ui-serif, Georgia, "Times New Roman", serif;
@@ -30,9 +32,9 @@
   /* Presence: one vocabulary for every surface. The dot is what a single
      LED would show; the word is the same state at a higher resolution. */
   #presence { font-family: ui-monospace, monospace; font-size: .72rem; color: var(--dim);
-              display: flex; align-items: center; gap: .5rem; }
-  #dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--dim); opacity: .35; }
-  #mind { opacity: .75; }
+              display: flex; align-items: center; gap: .5rem; min-width: 0; }
+  #dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--dim); opacity: .35; flex-shrink: 0; }
+  #mind { opacity: .75; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body[data-presence="listening"] #dot { background: var(--accent); opacity: .55; }
   body[data-presence="thinking"]  #dot { background: var(--accent); animation: breath 2.4s ease-in-out infinite; }
   body[data-presence="speaking"]  #dot { background: var(--accent); opacity: 1; }
@@ -90,7 +92,7 @@
   .ask.closed h2 { color: var(--dim); }
 
   form { padding: .9rem 1.5rem 1.3rem; border-top: 1px solid var(--line); display: flex; gap: .7rem; }
-  textarea { flex: 1; background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+  textarea { flex: 1; min-width: 0; background: var(--panel); color: var(--ink); border: 1px solid var(--line);
              border-radius: .55rem; padding: .75rem .95rem; font: inherit; font-size: 1rem;
              outline: none; resize: none; max-height: 40vh; line-height: 1.4; }
   textarea:focus { border-color: var(--accent); }
@@ -119,6 +121,8 @@
   #talkbar a, #settings a { color: var(--dim); text-decoration: underline; text-underline-offset: .22em; white-space: nowrap; }
   #talkbar a:hover, #settings a:hover { color: var(--accent); }
   #talkbar a::after, #settings a::after { content: " \2197"; text-decoration: none; display: inline-block; }
+  #talkbar a.here::after, #settings a.here::after { content: none; }     /* a page of the deck's own: nothing is left */
+  body[data-unwired] #door { color: var(--ask); }                          /* nothing to think with yet: this is the way */
   kbd { font-family: ui-monospace, monospace; font-size: .95em; color: var(--ink); background: var(--panel);
         border: 1px solid var(--line); border-bottom-width: 2px; border-radius: .3rem; padding: .05rem .4rem; }
   #settings { padding: 0 1.5rem 1.2rem; font-family: ui-sans-serif, system-ui, sans-serif; font-size: .86rem; }
@@ -133,6 +137,26 @@
   #looks { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
   #settings input { accent-color: var(--accent); }
   #settings.grabbing #bind { outline: 1px dashed var(--accent); outline-offset: .3rem; border-radius: .3rem; }
+  /* A screen with no keyboard has no talk key to choose. */
+  #settings.nokeys #keyrow, #settings.nokeys #bindnote { display: none; }
+  /* A small screen: less margin, and nothing that needs a width it has not got. */
+  @media (max-width: 34rem) {
+    header { padding: 1rem 1rem .7rem; gap: .8rem; }
+    main { padding: 1.1rem 1rem .8rem; }
+    form { padding: .7rem 1rem 1rem; gap: .5rem; }
+    form button { min-width: 3.4rem; padding: 0 .7rem; }
+    #talkbar { padding: 0 1rem .8rem; }
+    #settings { padding: 0 1rem 1rem; }
+    #settings .note { margin-left: 0; }
+    .turn.you { max-width: 92%; }
+  }
+  /* A finger is wider than a pointer: what is pressed is made large enough to press. */
+  @media (pointer: coarse) {
+    #talkbar button, #talkbar a, #settings button, #settings a, .meta button { padding: .55rem .15rem; }
+    #settings label { padding: .35rem 0; }
+    .ask button { padding: .7rem 1.4rem; }
+    form button { min-height: 2.9rem; }
+  }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 </style>
 <!-- A theme, when the deck wears one. Empty on the plain page. -->
@@ -145,7 +169,7 @@
 </header>
 <main id="log"></main>
 <form id="f">
-  <textarea id="box" rows="1" autocomplete="off" placeholder="Speak to your partner…" autofocus></textarea>
+  <textarea id="box" rows="1" autocomplete="off" enterkeyhint="send" placeholder="Speak to your partner…"></textarea>
   <button id="mic" type="button" aria-label="hold to talk" title="hold to talk">
     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>
   </button>
@@ -154,7 +178,7 @@
 <div id="talkbar"><span id="talkhint" aria-live="polite"></span><span id="talkends"><button id="fresh" type="button" title="start a new conversation — this one is kept">new conversation</button><a id="door" target="_blank" rel="noopener noreferrer" title="the accounts and services this deck may use — opens PRE's own page" hidden>connections</a><button id="talkset" type="button">settings</button></span></div>
 <section id="settings" hidden aria-label="settings">
   <div class="panel">
-    <div class="row"><span class="what">talk key</span><span id="bind"></span><button id="rebind" type="button">change</button><button id="unbind" type="button" hidden>use the default</button></div>
+    <div class="row" id="keyrow"><span class="what">talk key</span><span id="bind"></span><button id="rebind" type="button">change</button><button id="unbind" type="button" hidden>use the default</button></div>
     <p id="bindnote" class="note"></p>
     <div class="row"><span class="what">on release</span>
       <label><input type="radio" name="rel" value="send"> send what I said</label>
@@ -218,6 +242,11 @@ window.holon = {
                   system: SYSTEM, touch: TOUCH, session: talkingIn }),
   identity: null,
   refresh: () => { identify(); hearCheck(); },
+  // The way back, where the machine has a key or a gesture for it (a phone): what is
+  // open over the page — the settings, a sheet a look has opened — is closed, the
+  // newest first. back() says whether there was anything to close.
+  closers: [],
+  back: () => window.holon.closers.some((close) => { try { return close() === true; } catch { return false; } }),
 };
 
 // ── rendering ──────────────────────────────────────────────────────────
@@ -356,6 +385,10 @@ function identify() {
     const mind = id.mind || {};
     S.mind = (id.live && id.live.model) || mind.model || "";
     window.holon.identity = id; tell("identity", id);
+    // A deck that carries its own harness (the Android app) starts with no mind: say what to do first.
+    S.unwired = !id.mind && !!(HOLON && HOLON.pre && HOLON.pre.here === true);
+    document.body.toggleAttribute("data-unwired", S.unwired);
+    paintTalk();
     if (mind.url && mind.reachable === false && !identify.warned) {
       identify.warned = true;
       meta("the harness could not reach its mind at " + mind.url + " when it started", "warn");
@@ -407,6 +440,9 @@ function onEvent(m) {
     }
     case "error": endTurn(); meta("⚠ " + (m.message || "the harness reported an error"), "warn"); break;
     case "session_history": showHistory(m.messages); break;
+    // A harness that says so when this page arrives in the middle of a turn (the
+    // window was closed and opened again): the turn is shown as going on.
+    case "turn_state": if (m.busy && !S.busy) { S.busy = true; S.activity = "thinking"; } break;
   }
   paint();
   tell("event", m);
@@ -508,6 +544,8 @@ box.addEventListener("keydown", (e) => {
 const SYSTEM = (() => {
   const data = navigator.userAgentData;
   const name = navigator.platform || (data && data.platform) || navigator.userAgent || "";
+  // Android says "Linux" where a platform is asked for; only its browser's own name tells them apart.
+  if (/Android/i.test(navigator.userAgent || "") || (data && /Android/i.test(data.platform || ""))) return "android";
   return /Mac|iP(hone|ad|od)/i.test(name) ? "mac" : /Win/i.test(name) ? "windows" : "linux";
 })();
 const MAC = SYSTEM === "mac";
@@ -529,6 +567,7 @@ const V = {
   state: "idle",        // idle · arming · recording · transcribing
   held: false,          // false · "key" · "pointer"
   rec: null, stream: null, chunks: null, t0: 0, cap: 0, wait: 0,
+  device: false,        // the utterance in progress is being heard by the device, not recorded here
   grab: null,           // while the next keypress is being taken as the new talk key
   note: "", noteCls: "", noteTimer: 0,
 };
@@ -545,6 +584,7 @@ const MOD_NAME = {
   mac:     { ctrl: "Control", alt: "Option", shift: "Shift", meta: "Command" },
   windows: { ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Win" },
   linux:   { ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Super" },
+  android: { ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Search" },
 }[SYSTEM];
 const KEY_NAME = {
   Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\",
@@ -583,6 +623,10 @@ function keptBySystem(b) {
     const mac = "macOS usually keeps this one for itself";
     if (is("Space", "ctrl") || is("Space", "ctrl", "alt")) return kept(mac, "it switches input sources");
     if (is("Space", "meta") || is("Space", "meta", "alt")) return kept(mac, "it opens Spotlight");
+    return "";
+  }
+  if (SYSTEM === "android") {
+    if (alone === "meta" || b.meta) return "Android keeps the Search key and its combinations for itself. Another key will serve you better.";
     return "";
   }
   if (SYSTEM === "windows") {
@@ -634,6 +678,7 @@ function paintTalk() {
   else if (V.state === "recording") line = [V.set.ptt_release === "send" ? "hearing you — let go to send" : "hearing you — let go when you are done", "live"];
   else if (V.state === "transcribing") line = ["turning that into words…", ""];
   else if (V.note) line = [V.note, V.noteCls];
+  else if (S.unwired) line = ["no mind is wired yet — open connections to choose one", "warn"];
   else if (!V.ears.available) line = [(V.ears.reason || "this deck has no ears") + " — typing only", ""];
   hint.textContent = ""; hint.className = line ? line[1] : "";
   if (line) hint.textContent = line[0];
@@ -707,6 +752,7 @@ async function talkStart() {
     if (!V.ears.available) { note((V.ears.reason || "this deck has no ears") + " — typing only", "warn"); paint(); return; }
     if (!V.held) return;
   }
+  if (V.ears.how === "device") { deviceStart(); return; }
   if (!navigator.mediaDevices || !window.MediaRecorder) { note("this browser cannot record sound", "warn"); paint(); return; }
   V.state = "arming"; paint();
   let stream;
@@ -731,9 +777,41 @@ async function talkStart() {
   note(""); paint();
   tell("mic", { stream });
 }
+// Where the machine itself turns speech into words (a phone's own recognition), there
+// is no recording to make here: the page says when to listen and when to stop, and is
+// given the words. The act is the same — hold, speak, let go.
+async function hear(what) {
+  const r = await fetch("/hear", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ do: what }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || "the deck's ears are not answering");
+  return d;
+}
+async function deviceStart() {
+  V.state = "arming"; paint();
+  try { await hear("start"); }
+  catch (err) { V.state = "idle"; note(String((err && err.message) || err), "warn"); hearCheck(); paint(); return; }
+  if (!V.held) { hear("cancel").catch(() => {}); V.state = "idle"; paint(); return; }     // let go before it was listening
+  V.device = true; V.t0 = performance.now(); V.state = "recording";
+  V.cap = setTimeout(() => { V.held = false; talkStop(false); }, TALK_MAX);
+  note(""); paint();
+}
+async function deviceStop(discard) {
+  const keep = !discard && performance.now() - V.t0 >= TALK_MIN;
+  V.device = false;
+  V.state = keep ? "transcribing" : "idle"; paint();
+  try {
+    const d = await hear(keep ? "stop" : "cancel");
+    if (keep) heard(typeof d.text === "string" ? d.text : "");
+  } catch (err) {
+    note(String((err && err.message) || err), "warn");
+    hearCheck();
+  }
+  V.state = "idle"; paint();
+}
 function talkStop(discard) {
   clearTimeout(V.cap);
   if (V.state !== "recording") return;        // still opening: talkStart sees the key is up and backs out
+  if (V.device) { deviceStop(discard); return; }
   const rec = V.rec, stream = V.stream, chunks = V.chunks;
   const keep = !discard && performance.now() - V.t0 >= TALK_MIN;
   V.rec = V.stream = V.chunks = null;
@@ -838,16 +916,43 @@ $("talkset").addEventListener("click", () => {
   paintTalk();
 });
 $("setdone").addEventListener("click", () => { $("settings").hidden = true; V.grab = null; paintTalk(); });
+window.holon.closers.push(() => {
+  if ($("settings").hidden) return false;
+  $("settings").hidden = true; V.grab = null; paintTalk();
+  return true;
+});
+// A screen you touch has no talk key to choose — until a keyboard is in front of it
+// after all: the first key it sends brings the choice back.
+if (TOUCH) {
+  $("settings").classList.add("nokeys");
+  const seen = (e) => {
+    if (!e.code || e.code === "Unidentified" || e.isComposing) return;     // an on-screen keyboard names no keys
+    $("settings").classList.remove("nokeys");
+    document.removeEventListener("keydown", seen, true);
+    paintTalk();
+  };
+  document.addEventListener("keydown", seen, true);
+}
 // The harness has a page of its own — PRE's — where its connections, memory and
 // schedule are kept. This page holds none of that; it shows the way. A deck that
 // names no such page (an older dashboard) shows no link.
 {
   const pre = (HOLON.pre && typeof HOLON.pre === "object") ? HOLON.pre : {};
   const web = (u) => typeof u === "string" && /^https?:\/\//.test(u);
+  // Where the harness is part of the deck itself (the Android app carries its own),
+  // its connections are a page of the deck's: the link stays in this window.
+  const here = pre.here === true;
   for (const [id, url] of [["door", pre.connections], ["doorconn", pre.connections], ["doorpre", pre.page]]) {
-    if (web(url)) { $(id).href = url; $(id).hidden = false; }
+    if (!web(url)) continue;
+    $(id).href = url; $(id).hidden = false;
+    if (here) { $(id).removeAttribute("target"); $(id).classList.add("here"); }
   }
   $("prerow").hidden = $("prenote").hidden = !(web(pre.connections) || web(pre.page));
+  if (here) {
+    $("door").title = "the mind this deck thinks with, its ears, and what it may do";
+    $("prerow").firstElementChild.textContent = "deck";
+    $("prenote").textContent = "the mind this deck thinks with, its ears, what it may do on this device, and its conversations are on the connections page.";
+  }
   // In a window of its own (the one the icon opens) there are no tabs: a new
   // tab would land in some other browser window, or start one. There PRE's
   // page gets a small window beside the deck. In a tab among tabs the link
@@ -857,7 +962,7 @@ $("setdone").addEventListener("click", () => { $("settings").hidden = true; V.gr
     && ["standalone", "fullscreen", "minimal-ui"].some((m) => matchMedia(`(display-mode: ${m})`).matches);
   for (const id of ["door", "doorconn", "doorpre"]) {
     $(id).addEventListener("click", (e) => {
-      if (!alone() || !$(id).href) return;
+      if (here || !alone() || !$(id).href) return;
       // Narrow enough that PRE's page shows the settings that were asked for, and nothing beside them.
       const size = id === "doorpre" ? "width=1180,height=820" : "width=760,height=860";
       // Asked for with "noopener", a browser makes the new window a tab, not a small
@@ -874,7 +979,8 @@ $("setdone").addEventListener("click", () => { $("settings").hidden = true; V.gr
 
 // ── the whole screen ───────────────────────────────────────────────────
 // Who can fill the screen with this page depends on the window it is in:
-//   Holon's own window on a Mac   the window is asked — a page there cannot;
+//   Holon's own window on a Mac,  the window is asked — a page there cannot;
+//   or the Android app's          (on a phone "full" hides the system's bars)
 //   a browser window              the page asks the browser, and can undo that;
 //   a window opened full-screen   (the icon does that, and so does F11): the
 //                                 browser did it and only the browser undoes
@@ -882,7 +988,11 @@ $("setdone").addEventListener("click", () => { $("settings").hidden = true; V.gr
 // A kiosk stays as it is, so nothing is offered in one. A look that has a
 // control for this asks holon.full what a press would do, and is told
 // (holon:full) when that changes.
-const WINDOW = (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.holon) || null;
+// The Android app's window speaks the same few words as the Mac's, through the one
+// door a page there has: an object that takes text.
+const WINDOW = (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.holon)
+  || (window.holonWindow && typeof window.holonWindow.postMessage === "function"
+      ? { postMessage: (m) => window.holonWindow.postMessage(JSON.stringify(m)) } : null);
 const KIOSK = (() => {
   try {
     if (new URLSearchParams(location.search).has("kiosk")) sessionStorage.setItem("holon-kiosk", "1");
@@ -966,6 +1076,27 @@ if ((HOLON.themes || []).length > 1) {
   grow();
 })();
 
+// The box has the focus from the start — where there is a keyboard. On a screen you
+// touch, a box in focus is a keyboard over half the screen: it waits to be touched.
+// And while that keyboard is up the page says so (body.typing), so a look can give
+// what is left of the screen to the conversation. It is read from the window itself:
+// the box in focus, and the window shorter than it has been at this width.
+if (!TOUCH) box.focus();
+if (TOUCH) {
+  const tallest = new Map();
+  const typing = () => {
+    const view = window.visualViewport, h = view ? view.height : window.innerHeight, w = window.innerWidth;
+    if (!(tallest.get(w) >= h)) tallest.set(w, h);
+    document.body.classList.toggle("typing", document.activeElement === box && h < tallest.get(w) * 0.8);
+  };
+  box.addEventListener("focus", typing);
+  box.addEventListener("blur", typing);
+  window.addEventListener("resize", typing);
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", typing);
+  typing();
+  // Sending with the button leaves the keyboard where it is: the next thing is usually typed too.
+  go.addEventListener("mousedown", (e) => { if (document.activeElement === box) e.preventDefault(); });
+}
 paint();
 hearCheck();
 connect();
