@@ -48,6 +48,33 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $port = 7750
 $base = "http://127.0.0.1:$port"
 $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ('holon-icon-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+
+# Pictures for a person to look at, when HOLON_PICTURES names a folder for them
+# (the workflow does, and keeps the folder). Nothing passes or fails on a picture.
+# Only then are keys sent to the machine: Ctrl+Esc and the name, to see the Start menu.
+$pictures = $env:HOLON_PICTURES
+if ($pictures) { New-Item -ItemType Directory -Force -Path $pictures | Out-Null }
+function Save-Look {
+    param($Look, [string]$Name)
+    if (-not $pictures -or $null -eq $Look) { return }
+    try { [HolonIconCheck]::Save($Look, (Join-Path $pictures $Name)) } catch { Note ('no picture ' + $Name + ': ' + $_.Exception.Message) }
+}
+function Save-Screen {
+    param([string]$Name)
+    if (-not $pictures) { return }
+    try {
+        Add-Type -AssemblyName System.Drawing
+        Add-Type -AssemblyName System.Windows.Forms
+        $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
+        $bmp = New-Object System.Drawing.Bitmap($area.Width, $area.Height)
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        try {
+            $g.CopyFromScreen($area.Left, $area.Top, 0, 0, $bmp.Size)
+            $bmp.Save((Join-Path $pictures $Name), [System.Drawing.Imaging.ImageFormat]::Png)
+        } finally { $g.Dispose(); $bmp.Dispose() }
+        Note ('a picture of the screen was kept: ' + $Name + ' (' + $area.Width + ' x ' + $area.Height + ')')
+    } catch { Note ('no picture of the screen (' + $Name + '): ' + $_.Exception.Message) }
+}
 New-Item -ItemType Directory -Path $scratch -Force | Out-Null
 $installDir = Join-Path $env:LOCALAPPDATA 'Holon'
 $profileDir = Join-Path $installDir 'browser'
@@ -236,6 +263,18 @@ public static class HolonIconCheck {
     if (h == IntPtr.Zero) return null;
     try { return OfHandle(h); } catch (Exception) { return null; }
   }
+  // A look as a file, each of its points eight times larger: for a person to look at.
+  public static void Save(byte[] look, string path) {
+    if (look == null) return;
+    using (var bmp = new Bitmap(256, 256, PixelFormat.Format24bppRgb))
+    using (var g = Graphics.FromImage(bmp)) {
+      for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+        int i = (y * 32 + x) * 3;
+        using (var b = new SolidBrush(Color.FromArgb(look[i], look[i + 1], look[i + 2]))) { g.FillRectangle(b, x * 8, y * 8, 8, 8); }
+      }
+      bmp.Save(path, ImageFormat.Png);
+    }
+  }
   // 0: the same picture. 255: as different as two pictures can be.
   public static double Far(byte[] a, byte[] b) {
     if (a == null || b == null || a.Length != b.Length) return 999;
@@ -258,9 +297,12 @@ public static class HolonIconCheck {
     if ($inStart) { Note $inStart }
     $deckLook = [HolonIconCheck]::OfIconFile($ico)
     $ownLook = [HolonIconCheck]::OfProgram($powershellExe)       # what a shortcut with no icon of its own would show
+    Save-Look $deckLook 'deck-icon.png'
+    Save-Look $ownLook 'powershell-icon.png'
     foreach ($link in $links) {
         if (-not (Test-Path -LiteralPath $link)) { continue }
         $drawn = [HolonIconCheck]::OfShellItem($link)
+        Save-Look $drawn ('shortcut-in-' + (Split-Path -Leaf (Split-Path -Parent $link)) + '.png')
         $toDeck = [HolonIconCheck]::Far($drawn, $deckLook)
         $toOwn = [HolonIconCheck]::Far($drawn, $ownLook)
         Note ("the picture Windows draws for $link is $toDeck from the deck's icon, $toOwn from PowerShell's  (0 = the same)")
@@ -308,6 +350,9 @@ public static class HolonIconCheck {
             $toBrowser = [HolonIconCheck]::Far($w, $browserLook)
             Note ("the window's picture is $toDeck from the deck's icon, $toBrowser from the browser's  (0 = the same, 999 = no picture)")
             Check '  and the window carries the deck''s icon, not the browser''s' ([bool]$isDecks) "$toDeck / $toBrowser"
+            Save-Look $w 'window-icon.png'
+            Save-Look $browserLook 'browser-icon.png'
+            Save-Screen 'screen-with-the-window.png'
         }
         $opened = Wait-For -Seconds 20 -Test { @(Read-Log | Where-Object { $_ -match 'open window: ' }).Count -ge 1 }
         Check '  the click is in the log' ((@(Read-Log | Where-Object { $_ -match 'open: mode=window port=7750' }).Count -ge 1) -and [bool]$opened) ((Read-Log) -join ' | ')
@@ -357,6 +402,22 @@ public static class HolonIconCheck {
         Note ('the key, as the page names it: ' + $bind)
         Check 'on Windows the key nobody chose is Ctrl + Space' ($bind -eq 'Ctrl + Space') ("$bind (page: $($html.Length) chars)")
         Check 'and the page carries the deck''s icon' ($html -match '<link rel="icon"[^>]*href="/icon-32\.png"') 'no icon link in the page'
+    }
+
+    # A picture of the Start menu with the name typed. Nothing is checked: it is for a person.
+    if ($pictures) {
+        try {
+            Add-Type -AssemblyName System.Windows.Forms
+            [System.Windows.Forms.SendKeys]::SendWait('^{ESC}')
+            Start-Sleep -Seconds 3
+            Save-Screen 'start-menu.png'
+            [System.Windows.Forms.SendKeys]::SendWait('Holon')
+            Start-Sleep -Seconds 6
+            Save-Screen 'start-menu-holon-typed.png'
+            [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+            Start-Sleep -Milliseconds 600
+            [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+        } catch { Note ('no picture of the Start menu: ' + $_.Exception.Message) }
     }
 
     # 6. take it away again

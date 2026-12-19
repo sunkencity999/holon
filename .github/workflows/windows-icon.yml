@@ -35,6 +35,17 @@ jobs:
       - uses: actions/checkout@v4
       - name: Put the icon in place, click it, take it away
         shell: powershell          # Windows PowerShell 5.1: what the shortcut itself runs
+        env:
+          # where the run keeps pictures of what Windows drew: the icons, the screen, the Start menu
+          HOLON_PICTURES: ${{ runner.temp }}\holon-pictures
         run: |
           & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File tests\windows\icon.ps1
           exit $LASTEXITCODE
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: holon-on-windows
+          path: ${{ runner.temp }}\holon-pictures
+          if-no-files-found: ignore
+          retention-days: 14
