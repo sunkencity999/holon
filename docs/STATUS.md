@@ -47,19 +47,26 @@ container**, not on a bare machine — with an "Ollama" listening on loopback on
 | holon's own mind tier (`--mind`) carries a deck with nothing else installed, bridged and on the host network | `MODEL_FILE=qwen2.5-0.5b-instruct-q4_k_m.gguf ./install.sh --mind` (and `--net host`) → ready ✓, context 16384, `--say` answered |
 | The ears build and hear on Linux | a spoken WAV through `/transcribe` came back as its words |
 
-The whole suite: `python3 -m unittest discover -s tests` — 218 tests, standard library
+The whole suite: `python3 -m unittest discover -s tests` — 220 tests, standard library
 only, run against a fake harness, a fake engine and fake ears. When Chrome is installed
-the dashboard is driven in it twice: 87 checks on a deck as it starts (wearing its
-look), 80 on the plain page. On a Mac with the Xcode command line tools the app's own
+the dashboard is driven in it twice: 100 checks on a deck as it starts (wearing its
+look), 92 on the plain page. On a Mac with the Xcode command line tools the app's own
 window is compiled and its web view is driven too. When PowerShell 7 is installed the
 two Windows scripts are parsed and run in their say-what-you-would-do mode.
 
 On Linux the suite was run in a throwaway container of the deck's own image (Debian 12,
-Chromium, as root, so with `HOLON_CHROME_ARGS=--no-sandbox`): everything passes except
-the six `Compose` tests, which need Docker inside the container, and one of the 87
-checks on the look — it counts the pixels of the large kanji, and that image has no
-font with them. The Mac halves of the launcher and the app installer run there through
-stand-ins; the app's own window is a Mac program and is skipped.
+Chromium, as root, so with `HOLON_CHROME_ARGS=--no-sandbox`, and with a Japanese font
+added — without one, the check that counts the pixels of the large kanji fails):
+everything passes except the six `Compose` tests, which need Docker inside the
+container. The Mac halves of the launcher and the app installer run there through
+stand-ins; the app's own window is a Mac program and is skipped. The icon was then
+clicked there for real, on a virtual screen with openbox (2026-12-19, this code): the
+entry passes `desktop-file-validate`; the first click opened the deck full-screen in a
+window of the entry's class, and the page in that window — asked through Chromium's
+debugging port — called itself Linux, named the key `Ctrl + Space` and carried the
+deck's icon; `holon` said F11 leaves full-screen; the second click brought the window
+forward and opened no other; *Open in a Window* was a window; with the deck gone and
+no Docker, a dialog said so.
 
 ## What is built but not yet checked by anyone
 

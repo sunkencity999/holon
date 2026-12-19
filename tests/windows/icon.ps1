@@ -15,7 +15,8 @@
 #   6. removes the icon again
 #
 # NOT COVERED: WSL. The deck here already answers, so the path that starts it
-# through wsl.exe (and Docker Desktop) is not taken.
+# through wsl.exe (and Docker Desktop) is not taken, and neither is the
+# hand-over from a WSL shell to PowerShell that `holon app` makes.
 #
 # Windows PowerShell 5.1 compatible, ASCII only. Exit: the number of failed checks.
 
@@ -177,8 +178,14 @@ public static class HolonIconCheck {
         }
         Check '  and a window is on the screen' ($null -ne $window) 'no browser process of the deck has a window with a title'
         if ($window) {
-            Note ('window title: ' + $window.MainWindowTitle)
-            Check '  showing the deck''s page' ($window.MainWindowTitle -match '(?i)holon|deck|127\.0\.0\.1') $window.MainWindowTitle
+            # Until the page has loaded the window is named for its address; then for the page.
+            $title = Wait-For -Seconds 45 -Test {
+                $p = Get-Process -Id $window.Id -ErrorAction SilentlyContinue
+                if ($p -and $p.MainWindowTitle -match '^holon') { return $p.MainWindowTitle }
+            }
+            if (-not $title) { $title = (Get-Process -Id $window.Id -ErrorAction SilentlyContinue).MainWindowTitle }
+            Note ('window title: ' + ($title -replace '[^ -~]', '-'))
+            Check '  showing the deck''s page, by its own title' ("$title" -match '^holon') "$title"
         }
         $opened = Wait-For -Seconds 20 -Test { @(Read-Log | Where-Object { $_ -match 'open window: ' }).Count -ge 1 }
         Check '  the click is in the log' ((@(Read-Log | Where-Object { $_ -match 'open: mode=window port=7750' }).Count -ge 1) -and [bool]$opened) ((Read-Log) -join ' | ')
@@ -213,8 +220,16 @@ public static class HolonIconCheck {
                    '--virtual-time-budget=8000', '--dump-dom', "$base/")
         $run = Start-Process -FilePath $chrome -ArgumentList $flags -PassThru -WindowStyle Hidden -RedirectStandardOutput $dom -RedirectStandardError (Join-Path $scratch 'page.err')
         if (-not $run.WaitForExit(90000)) { try { $run.Kill() } catch { } }
-        $html = ''
-        if (Test-Path -LiteralPath $dom) { $html = [System.IO.File]::ReadAllText($dom) }
+        # The browser's helpers can outlive it and still hold the file: read it beside them.
+        $html = Wait-For -Seconds 60 -Test {
+            if (-not (Test-Path -LiteralPath $dom)) { return $null }
+            try {
+                $stream = [System.IO.File]::Open($dom, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                try { $text = (New-Object System.IO.StreamReader($stream)).ReadToEnd() } finally { $stream.Close() }
+            } catch { return $null }
+            if ($text -match '</html>') { return $text }
+        }
+        if (-not $html) { $html = '' }
         $bind = ''
         if ($html -match '(?s)<[a-z]+[^>]*\bid="bind"[^>]*>(.*?)</(span|div|b|strong|p)>') { $bind = ($Matches[1] -replace '<[^>]+>', '') }
         Note ('the key, as the page names it: ' + $bind)

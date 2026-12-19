@@ -21,8 +21,10 @@
 # box, and kept in %LOCALAPPDATA%\Holon\logs\app.log. -Plan prints what would
 # be done and does none of it. Exit: 0 open, 1 could not, 2 bad arguments.
 #
-# NOT YET RUN ON A REAL WINDOWS MACHINE: checked only by PowerShell's parser
-# and, for -Plan, under PowerShell 7 on another system.
+# RUN ON WINDOWS BY tests\windows\icon.ps1 ONLY, on a GitHub Actions runner
+# (Windows Server, Windows PowerShell 5.1): the shortcuts, the icon, the click
+# and the second click that brings the window forward. NOT YET RUN FROM WSL:
+# starting the deck through wsl.exe, and Docker Desktop, are untried.
 #
 # Windows PowerShell 5.1 compatible, ASCII only.
 

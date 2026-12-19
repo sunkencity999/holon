@@ -18,8 +18,10 @@
 # Run this again after moving holon, and after an update that changes
 # holon-app.ps1. Pin "Holon" to the taskbar from its right-click menu.
 #
-# NOT YET RUN ON A REAL WINDOWS MACHINE: checked only by PowerShell's parser
-# and, for -Plan, under PowerShell 7 on another system.
+# RUN ON WINDOWS BY tests\windows\icon.ps1 ONLY, on a GitHub Actions runner
+# (Windows Server, Windows PowerShell 5.1): the shortcuts, the icon, the click
+# and the second click that brings the window forward. NOT YET RUN FROM WSL:
+# starting the deck through wsl.exe, and Docker Desktop, are untried.
 #
 # Windows PowerShell 5.1 compatible, ASCII only.
 
@@ -168,5 +170,5 @@ if ($deskLink) {
     Say "Holon -> Desktop ($deskLink)"
 }
 Say 'Right-click Holon in the Start menu to pin it to the taskbar.'
-Say ('This path has not been tried on a real Windows machine yet: if the icon does nothing, look in ' + (Join-Path $InstallDir 'logs\app.log'))
+Say ('If the icon does nothing, look in ' + (Join-Path $InstallDir 'logs\app.log') + ' (starting the deck in WSL from the icon is still untried).')
 exit 0

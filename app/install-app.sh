@@ -383,7 +383,7 @@ install_wsl() {
   fi
   out="$("$ps" "${args[@]}" 2>&1)"; code=$?
   [[ -z "$out" ]] || printf '%s\n' "$out" | tr -d '\r'
-  [[ $code -eq 0 ]] || fail "PowerShell could not put the shortcut in place (status $code). This path has not been tried on a real Windows machine yet."
+  [[ $code -eq 0 ]] || fail "PowerShell could not put the shortcut in place (status $code). The hand-over from WSL has not been tried on a real Windows machine yet."
 }
 
 case "$OS" in

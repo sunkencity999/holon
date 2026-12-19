@@ -9,8 +9,9 @@ would show a dialog. The Mac app's own window is compiled for real (where
 the Xcode command line tools are) and loads the dashboard in its web view
 behind a fully transparent window, with WebKit's stand-in microphone. The
 Windows scripts are read by PowerShell's parser and run in their
-say-what-you-would-do mode when PowerShell 7 is here; they have not run on
-Windows."""
+say-what-you-would-do mode when PowerShell 7 is here. Windows itself runs
+them in tests/windows/icon.ps1 (a GitHub Actions Windows runner); the deck
+in WSL behind them has not been tried."""
 
 import json
 import os
@@ -623,14 +624,15 @@ class Clicking(unittest.TestCase):
 
 
 class WindowsScripts(unittest.TestCase):
-    """The two PowerShell scripts: never run on Windows, so everything that
-    can be checked from here is."""
+    """The two PowerShell scripts. A Windows runner tries them for real
+    (tests/windows/icon.ps1); WSL is still untried, so everything that can be
+    checked from here is."""
 
     FILES = [os.path.join(APP, "windows", name) for name in ("holon-app.ps1", "install-app.ps1")]
     # What a Windows machine runs to try them for real (.github/workflows/windows-icon.yml).
     CHECK = os.path.join(HERE, "windows", "icon.ps1")
 
-    def test_they_are_ascii_and_say_they_are_untried(self):
+    def test_they_are_ascii_and_say_what_is_still_untried(self):
         for path in self.FILES + [self.CHECK]:
             with open(path, "rb") as f:
                 data = f.read()
@@ -638,7 +640,7 @@ class WindowsScripts(unittest.TestCase):
             self.assertTrue(all(b < 128 for b in data), path)
             self.assertIn(b"Windows PowerShell 5.1 compatible", data, path)
             if path != self.CHECK:
-                self.assertIn(b"NOT YET RUN ON A REAL WINDOWS MACHINE", data, path)
+                self.assertIn(b"NOT YET RUN FROM WSL", data, path)
 
     def test_a_windows_machine_is_asked_to_try_them(self):
         with open(os.path.join(ROOT, ".github", "workflows", "windows-icon.yml")) as f:
