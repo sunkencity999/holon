@@ -603,7 +603,8 @@ class OwnWindow(unittest.TestCase):
                 return json.loads(resp.read().decode())
 
         out = os.path.join(self.tmp, "probe.json")
-        r = self.ask("--probe", out, "--url", base + "/", "--talk", "--hold", "2.2", timeout=120)
+        r = self.ask("--probe", out, "--url", base + "/", "--door", "--full", "--talk", "--hold", "2.2",
+                     "--eval-engine", "document.getElementById('opened').textContent", timeout=120)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         report = json.loads(read(out))
         self.assertNotIn("failure", report)
@@ -612,6 +613,25 @@ class OwnWindow(unittest.TestCase):
         self.assertEqual((page["presence"], page["look"]), ("listening", "yako"))  # it reached the harness, dressed
         self.assertTrue(page["secure"] and page["mediaDevices"] and page["recorder"] and page["audioContext"], page)
         self.assertTrue(page["icon"].endswith("/icon-32.png"))
+        # The page's way to PRE's connections is there. Clicked, the app neither loads PRE's
+        # page over the deck's nor sends the person to a browser: it opens it in a second
+        # window of its own, narrow enough that PRE's page shows the settings alone. (The
+        # probe's second window is on no screen.)
+        door = page["door"]
+        self.assertRegex(door, r"^http://127\.0\.0\.1:\d+/\?open=connections$")
+        self.assertFalse(door.startswith(base + "/"), door)                       # PRE's own page, not the deck's
+        self.assertTrue(report["doorClicked"])
+        self.assertEqual((report.get("beside"), report.get("outside")), ([door], None))
+        beside = report["engine"]
+        self.assertEqual((beside["loaded"], beside["window"], beside["title"], beside["eval"], beside["sentOut"]),
+                         (True, "PRE — connections", "PRE (stand-in)", "connections", []), beside)
+        self.assertLessEqual(beside["size"][0], 768, beside)
+        # The look's full-screen control: a page in this web view cannot fill the screen, so it
+        # asks the window — which says how it stands, and the control follows. (No window moves.)
+        self.assertEqual(report["full"], {"before": "全画面FULL", "pressed": True, "after": "解除EXIT FULL", "again": "全画面FULL"})
+        self.assertEqual(report["window"], ["ask window", "do fullscreen", "do fullscreen"])
+        # The menu's New Conversation presses the page's own control: it is there, in the first conversation.
+        self.assertEqual((page["fresh"], page["session"]), (True, "web:general"))
         # macOS keeps Ctrl+Space, so the key nobody chose is the right-hand Option key here …
         self.assertEqual(page["hint"], "hold Right Option to talk")
         # … which arrives at the page as that key, going down and coming up,
@@ -728,17 +748,19 @@ class WindowsScripts(unittest.TestCase):
     checked from here is."""
 
     FILES = [os.path.join(APP, "windows", name) for name in ("holon-app.ps1", "install-app.ps1")]
-    # What a Windows machine runs to try them for real (.github/workflows/windows-icon.yml).
+    # What a Windows machine runs to try them for real (.github/workflows/windows-icon.yml):
+    # the icon itself, and the page in the window the icon opens.
     CHECK = os.path.join(HERE, "windows", "icon.ps1")
+    WINDOW = os.path.join(HERE, "windows", "window.ps1")
 
     def test_they_are_ascii_and_say_what_is_still_untried(self):
-        for path in self.FILES + [self.CHECK]:
+        for path in self.FILES + [self.CHECK, self.WINDOW]:
             with open(path, "rb") as f:
                 data = f.read()
             # Windows PowerShell 5.1 reads a file with no byte-order mark as ANSI.
             self.assertTrue(all(b < 128 for b in data), path)
             self.assertIn(b"Windows PowerShell 5.1 compatible", data, path)
-            if path != self.CHECK:
+            if path in self.FILES:
                 self.assertIn(b"NOT YET RUN FROM WSL", data, path)
 
     def test_a_windows_machine_is_asked_to_try_them(self):
@@ -751,6 +773,14 @@ class WindowsScripts(unittest.TestCase):
             check = f.read()
         for name in ("install-app.ps1", "holon-app.ps1", "Holon.lnk", "-Remove"):
             self.assertIn(name, check)
+        # … and the page in the window the icon opens: its own checks in a browser on Windows,
+        # then the window itself, opened by the script the shortcut runs.
+        self.assertIn("tests\\windows\\window.ps1", flow)
+        self.assertIn("puppeteer-core", flow)
+        with open(self.WINDOW) as f:
+            window = f.read()
+        for name in ("dashboard.js", "dashboard_env.py", "holon-app.ps1", "appwindow.js", "HOLON_BROWSER_ARGS"):
+            self.assertIn(name, window)
 
     @unittest.skipUnless(PWSH, "needs PowerShell 7 (pwsh)")
     def test_they_parse_and_use_nothing_newer_than_windows_powershell(self):
@@ -774,9 +804,9 @@ Write-Output "checked $($args.Count)"
 exit $bad
 ''')
         self.addCleanup(shutil.rmtree, os.path.dirname(check), ignore_errors=True)
-        r = subprocess.run([PWSH, "-NoProfile", "-File", check, *self.FILES, self.CHECK], capture_output=True, text=True, timeout=120)
+        r = subprocess.run([PWSH, "-NoProfile", "-File", check, *self.FILES, self.CHECK, self.WINDOW], capture_output=True, text=True, timeout=120)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("checked 3", r.stdout)
+        self.assertIn("checked 4", r.stdout)
 
     def plan(self, name, *args, **env):
         clean = {k: v for k, v in os.environ.items() if k not in ("HOLON_BROWSER", "HOLON_HOME")}
@@ -813,6 +843,11 @@ exit $bad
                          f"profile={os.path.join(tmp, 'Holon', 'browser')} "
                          "start=wsl.exe -d Ubuntu -e bash -lc exec '/home/me/holon/holon' start")
         self.assertFalse(os.path.exists(os.path.join(tmp, "Holon")))            # said, not done
+        # A kiosk's page is told it is one: it offers no way out of full-screen that a kiosk does not have.
+        r = self.plan("holon-app.ps1", "-HolonPath", "/home/me/holon/holon", "-Port", str(up), "-Mode", "kiosk",
+                      HOLON_BROWSER=browser, HOLON_HOME=os.path.join(tmp, "Holon"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(f"PLAN deck=up url=http://127.0.0.1:{up}/?kiosk=1 mode=kiosk browser={browser} ", r.stdout)
         # A deck that is down is seen to be; with no browser of its own kind, the usual one.
         with __import__("socket").socket() as s:
             s.bind(("127.0.0.1", 0))

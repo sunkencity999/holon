@@ -119,6 +119,19 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
     check("stop cancels the turn", (await sent("cancel")).length === 1 && tail.includes("cancelled") && !last.includes("w59"), { cancels: (await sent("cancel")).length, last: last.slice(-80), tail });
     check("only real utterances became messages", (await sent("message")).length === 5, (await sent("message")).map((m) => m.content));
 
+    // 5b. the way to the harness's own page: the deck's page keeps no connections, it shows where they are
+    const preAt = (await page.evaluate(() => HOLON.ws)).replace(/^ws:/, "http:").replace(/\?.*$/, "");
+    const door = await page.$eval("#door", (a) => ({ href: a.getAttribute("href"), shown: !a.hidden && a.getBoundingClientRect().width > 0, text: a.textContent }));
+    check("the page shows the way to the connections", door.shown && door.text === "connections" && door.href === preAt + "?open=connections", door);
+    const opening = browser.waitForTarget((t) => t.url().startsWith(preAt), { timeout: 8000 }).catch(() => null);
+    await page.click("#door");
+    const there = await opening;
+    check("it opens the harness's own page beside the deck's, which stays", !!there && there.url() === preAt + "?open=connections" && page.url() === base + "/", [there && there.url(), page.url()]);
+    const preTab = there ? await there.page().catch(() => null) : null;
+    check("and that page is given no hold on this one", !!preTab && (await preTab.evaluate(() => window.opener === null).catch(() => false)));
+    if (preTab) await preTab.close();
+    await page.bringToFront();
+
     // 6. the talk key: hold, speak, let go
     const pause = (ms) => new Promise((r) => setTimeout(r, ms));
     const ears = () => get(spy + "/ears");
@@ -280,6 +293,28 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
       await pause(300);
       const fits = await page.evaluate(() => ["mic", "box", "go", "talkset"].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; }));
       check("in a narrow window everything you act with is still on screen", fits.every(Boolean), fits);
+      // A short window — the size Windows gave the deck on a small screen. Being inside the
+      // window is not enough: a part can be inside it and still cut off by the panel it sits in.
+      await page.setViewport({ width: 986, height: 660 });
+      await pause(300);
+      const whole = (ids) => page.evaluate((names) => names.map((id) => {
+        const n = document.getElementById(id), r = n.getBoundingClientRect();
+        for (let p = n.parentElement; p; p = p.parentElement) {
+          if (getComputedStyle(p).overflowY === "visible") continue;
+          const c = p.getBoundingClientRect();
+          if (r.top < c.top - 1 || r.bottom > c.bottom + 1) return false;
+        }
+        return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight;
+      }), ids);
+      check("in a short window the bar under the ring is whole", (await whole(["talkhint", "door", "talkset"])).every(Boolean), await whole(["talkhint", "door", "talkset"]));
+      const wasShut = await page.$eval("#settings", (n) => n.hidden);
+      if (wasShut) await page.click("#talkset");
+      await pause(200);
+      const above = await page.evaluate(() => document.getElementById("settings").getBoundingClientRect().bottom <= document.querySelector(".yk-foot").getBoundingClientRect().top + 1);
+      check("and the settings, opened there, are not drawn over the foot", above);
+      await page.$eval("#setdone", (n) => n.scrollIntoView({ block: "nearest" }));
+      check("and can be read to their end", (await whole(["setdone"]))[0]);
+      if (wasShut) await page.click("#talkset");
       await page.setViewport({ width: 900, height: 800 });
     } else {
       check("the plain page wears nothing", await worn() === "plain" && !(await page.$("#yk")));
@@ -291,6 +326,9 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
       await until("listening");
     };
     const other = THEME ? "plain" : "yako";
+    const ways = await page.$$eval("#prerow a", (ns) => ns.map((a) => a.getAttribute("href")));
+    check("the settings say where the connections and the rest are kept", JSON.stringify(ways) === JSON.stringify([preAt + "?open=connections", preAt])
+      && !(await page.$eval("#prerow", (n) => n.hidden)) && !(await page.$eval("#prenote", (n) => n.hidden)), ways);
     check("the settings offer the looks this deck has", JSON.stringify(await page.$$eval('input[name="look"]', (ns) => ns.map((n) => n.value))) === '["plain","yako"]');
     await choose(other);
     check("choosing a look dresses the page", await worn() === other, await worn());
@@ -300,6 +338,55 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
     check("and still talks", (await hold(["KeyV"])) && (await page.$eval("#box", (b) => b.value)) === "back again", await page.$eval("#box", (b) => b.value));
     await choose(THEME || "plain");
     check("choosing the first look again undoes it", await worn() === (THEME || "plain"), await worn());
+
+    // 6b. a new conversation: the harness starts it, the deck remembers it, the one before is a click away
+    await page.$eval("#box", (b) => { b.value = ""; });
+    const inSession = () => page.evaluate(() => window.holon.state().session);
+    const turnsShown = () => page.$$eval("#log .turn", (n) => n.length);
+    const kept = async () => (await get(spy + "/settings-file")).session;
+    const lastSwitch = async () => (await sent("switch_session")).slice(-1)[0].sessionId;
+    check("the deck starts in the harness's first conversation, with nothing written down about it",
+      (await inSession()) === "web:general" && (await kept()) === undefined, [await inSession(), await kept()]);
+    await say("!slow " + Array.from({ length: 60 }, (_, i) => "w" + i).join(" "));
+    await until("speaking");
+    await page.click("#fresh");
+    await pause(400);
+    check("while the mind works the conversation is not left, and the page says why",
+      (await inSession()) === "web:general" && /let this turn finish/.test(await page.$eval("#log", (n) => n.innerText)), await inSession());
+    await page.click("#go");
+    await until("listening");
+    await page.click("#fresh");
+    await page.waitForFunction(() => window.holon.state().session !== "web:general", { timeout: 5000 }).catch(() => {});
+    const fresh = await inSession();
+    check("a new conversation is the harness's to start, and the page moves into it",
+      /^web:general-/.test(fresh) && (await lastSwitch()) === fresh, [fresh, await lastSwitch()]);
+    check("it starts empty and says the one before is kept",
+      (await turnsShown()) === 0 && /the one before is kept/.test(await page.$eval("#log", (n) => n.innerText)), await page.$eval("#log", (n) => n.innerText));
+    check("the deck remembers which conversation it is in", (await kept()) === fresh, await kept());
+    await say("hello there");
+    await page.waitForFunction(() => document.querySelectorAll("#log .turn").length >= 2 && document.body.dataset.presence === "listening", { timeout: 8000 }).catch(() => {});
+    // The harness keeps the conversation per connection: a new connection has to say it again.
+    const said = (await sent("switch_session")).length;
+    await page.evaluate(() => ws.close());
+    await page.waitForFunction(() => window.holon.state().link, { timeout: 8000 }).catch(() => {});
+    await pause(300);
+    check("after the link drops and returns, the page is still in it",
+      (await sent("switch_session")).length === said + 1 && (await lastSwitch()) === fresh, [(await sent("switch_session")).length - said, await lastSwitch()]);
+    await page.reload();
+    await until("listening");
+    await pause(300);
+    check("a reload is still in it, with what was said there", (await inSession()) === fresh && (await turnsShown()) === 2, [await inSession(), await turnsShown()]);
+    await page.click("#fresh");
+    await page.waitForFunction((was) => window.holon.state().session !== was, { timeout: 5000 }, fresh).catch(() => {});
+    const second = await inSession();
+    await page.click("#log .meta button");
+    await page.waitForFunction((want) => window.holon.state().session === want && document.querySelectorAll("#log .turn").length === 2, { timeout: 5000 }, fresh).catch(() => {});
+    check("the note leads back to the one before", second !== fresh && (await inSession()) === fresh && (await turnsShown()) === 2 && (await kept()) === fresh, [second, await inSession(), await turnsShown()]);
+    await page.evaluate(() => fetch("/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session: null }) }));
+    await page.reload();
+    await until("listening");
+    check("given back, the deck is in its first conversation again and has written nothing down",
+      (await inSession()) === "web:general" && (await kept()) === undefined, [await inSession(), await kept()]);
 
     // 7. the key nobody chose — and the Mac, where Ctrl+Space belongs to macOS
     const stored = () => get(spy + "/settings-file");
@@ -424,6 +511,108 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
       return [img.naturalWidth, img.naturalHeight];
     }, icons[0] || "/missing");
     check("the page names its icon, and the picture loads under the page's policy", icons.length === 2 && drawn32[0] === 32 && drawn32[1] === 32, [icons, drawn32]);
+
+    // 9. the deck in a window of its own: PRE's page gets a window beside it, and the whole screen
+    // The page is told how it is displayed, as the window the icon opens would tell it.
+    const shownAs = (modes) => {
+      const real = window.matchMedia.bind(window);
+      window.matchMedia = (q) => {
+        const m = /\(display-mode:\s*([a-z-]+)\)/.exec(q);
+        return m ? { matches: modes.includes(m[1]), media: q, addEventListener() {}, removeEventListener() {} } : real(q);
+      };
+    };
+    const fullState = () => page.evaluate(() => window.holon.full.state());
+    const fullLabel = () => page.$eval("#yk-full", (b) => (b.hidden ? "(hidden) " : "") + b.textContent);
+    const settle = () => new Promise((r) => setTimeout(r, 250));
+
+    page = await open("Linux x86_64");
+    await page.evaluateOnNewDocument(shownAs, ["standalone"]);
+    await page.goto(base + "/");
+    await until("listening");
+    const beside = browser.waitForTarget((t) => t.url().startsWith(preAt), { timeout: 8000 }).catch(() => null);
+    await page.click("#door");
+    const small = await beside;
+    const smallPage = small ? await small.page().catch(() => null) : null;
+    const smallIs = smallPage ? await smallPage.evaluate(() => ({ opener: window.opener === null, bars: window.locationbar.visible, opened: document.getElementById("opened").textContent })) : null;
+    check("in a window of its own, the way to the connections opens a window beside the deck — not a tab somewhere",
+          !!smallIs && small.url() === preAt + "?open=connections" && smallIs.bars === false && smallIs.opener && smallIs.opened === "connections" && page.url() === base + "/",
+          [small && small.url(), smallIs, page.url()]);
+    if (smallPage) await smallPage.close();
+    await page.bringToFront();
+    // … and there the page can fill the screen itself, and undo it.
+    check("a window that is not full-screen can be filled, by the page", JSON.stringify(await fullState()) === '{"on":false,"can":true,"key":""}', await fullState());
+    if (THEME === "yako") {
+      check("the look's control says so", (await fullLabel()) === "全画面FULL", await fullLabel());
+      await page.click("#yk-full");
+      await page.waitForFunction(() => !!document.fullscreenElement, { timeout: 4000 }).catch(() => {});
+      await settle();
+      check("pressed, the page fills the screen and the control offers the way back",
+            (await page.evaluate(() => !!document.fullscreenElement)) && (await fullLabel()) === "解除EXIT FULL" && (await fullState()).on === true, [await fullLabel(), await fullState()]);
+      await page.click("#yk-full");
+      await page.waitForFunction(() => !document.fullscreenElement, { timeout: 4000 }).catch(() => {});
+      await settle();
+      check("pressed again, it is a window again", !(await page.evaluate(() => !!document.fullscreenElement)) && (await fullLabel()) === "全画面FULL", await fullLabel());
+    }
+    await page.close();
+
+    // A window the browser opened full-screen (the icon's default, or F11): the page cannot undo that, and says which key does.
+    for (const [platform, key] of [["Linux x86_64", "F11"], ["Win32", "F11"], ["MacIntel", "⌃⌘F"]]) {
+      page = await open(platform);
+      await page.evaluateOnNewDocument(shownAs, ["fullscreen"]);
+      await page.goto(base + "/");
+      await until("listening");
+      const st = await fullState();
+      let said = true, label = null;
+      if (THEME === "yako") {
+        label = await fullLabel();
+        await page.click("#yk-full");
+        await settle();
+        said = label === "全画面" + key && (await hint()).startsWith(key + " leaves full-screen") && !(await page.evaluate(() => !!document.fullscreenElement));
+      }
+      check(`opened full-screen on ${platform}, the page names the key that leaves it (${key})`, st.on && !st.can && st.key === key && said, [st, label, await hint()]);
+      await page.close();
+    }
+
+    // A kiosk stays a kiosk: nothing is offered, and a reload does not forget it.
+    page = await open("Linux x86_64");
+    await page.evaluateOnNewDocument(shownAs, ["fullscreen"]);
+    await page.goto(base + "/?kiosk=1");
+    await until("listening");
+    const kiosk1 = await fullState();
+    await page.goto(base + "/");
+    await until("listening");
+    const kiosk2 = await fullState();
+    check("a kiosk is offered no way out by the page", [kiosk1, kiosk2].every((k) => k.on && !k.can && k.key === "") && (THEME !== "yako" || (await fullLabel()).startsWith("(hidden)")),
+          [kiosk1, kiosk2, THEME === "yako" ? await fullLabel() : null]);
+    await page.close();
+
+    // Holon's own window on a Mac: the page cannot fill the screen there, so it asks the window, and shows what the window says.
+    page = await open("MacIntel");
+    await page.evaluateOnNewDocument(() => {
+      window.__asked = [];
+      window.webkit = { messageHandlers: { holon: { postMessage: (m) => window.__asked.push(m) } } };
+    });
+    await page.goto(base + "/");
+    await until("listening");
+    const windowSays = (detail) => page.evaluate((d) => { window.dispatchEvent(new CustomEvent("holon:window", { detail: d })); }, detail);
+    const unheard = [await page.evaluate(() => window.__asked), await fullState()];
+    await windowSays({ fullscreen: false, fixed: false });
+    const toldNow = await fullState();
+    if (THEME === "yako") await page.click("#yk-full"); else await page.evaluate(() => window.holon.full.toggle());
+    const askedOf = await page.evaluate(() => window.__asked);
+    await windowSays({ fullscreen: true, fixed: false });
+    const filledNow = [await fullState(), THEME === "yako" ? await fullLabel() : "解除EXIT FULL"];
+    await windowSays({ fullscreen: true, fixed: true });
+    const fixedNow = [await fullState(), THEME === "yako" ? await fullLabel() : "(hidden) "];
+    check("in Holon's own window the page asks the window how it stands, and offers nothing until it hears",
+          JSON.stringify(unheard[0]) === '[{"ask":"window"}]' && !unheard[1].can && !unheard[1].on, unheard);
+    check("told, it offers to fill the screen, and a press asks the window to",
+          toldNow.can && !toldNow.on && JSON.stringify(askedOf) === '[{"ask":"window"},{"do":"fullscreen"}]' && !(await page.evaluate(() => !!document.fullscreenElement)), [toldNow, askedOf]);
+    check("and it shows what the window then says: filled, or fixed as a kiosk is",
+          filledNow[0].on && filledNow[0].can && filledNow[1] === "解除EXIT FULL" && !fixedNow[0].can && fixedNow[1].startsWith("(hidden)"), [filledNow, fixedNow]);
+    await page.close();
+    page = linux;
+    await page.bringToFront();
 
     // The browser logs the one failed request the vanished-ears check causes on purpose.
     const unexpected = errors.filter((e) => !/status of 503/.test(e));

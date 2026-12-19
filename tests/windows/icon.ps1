@@ -402,6 +402,11 @@ public static class HolonIconCheck {
         Note ('the key, as the page names it: ' + $bind)
         Check 'on Windows the key nobody chose is Ctrl + Space' ($bind -eq 'Ctrl + Space') ("$bind (page: $($html.Length) chars)")
         Check 'and the page carries the deck''s icon' ($html -match '<link rel="icon"[^>]*href="/icon-32\.png"') 'no icon link in the page'
+        # What the deck's page does not hold itself, it shows the way to: PRE's own page for the
+        # connections, and a control that starts a new conversation.
+        $door = ($html -match '<a id="door"[^>]*href="http://127\.0\.0\.1:7749/\?open=connections"') -and ($html -notmatch '<a id="door"[^>]*\shidden')
+        Check 'and shows the way to PRE''s connections' $door 'no connections link in the page, or it is hidden'
+        Check 'and a control that starts a new conversation' ($html -match '<button id="fresh"') 'no new-conversation control in the page'
     }
 
     # A picture of the Start menu with the name typed. Nothing is checked: it is for a person.

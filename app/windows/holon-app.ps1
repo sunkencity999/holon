@@ -15,7 +15,8 @@
 #      with a profile of its own (%LOCALAPPDATA%\Holon\browser): it remembers
 #      that this one page may use the microphone, and nothing else about you.
 #      HOLON_BROWSER names a browser; without one the page opens in the usual
-#      browser. -Mode tab asks for that.
+#      browser. -Mode tab asks for that. HOLON_BROWSER_ARGS: more words for
+#      the browser, separated by spaces.
 #
 # The shortcut runs this hidden, so whatever goes wrong is said in a message
 # box, and kept in %LOCALAPPDATA%\Holon\logs\app.log. -Plan prints what would
@@ -261,6 +262,11 @@ if ($Mode -ne 'tab') {
 
 $up = Test-Deck
 
+# A kiosk's page is told that it is one: it cannot see that for itself, and would
+# otherwise name a key for leaving full-screen (F11) that a kiosk ignores.
+$appUrl = $url
+if ($Mode -eq 'kiosk') { $appUrl = $url + '?kiosk=1' }
+
 if ($Plan) {
     $state = 'down'
     if ($up) { $state = 'up' }
@@ -268,7 +274,7 @@ if ($Plan) {
     if ($browser) { $shown = $browser }
     $start = 'none'
     if ($HolonPath) { $start = 'wsl.exe ' + ((Get-StartArguments) -join ' ') }
-    Write-Output "PLAN deck=$state url=$url mode=$Mode browser=$shown profile=$browserProfile start=$start"
+    Write-Output "PLAN deck=$state url=$appUrl mode=$Mode browser=$shown profile=$browserProfile start=$start"
     exit 0
 }
 
@@ -293,9 +299,12 @@ if ($seen -ne 'none') { exit 0 }
 
 if (-not (Test-Path -LiteralPath $browserProfile)) { New-Item -ItemType Directory -Path $browserProfile -Force | Out-Null }
 # Start-Process joins these with spaces: the profile's path carries its own quotes.
-$flags = @("--app=$url", ('--user-data-dir="' + $browserProfile + '"'), '--no-first-run', '--no-default-browser-check')
+$flags = @("--app=$appUrl", ('--user-data-dir="' + $browserProfile + '"'), '--no-first-run', '--no-default-browser-check')
 if ($Mode -eq 'fullscreen') { $flags += '--start-fullscreen' }
 if ($Mode -eq 'kiosk') { $flags += '--kiosk' }
+# More words for the browser, for whoever needs them (a scale factor; a
+# debugging port, which is how the tests look inside the window).
+if ($env:HOLON_BROWSER_ARGS) { $flags += @($env:HOLON_BROWSER_ARGS -split ' ' | Where-Object { $_ }) }
 try {
     Start-Process -FilePath $browser -ArgumentList $flags | Out-Null
 } catch {

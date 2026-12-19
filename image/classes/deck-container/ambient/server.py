@@ -25,10 +25,11 @@ from this page itself, not from another site open in the same browser.
   GET  /identity    what the deck is, and what mind it carries
   GET  /voice       whether the deck has ears right now
   GET  /settings    interface settings (the talk key, what releasing it does,
-                    the look)
+                    the look) and which conversation the deck is in
   GET  /icon-32.png, /icon-256.png   the deck's icon, for the tab or window
                     the page is shown in
-  PUT  /settings    change them
+  PUT  /settings    change them ("session": "new" starts a conversation, an
+                    id returns to that one, null to the deck's first)
   POST /transcribe  a WAV recording in, {"text": ...} out
 
 Env:
@@ -78,6 +79,8 @@ STT_TIMEOUT = float(os.environ.get("HOLON_STT_TIMEOUT", "60"))
 ALLOWED_HOSTS = {"localhost", "127.0.0.1"} | {
     h.strip().lower() for h in os.environ.get("AMBIENT_HOSTS", "").split(",") if h.strip()}
 SESSION = "web:general"  # the harness's default conversation — shared with its own GUI
+# A conversation is the harness's to name: "project:channel", as its own page makes them.
+SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,31}:[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 THEME_DIR = os.path.join(HERE, "themes")
 THEME_NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")
 PLAIN = "plain"          # the page as it is, with nothing added
@@ -99,6 +102,7 @@ DEFAULT_SETTINGS = {
     "ptt_release": "send",   # "send": the utterance ships on release; "fill": it lands in the box
     "theme": PLAIN,          # or the name of a theme in themes/
     "ptt_chosen": False,     # true once somebody picked the talk key
+    "session": SESSION,      # the conversation the deck is in; another once somebody starts one
 }
 MODIFIERS = ("ctrl", "alt", "shift", "meta")
 # The page's icon: these two files and nothing else under icons/.
@@ -217,6 +221,33 @@ def live_provider():
         return None
 
 
+class HarnessSaidNo(Exception):
+    """The harness was asked for something and did not give it."""
+
+
+def new_session():
+    """A conversation of the harness's own making, as the "+ Session" button
+    on its page makes one. Returns its id; raises HarnessSaidNo."""
+    headers = {"Content-Type": "application/json"}
+    token = read_token()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    body = json.dumps({"project": "web", "channel": "general"}).encode()
+    try:
+        req = urllib.request.Request(HARNESS + "/api/sessions/new", data=body, headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            made = json.loads(resp.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as e:
+        e.close()
+        raise HarnessSaidNo(f"the harness refused to start a conversation (HTTP {e.code})")
+    except (OSError, ValueError):
+        raise HarnessSaidNo("the harness did not answer")
+    made = made.get("id") if isinstance(made, dict) else None
+    if not isinstance(made, str) or not SESSION_ID.fullmatch(made):
+        raise HarnessSaidNo("the harness did not name the conversation it started")
+    return made
+
+
 # ── settings ───────────────────────────────────────────────────────────
 
 def clean_settings(raw):
@@ -252,6 +283,10 @@ def clean_settings(raw):
         if raw["ptt_release"] not in ("send", "fill"):
             raise ValueError('ptt_release is "send" or "fill"')
         out["ptt_release"] = raw["ptt_release"]
+    if raw.get("session") is not None:            # null: the deck's first conversation
+        if not isinstance(raw["session"], str) or not SESSION_ID.fullmatch(raw["session"]):
+            raise ValueError("that is not the name of a conversation")
+        out["session"] = raw["session"]
     return out
 
 
@@ -298,6 +333,10 @@ def change_settings(change):
     change = {k: v for k, v in change.items() if k != "ptt_chosen"}
     if "ptt" in change:
         change["ptt_chosen"] = change["ptt"] is not None
+    # "new": a conversation the harness starts now. Asked before anything is
+    # written, so a harness that says no leaves the deck where it was.
+    if change.get("session") == "new":
+        change["session"] = new_session()
     with SETTINGS_LOCK:
         look_chosen = "theme" in change or read_json(SETTINGS_PATH).get("theme") in themes()
         settings = clean_settings({**load_settings(), **change})
@@ -307,6 +346,8 @@ def change_settings(change):
         unchosen = set() if look_chosen else {"theme"}
         if not settings["ptt_chosen"]:
             unchosen |= {"ptt", "ptt_chosen"}
+        if settings["session"] == SESSION:
+            unchosen |= {"session"}
         save_settings({k: v for k, v in settings.items() if k not in unchosen})
     return settings
 
@@ -486,6 +527,9 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as e:
             self._json(400, {"error": str(e)})
             return
+        except HarnessSaidNo as e:
+            self._json(502, {"error": f"{e} — this conversation goes on"})
+            return
         except OSError as e:
             self._json(500, {"error": f"the deck could not save its settings ({e.strerror or e})"})
             return
@@ -535,8 +579,15 @@ class Handler(BaseHTTPRequestHandler):
         css, script = theme_parts(theme)
         if not css:
             theme = PLAIN
+        # The harness has a page of its own, where its connections, memory and
+        # schedule are kept. This page links there and loads nothing from it.
+        # The token rides in the fragment, as the harness's own launchers hand
+        # it over: a fragment is not sent to any server.
+        pre = f"http://{host}:{PRE_PORT}/"
+        key = ("#token=" + urllib.parse.quote(token, safe="")) if token else ""
         config = {"ws": f"ws://{host}:{PRE_PORT}/" + (f"?token={token}" if token else ""),
-                  "session": SESSION, "settings": settings, "theme": theme,
+                  "pre": {"page": pre + key, "connections": pre + "?open=connections" + key},
+                  "session": settings["session"], "settings": settings, "theme": theme,
                   "themes": [{"name": name, "label": label} for name, label in looks.items()]}
         nonce = secrets.token_urlsafe(16)
         fill = {

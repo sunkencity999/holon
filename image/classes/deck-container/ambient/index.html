@@ -64,6 +64,9 @@
   .meta { font-family: ui-monospace, monospace; font-size: .72rem; color: var(--dim);
           overflow-wrap: anywhere; white-space: pre-wrap; }
   .meta.tool { color: var(--act); }
+  .meta button { font: inherit; background: none; border: none; color: inherit; cursor: pointer; padding: 0;
+                 text-decoration: underline; text-underline-offset: .22em; }
+  .meta button:hover { color: var(--accent); }
   .meta.warn { color: var(--ask); }
 
   .ask { border: 1px solid var(--ask); border-radius: .6rem; padding: .9rem 1rem .8rem;
@@ -110,6 +113,12 @@
   #talkbar button, #settings button { font: inherit; background: none; border: none; color: var(--dim); cursor: pointer;
              padding: 0; text-decoration: underline; text-underline-offset: .22em; white-space: nowrap; }
   #talkbar button:hover, #settings button:hover { color: var(--accent); }
+  #talkbar { flex-wrap: wrap; }
+  #talkends { display: inline-flex; gap: 1rem; align-items: baseline; margin-left: auto; }
+  #fresh:disabled { opacity: .5; cursor: default; }
+  #talkbar a, #settings a { color: var(--dim); text-decoration: underline; text-underline-offset: .22em; white-space: nowrap; }
+  #talkbar a:hover, #settings a:hover { color: var(--accent); }
+  #talkbar a::after, #settings a::after { content: " \2197"; text-decoration: none; display: inline-block; }
   kbd { font-family: ui-monospace, monospace; font-size: .95em; color: var(--ink); background: var(--panel);
         border: 1px solid var(--line); border-bottom-width: 2px; border-radius: .3rem; padding: .05rem .4rem; }
   #settings { padding: 0 1.5rem 1.2rem; font-family: ui-sans-serif, system-ui, sans-serif; font-size: .86rem; }
@@ -142,7 +151,7 @@
   </button>
   <button id="go" type="submit">send</button>
 </form>
-<div id="talkbar"><span id="talkhint" aria-live="polite"></span><button id="talkset" type="button">settings</button></div>
+<div id="talkbar"><span id="talkhint" aria-live="polite"></span><span id="talkends"><button id="fresh" type="button" title="start a new conversation — this one is kept">new conversation</button><a id="door" target="_blank" rel="noopener noreferrer" title="the accounts and services this deck may use — opens PRE's own page" hidden>connections</a><button id="talkset" type="button">settings</button></span></div>
 <section id="settings" hidden aria-label="settings">
   <div class="panel">
     <div class="row"><span class="what">talk key</span><span id="bind"></span><button id="rebind" type="button">change</button><button id="unbind" type="button" hidden>use the default</button></div>
@@ -153,6 +162,8 @@
     </div>
     <div class="row"><span class="what">ears</span><span id="ears"></span></div>
     <div class="row" id="lookrow" hidden><span class="what">look</span><span id="looks"></span></div>
+    <div class="row" id="prerow" hidden><span class="what">PRE</span><a id="doorconn" target="_blank" rel="noopener noreferrer">connections</a><a id="doorpre" target="_blank" rel="noopener noreferrer">memory, schedule and the rest</a></div>
+    <p id="prenote" class="note" hidden>the accounts and services this deck may use, and the model it thinks with, are kept in PRE's own page. These open it.</p>
     <div class="row"><span class="what"></span><button id="setdone" type="button">done</button></div>
   </div>
 </section>
@@ -165,7 +176,10 @@ const CONFIRM_TTL = 60000;  // the harness denies an unanswered request after 60
 
 // ── state ──────────────────────────────────────────────────────────────
 const S = { link: false, busy: false, activity: "idle", asks: new Map(), mind: "", tier: "" };
-let ws = null, cur = null, greeted = false;
+let ws = null, cur = null;
+// The conversation this page is in. The deck keeps it (its settings), so a
+// reload, a reconnect and the next window are all in the same one.
+let talkingIn = HOLON.session;
 
 // offline · listening · thinking · speaking · acting · asking — the same
 // words the deck client and the LED use — and, where there is a microphone,
@@ -195,11 +209,13 @@ function paint() {
 //   holon:event     each message from the harness, after it was handled
 //   holon:identity  what the deck is and what mind it carries
 //   holon:mic       { stream } while the microphone is open, { stream: null } after
+//   holon:full      { on, can, key }: is the screen filled, would a press change
+//                   that, and if not, the key that does (see holon.full)
 const tell = (name, detail) => document.dispatchEvent(new CustomEvent("holon:" + name, { detail }));
 window.holon = {
   state: () => ({ presence: presence(), link: S.link, busy: S.busy, activity: S.activity, mind: S.mind,
                   tier: S.tier, talk: V.state, held: V.held, ears: V.ears, settings: V.set, grabbing: !!V.grab,
-                  system: SYSTEM, touch: TOUCH }),
+                  system: SYSTEM, touch: TOUCH, session: talkingIn }),
   identity: null,
   refresh: () => { identify(); hearCheck(); },
 };
@@ -401,7 +417,9 @@ function connect() {
     S.link = true;
     identify();
     hearCheck();
-    if (!greeted) { greeted = true; ws.send(JSON.stringify({ type: "switch_session", sessionId: HOLON.session })); }
+    // Said on every connection: the harness keeps the conversation per connection, and a
+    // reconnect that said nothing would carry on in its default one.
+    ws.send(JSON.stringify({ type: "switch_session", sessionId: talkingIn }));
     paint();
   };
   ws.onclose = () => {
@@ -411,6 +429,42 @@ function connect() {
   };
   ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } onEvent(m); };
 }
+
+// ── the conversation ───────────────────────────────────────────────────
+// A new one is the harness's to start, as the "+ Session" on its own page
+// does; the deck remembers which one it is in. The one before is not lost:
+// it stays in the harness's history, and the note this leaves leads back.
+function enter(id) {
+  talkingIn = id;
+  for (const key of [...S.asks.keys()]) closeAsk(key, "no longer pending");
+  cur = null;
+  log.replaceChildren();
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "switch_session", sessionId: id }));
+  tell("session", { session: id });
+}
+async function converse(to) {        // "new", or the name of one to return to
+  if (S.busy) { meta("let this turn finish, or stop it, before leaving the conversation", "warn"); return; }
+  const fresh = $("fresh"), before = talkingIn;
+  fresh.disabled = true;
+  try {
+    const r = await fetch("/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session: to }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || typeof d.session !== "string") throw new Error(d.error || "the deck could not change the conversation");
+    enter(d.session);
+    if (to === "new") {
+      const line = meta("a new conversation — the one before is kept · ");
+      const back = el("button", "", "return to it");
+      back.type = "button";
+      back.onclick = () => converse(before);
+      line.appendChild(back);
+    }
+  } catch (err) {
+    meta("⚠ " + String((err && err.message) || err), "warn");
+  }
+  fresh.disabled = false;
+  paint();
+}
+$("fresh").addEventListener("click", () => converse("new"));
 
 // ── the human ──────────────────────────────────────────────────────────
 function submit() {
@@ -784,6 +838,95 @@ $("talkset").addEventListener("click", () => {
   paintTalk();
 });
 $("setdone").addEventListener("click", () => { $("settings").hidden = true; V.grab = null; paintTalk(); });
+// The harness has a page of its own — PRE's — where its connections, memory and
+// schedule are kept. This page holds none of that; it shows the way. A deck that
+// names no such page (an older dashboard) shows no link.
+{
+  const pre = (HOLON.pre && typeof HOLON.pre === "object") ? HOLON.pre : {};
+  const web = (u) => typeof u === "string" && /^https?:\/\//.test(u);
+  for (const [id, url] of [["door", pre.connections], ["doorconn", pre.connections], ["doorpre", pre.page]]) {
+    if (web(url)) { $(id).href = url; $(id).hidden = false; }
+  }
+  $("prerow").hidden = $("prenote").hidden = !(web(pre.connections) || web(pre.page));
+  // In a window of its own (the one the icon opens) there are no tabs: a new
+  // tab would land in some other browser window, or start one. There PRE's
+  // page gets a small window beside the deck. In a tab among tabs the link
+  // is a link. (In Holon's own window on a Mac the window decides: it opens
+  // PRE's page in a second window of the app.)
+  const alone = () => !!window.matchMedia
+    && ["standalone", "fullscreen", "minimal-ui"].some((m) => matchMedia(`(display-mode: ${m})`).matches);
+  for (const id of ["door", "doorconn", "doorpre"]) {
+    $(id).addEventListener("click", (e) => {
+      if (!alone() || !$(id).href) return;
+      // Narrow enough that PRE's page shows the settings that were asked for, and nothing beside them.
+      const size = id === "doorpre" ? "width=1180,height=820" : "width=760,height=860";
+      // Asked for with "noopener", a browser makes the new window a tab, not a small
+      // window. So it is opened empty, let go of — PRE's page gets no hold on this
+      // one — and only then sent on its way.
+      const beside = window.open("", "_blank", "popup," + size);
+      if (!beside) return;                       // no such window here: the link is still a link
+      e.preventDefault();
+      try { beside.opener = null; } catch { /* already out of reach */ }
+      beside.location.replace($(id).href);
+    });
+  }
+}
+
+// ── the whole screen ───────────────────────────────────────────────────
+// Who can fill the screen with this page depends on the window it is in:
+//   Holon's own window on a Mac   the window is asked — a page there cannot;
+//   a browser window              the page asks the browser, and can undo that;
+//   a window opened full-screen   (the icon does that, and so does F11): the
+//                                 browser did it and only the browser undoes
+//                                 it — the page can name the key, no more.
+// A kiosk stays as it is, so nothing is offered in one. A look that has a
+// control for this asks holon.full what a press would do, and is told
+// (holon:full) when that changes.
+const WINDOW = (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.holon) || null;
+const KIOSK = (() => {
+  try {
+    if (new URLSearchParams(location.search).has("kiosk")) sessionStorage.setItem("holon-kiosk", "1");
+    return sessionStorage.getItem("holon-kiosk") === "1";
+  } catch { return false; }
+})();
+const FULL = { window: null };     // what Holon's own window last said of itself: { full, fixed }
+function fullState() {
+  if (WINDOW) {
+    const w = FULL.window;
+    return { on: !!(w && w.full), can: !!w && !w.fixed, key: "" };
+  }
+  const mine = !!document.fullscreenElement;
+  const on = mine || (!!window.matchMedia && matchMedia("(display-mode: fullscreen)").matches);
+  const able = typeof document.documentElement.requestFullscreen === "function" && document.fullscreenEnabled !== false;
+  const can = !KIOSK && (mine || (able && !on));
+  return { on, can, key: on && !can && !KIOSK ? (MAC ? "⌃⌘F" : "F11") : "" };
+}
+function toggleFull() {
+  const s = fullState();
+  if (WINDOW) { if (s.can) WINDOW.postMessage({ do: "fullscreen" }); return; }
+  if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+  if (s.on) {
+    if (s.key) { note(s.key + " leaves full-screen — the browser put the window there, and a page cannot undo that"); paintTalk(); }
+    return;
+  }
+  if (!s.can) return;
+  document.documentElement.requestFullscreen().catch(() => {
+    note("this browser did not let the page fill the screen", "warn"); paintTalk();
+  });
+}
+{
+  const changed = () => tell("full", fullState());
+  document.addEventListener("fullscreenchange", changed);
+  const filling = window.matchMedia ? matchMedia("(display-mode: fullscreen)") : null;
+  if (filling && filling.addEventListener) filling.addEventListener("change", changed);
+  window.addEventListener("holon:window", (e) => {
+    const said = e.detail || {};
+    FULL.window = { full: !!said.fullscreen, fixed: !!said.fixed };
+    changed();
+  });
+  window.holon.full = { state: fullState, toggle: toggleFull };
+  if (WINDOW) WINDOW.postMessage({ ask: "window" });
+}
 $("rebind").addEventListener("click", (e) => {
   V.grab = V.grab ? null : { mod: null };
   e.currentTarget.blur();                                                  // so Space is taken as a key, not as a click

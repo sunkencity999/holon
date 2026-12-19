@@ -2,6 +2,7 @@
 the boot-time mind probe, and the dashboard server."""
 
 import contextlib
+import http.server
 import io
 import json
 import os
@@ -1063,6 +1064,9 @@ class Dashboard(unittest.TestCase):
         status, headers, body = self.get("/")
         self.assertEqual(status, 200)
         self.assertIn(f'"ws": "ws://127.0.0.1:{self.pre.port}/?token=tok123"', body)
+        # the way to the harness's own page; the token in the fragment, which no server is sent
+        self.assertIn(f'"pre": {{"page": "http://127.0.0.1:{self.pre.port}/#token=tok123", '
+                      f'"connections": "http://127.0.0.1:{self.pre.port}/?open=connections#token=tok123"}}', body)
         self.assertNotIn("HOLON_CONFIG", body)
         self.assertNotIn("__NONCE__", body)
         csp = headers["Content-Security-Policy"]
@@ -1219,6 +1223,67 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(self.put_settings(b"{not json")[0], 400)
         self.assertEqual(self.call("PUT", "/settings", b"{}", {"Content-Type": "text/plain"})[0], 415)
         self.assertEqual(self.call("GET", "/settings")[1]["ptt"]["code"], "Enter")     # the refusals changed nothing
+
+    def test_a_new_conversation_is_the_harnesss_to_start_and_the_deck_remembers_it(self):
+        server = self.fresh_settings()
+        self.assertEqual(self.call("GET", "/settings")[1]["session"], "web:general")
+        status, s = self.put_settings({"session": "new"})
+        self.assertEqual(status, 200, s)
+        made = s["session"]
+        self.assertRegex(made, r"^web:general-")       # named by the harness, as the button on its own page names one
+        self.assertIn(made, self.pre.sessions)
+        self.assertEqual(self.call("GET", "/settings")[1]["session"], made)
+        with open(server.SETTINGS_PATH) as f:
+            self.assertEqual(json.load(f)["session"], made)
+        self.assertIn(f'"session": "{made}"', self.get("/")[2])     # the page is served into it
+        # A name returns to that conversation; null to the deck's first, which is not written down.
+        self.assertEqual(self.put_settings({"session": "web:general"})[1]["session"], "web:general")
+        self.assertEqual(self.put_settings({"session": made})[1]["session"], made)
+        status, s = self.put_settings({"session": None})
+        self.assertEqual((status, s["session"]), (200, "web:general"))
+        with open(server.SETTINGS_PATH) as f:
+            self.assertNotIn("session", json.load(f))
+
+    def test_a_harness_that_says_no_leaves_the_deck_in_its_conversation(self):
+        server = self.fresh_settings()
+        self.put_settings({"ptt_release": "fill"})
+
+        class Busy(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                self.send_response(503)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        busy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Busy)
+        threading.Thread(target=busy.serve_forever, daemon=True).start()
+        harness = server.HARNESS
+        try:
+            server.HARNESS = f"http://127.0.0.1:{busy.server_address[1]}"
+            status, err = self.put_settings({"session": "new"})
+            self.assertEqual(status, 502)
+            self.assertIn("refused to start a conversation (HTTP 503)", err["error"])
+            self.assertIn("this conversation goes on", err["error"])
+            busy.shutdown()
+            busy.server_close()
+            status, err = self.put_settings({"session": "new"})    # and now nothing is there at all
+            self.assertEqual(status, 502)
+            self.assertIn("the harness did not answer", err["error"])
+        finally:
+            server.HARNESS = harness
+        s = self.call("GET", "/settings")[1]
+        self.assertEqual((s["session"], s["ptt_release"]), ("web:general", "fill"))
+
+    def test_a_name_that_is_not_a_conversations_is_refused(self):
+        self.fresh_settings()
+        for bad in ("../../etc/passwd", "web:", ":general", "web general", "web:" + "x" * 80, "<script>:x", 7, ["web:general"]):
+            status, err = self.put_settings({"session": bad})
+            self.assertEqual(status, 400, bad)
+            self.assertIn("not the name of a conversation", err["error"])
+        self.assertEqual(self.call("GET", "/settings")[1]["session"], "web:general")
 
     def test_another_site_cannot_change_the_talk_key(self):
         self.fresh_settings()
@@ -1454,7 +1519,8 @@ class Dashboard(unittest.TestCase):
             stored = json.load(f)                         # still JSON
         answered = self.call("GET", "/settings")[1]
         self.assertEqual(answered.pop("theme"), "yako")
-        self.assertEqual(stored, answered)                # a look nobody chose is not written down
+        self.assertEqual(answered.pop("session"), "web:general")
+        self.assertEqual(stored, answered)                # a look nobody chose is not written down, nor a conversation
         self.assertIn(stored["ptt"]["code"], keys)        # one of the keys that was asked for
         self.assertEqual(stored["ptt_release"], "fill")   # and the other change was not lost
 

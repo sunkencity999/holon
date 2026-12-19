@@ -51,6 +51,9 @@
   const [coreHead, coreNote] = heading("存在", "PRESENCE");
   const [sideHead] = heading("機体状況", "DECK STATUS");
   const [commHead, commNote] = heading("交信記録", "COMM LOG");
+  // A new conversation is started where the conversation is. Taken now, while the
+  // bar it comes from is still in the page: once moved, the page cannot find it by name.
+  if ($("fresh")) commHead.append($("fresh"));
 
   const core = make("div", "yk-core"), stage = make("div", "yk-stage");
   const ring = make("canvas"); ring.id = "yk-ring"; ring.setAttribute("aria-hidden", "true");
@@ -299,10 +302,24 @@
   }
   tick(); setInterval(tick, 1000);
   setInterval(() => { if (K.st.busy && K.t0) coreNote.textContent = "T+ " + ((performance.now() - K.t0) / 1000).toFixed(1) + " s"; }, 100);
-  full.addEventListener("click", () => {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
-  });
+
+  // ── the whole screen ────────────────────────────────────────────────
+  // The control is this look's; what fills the screen is the page's business
+  // (holon.full), because it depends on the window the page is in. The label
+  // says what a press will do — or, where only the keyboard can undo it, the key.
+  const fullJP = full.firstChild, fullEN = full.lastChild;
+  function paintFull() {
+    const s = window.holon.full ? window.holon.full.state() : { on: false, can: false, key: "" };
+    full.hidden = !(s.can || (s.on && s.key));           // a kiosk, or a screen that cannot: nothing to offer
+    full.classList.toggle("on", s.on);
+    full.setAttribute("aria-pressed", String(s.on));
+    fullJP.textContent = s.on && s.can ? "解除" : "全画面";
+    fullEN.textContent = !s.on ? "FULL" : s.can ? "EXIT FULL" : s.key;
+    full.title = !s.on ? "fill the screen" : s.can ? "back to a window" : "full-screen — " + s.key + " leaves it";
+  }
+  full.addEventListener("click", () => { if (window.holon.full) window.holon.full.toggle(); });
+  document.addEventListener("holon:full", paintFull);
+  paintFull();
 
   // ── the ring ────────────────────────────────────────────────────────
   // One instrument for every state: it turns slowly while the deck waits,

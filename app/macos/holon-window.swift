@@ -13,6 +13,16 @@
 //   holon --probe <file>       load the page with no window to see, write what
 //                              the page can do here as JSON, and exit (tests)
 //         --url <page>           the page to load (default: this deck's)
+//         --size <W>x<H>         the size of that unseen window (1180x820)
+//         --door                 click the page's way to PRE's connections, report where
+//                                the window sends it, and load it as the app does: in a
+//                                second window, here an unseen one (nothing goes to a browser)
+//         --eval-engine <js>     … and report what this says in that second window
+//         --shot-engine <png>    … and save a picture of it
+//         --full                 press the page's full-screen control twice, and report what
+//                                the page asked of the window (no window changes size)
+//         --fixed                … as a kiosk's window answers: it stays as it is
+//         --eval <js>            report what this says in the page
 //         --talk                 hold the talk key as a keyboard would, and report
 //         --hold <seconds>       … for this long (1.6)
 //         --shot <png>           save a picture of the page
@@ -20,6 +30,12 @@
 // The app brings the deck up when it is down (`holon start`), shows what
 // holon says while it does, and puts a failure in front of the person who
 // clicked. Closing the window quits the app; the deck keeps running.
+//
+// Two things the page cannot do for itself here, the window does for it:
+// filling the screen (the page asks through `webkit.messageHandlers.holon`,
+// and is told the window's state as a `holon:window` event), and showing
+// PRE's own page — connections, memory, the schedule — which opens in a
+// second window of this app instead of the person's browser.
 //
 // Compile: swiftc -swift-version 5 -O -o holon holon-window.swift -framework Cocoa -framework WebKit
 
@@ -94,6 +110,28 @@ let pageURL: URL = {
 /** Is this address the deck's own page? Anything else is opened in the person's browser. */
 func isDeck(scheme: String?, host: String?, port: Int?) -> Bool {
     return scheme == pageURL.scheme && host == pageURL.host && (port ?? 80) == (pageURL.port ?? 80)
+}
+
+// PRE's own page, as the deck's page names it (its way to the connections).
+// Learned from the page each time it loads; nil until then.
+var engineBase: URL? = nil
+
+func port(of url: URL) -> Int { return url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80) }
+func sameSite(_ a: URL, _ b: URL) -> Bool {
+    guard let scheme = a.scheme?.lowercased(), ["http", "https"].contains(scheme) else { return false }
+    return scheme == b.scheme?.lowercased() && a.host == b.host && port(of: a) == port(of: b)
+}
+
+// Where a link goes. The window is for the deck's own page. PRE's own page —
+// where the deck's connections are kept — opens beside it, in a second
+// window of this app. Any other web or mail address belongs to the person's
+// browser; anything else goes nowhere.
+enum Way { case here, beside, outside, nowhere }
+func way(for url: URL) -> Way {
+    if url.scheme == "about" || isDeck(scheme: url.scheme, host: url.host, port: url.port) { return .here }
+    if let engine = engineBase, sameSite(url, engine) { return .beside }
+    if let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) { return .outside }
+    return .nowhere
 }
 
 let ink = NSColor(red: 0.851, green: 0.894, blue: 1.0, alpha: 1)        // the 夜光 look's colours
@@ -263,6 +301,231 @@ func deckWebView(frame: NSRect, probing: Bool = false) -> WKWebView {
     return web
 }
 
+/**
+ * What the deck's page says to its window (`webkit.messageHandlers.holon`):
+ * { ask: "window" } to be told the window's state, { do: "fullscreen" } to
+ * have it fill the screen or stop. Heard from the deck's own page only.
+ */
+final class PageWords: NSObject, WKScriptMessageHandler {
+    let heard: ([String: Any]) -> Void
+    init(_ heard: @escaping ([String: Any]) -> Void) { self.heard = heard }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        let from = message.frameInfo.securityOrigin
+        guard message.frameInfo.isMainFrame,
+              isDeck(scheme: from.protocol, host: from.host, port: from.port == 0 ? nil : from.port),
+              let words = message.body as? [String: Any] else { return }
+        heard(words)
+    }
+}
+
+/** The window's state, said to the page. */
+func tell(_ web: WKWebView, fullscreen: Bool, fixed: Bool) {
+    web.evaluateJavaScript("window.dispatchEvent(new CustomEvent('holon:window', { detail: { fullscreen: \(fullscreen), fixed: \(fixed) } }))",
+                           completionHandler: nil)
+}
+
+/** The page's way to PRE's own page, as an address. */
+let engineAsk = "(function(){var a=document.getElementById('doorpre');if(!a||!a.getAttribute('href'))a=document.getElementById('door');return a&&a.getAttribute('href')?a.href:''})()"
+func engineAddress(from answer: Any?) -> URL? {
+    guard let text = answer as? String, let url = URL(string: text),
+          ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+    return url
+}
+
+// ── PRE's own page, in a window beside the deck ────────────────────────────
+//
+// The deck's page keeps no connections of its own: the harness — PRE — has a
+// page for those, for memory and the schedule, and the deck's page links to
+// it. In this app that page opens in a second window, so adding a connection
+// never leaves Holon. The window holds PRE's page and nothing else: any other
+// address, and anything PRE's page opens in a new tab, goes to the person's
+// browser.
+
+final class EngineWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
+    let window: NSWindow
+    let web: WKWebView
+    let home: URL                         // PRE's address: what this window is for
+    let unseen: Bool                      // the probe's: on no screen, and nothing handed to a browser
+    private var asked: String? = nil      // which of PRE's pages was asked for last
+    var sentOut: [String] = []
+    var closed: (() -> Void)?
+    var settled: ((String?) -> Void)?     // when the page has loaded (nil), or why it did not
+
+    /** Settings alone are asked for with ?open=…: narrow enough, PRE's page shows that panel and nothing beside it. */
+    static func part(of url: URL) -> String {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let part = items.first(where: { $0.name == "open" })?.value ?? ""
+        return part.allSatisfy({ $0.isLetter }) ? part : ""
+    }
+    static func size(for url: URL) -> NSSize {
+        let want = part(of: url).isEmpty ? NSSize(width: 1180, height: 820) : NSSize(width: 760, height: 860)
+        let room = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
+        return NSSize(width: min(want.width, room.width - 40), height: min(want.height, room.height - 60))
+    }
+    static func title(for url: URL) -> String {
+        let part = part(of: url)
+        return part.isEmpty ? "PRE" : "PRE — " + part
+    }
+
+    init(_ url: URL, unseen: Bool = false) {
+        home = url
+        self.unseen = unseen
+        window = NSWindow(contentRect: NSRect(origin: .zero, size: EngineWindow.size(for: url)),
+                          styleMask: unseen ? [.borderless] : [.titled, .closable, .miniaturizable, .resizable],
+                          backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = night
+        window.minSize = NSSize(width: 420, height: 480)
+        // Beside the deck even when the deck fills the screen: not sent off to another desktop.
+        window.collectionBehavior = [.fullScreenAuxiliary]
+        if unseen {
+            window.ignoresMouseEvents = true
+            window.alphaValue = 0
+            window.hasShadow = false
+        }
+
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = unseen ? .nonPersistent() : .default()
+        config.applicationNameForUserAgent = "Holon/1.0"
+        config.defaultWebpagePreferences.allowsContentJavaScript = true
+        let prefs = config.preferences
+        if prefs.responds(to: Selector(("_setDeveloperExtrasEnabled:"))) { prefs.setValue(true, forKey: "developerExtrasEnabled") }
+        web = WKWebView(frame: window.contentView!.bounds, configuration: config)
+        web.autoresizingMask = [.width, .height]
+        web.setValue(false, forKey: "drawsBackground")
+        super.init()
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        window.delegate = self
+        window.contentView!.addSubview(web)
+        window.center()
+    }
+
+    /** Show this page of PRE's. Asked for again, the window comes forward as it is: what is half typed there stays. */
+    func show(_ url: URL) {
+        let part = EngineWindow.part(of: url)
+        if asked != part || web.url == nil {
+            if asked != nil { window.setContentSize(EngineWindow.size(for: url)) }
+            asked = part
+            window.title = EngineWindow.title(for: url)
+            web.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15))
+        } else if !part.isEmpty {
+            // The same settings, asked for again: PRE's page opens them itself, without loading anew.
+            web.evaluateJavaScript("window.Settings && typeof Settings.open === 'function' && (Settings.open('\(part)'), true)", completionHandler: nil)
+        }
+        if unseen { window.orderFrontRegardless() } else { window.makeKeyAndOrderFront(nil) }
+    }
+
+    func outside(_ url: URL) {
+        guard let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) else { return }
+        if unseen { sentOut.append(url.absoluteString) } else { NSWorkspace.shared.open(url) }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        web.stopLoading()
+        closed?()
+    }
+
+    // ── WKNavigationDelegate ──
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = action.request.url else { decisionHandler(.cancel); return }
+        // What the page puts in a frame of its own (an artifact, a preview) is the page's business.
+        if let frame = action.targetFrame, !frame.isMainFrame { decisionHandler(.allow); return }
+        let ours = url.scheme == "about" || sameSite(url, home)
+        if ours && action.targetFrame != nil { decisionHandler(.allow); return }
+        outside(url)                                  // another site, or a new tab of PRE's own
+        decisionHandler(.cancel)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        settled?(nil)
+    }
+
+    func failed(_ error: Error) {
+        if (error as NSError).code == NSURLErrorCancelled { return }
+        log("PRE's page did not load: \(error.localizedDescription)")
+        settled?(error.localizedDescription)
+        if unseen { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "PRE's page did not load"
+        alert.informativeText = error.localizedDescription + "\n\nThe deck's page says whether its harness is up."
+        alert.addButton(withTitle: "Close")
+        alert.beginSheetModal(for: window) { _ in self.window.close() }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
+
+    // ── WKUIDelegate ──
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = action.request.url { outside(url) }      // signing in to a service happens in the person's browser
+        return nil
+    }
+
+    // PRE's page has a microphone button of its own; nothing else there is given the microphone, and nothing the camera.
+    @available(macOS 12.0, *)
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        let asking = origin.port == 0 ? (origin.protocol == "https" ? 443 : 80) : origin.port
+        let ours = frame.isMainFrame && origin.protocol == home.scheme && origin.host == home.host && asking == port(of: home)
+        decisionHandler(ours && type == .microphone && !unseen ? .grant : .deny)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        if unseen { completionHandler(); return }
+        let alert = NSAlert()
+        alert.messageText = "PRE"
+        alert.informativeText = message
+        alert.beginSheetModal(for: window) { _ in completionHandler() }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        if unseen { completionHandler(false); return }
+        let alert = NSAlert()
+        alert.messageText = "PRE"
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { completionHandler($0 == .alertFirstButtonReturn) }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+        if unseen { completionHandler(nil); return }
+        let alert = NSAlert()
+        alert.messageText = "PRE"
+        alert.informativeText = prompt
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        field.stringValue = defaultText ?? ""
+        alert.accessoryView = field
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { completionHandler($0 == .alertFirstButtonReturn ? field.stringValue : nil) }
+    }
+
+    // A file chosen for PRE's page (a document to attach, a key file to import).
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        if unseen { completionHandler(nil); return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = parameters.allowsDirectories
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.beginSheetModal(for: window) { completionHandler($0 == .OK ? panel.urls : nil) }
+    }
+}
+
 // ── the app ────────────────────────────────────────────────────────────────
 
 final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
@@ -271,6 +534,8 @@ final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     var cover: Cover!
     var misses = 0
     var stopping = false
+    var engine: EngineWindow?                      // PRE's own page, while its window is open
+    lazy var words = PageWords { [weak self] said in self?.heard(said) }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         log("opened (\(opening.rawValue)) for \(pageURL.absoluteString)")
@@ -305,6 +570,7 @@ final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
 
         let bounds = window.contentView!.bounds
         web = deckWebView(frame: bounds)
+        web.configuration.userContentController.add(words, name: "holon")
         web.navigationDelegate = self
         web.uiDelegate = self
         web.isHidden = true
@@ -323,6 +589,48 @@ final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     // A kiosk keeps the menu bar and the Dock away for good; full-screen lets them come when the pointer asks.
     func window(_ window: NSWindow, willUseFullScreenPresentationOptions proposed: NSApplication.PresentationOptions = []) -> NSApplication.PresentationOptions {
         return opening == .kiosk ? [.fullScreen, .hideDock, .hideMenuBar] : proposed
+    }
+
+    // ── what the page asks of its window ──
+
+    // The page's full-screen control: a page in this web view cannot fill the
+    // screen itself, so it asks, and is told how the window stands. A kiosk stays
+    // a kiosk (the page is told the window is fixed, and offers nothing).
+    func heard(_ said: [String: Any]) {
+        if said["ask"] as? String == "window" { tellPage() }
+        if said["do"] as? String == "fullscreen", opening != .kiosk { window.toggleFullScreen(nil) }
+    }
+
+    func tellPage() {
+        tell(web, fullscreen: window.styleMask.contains(.fullScreen), fixed: opening == .kiosk)
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) { tellPage() }
+    func windowDidExitFullScreen(_ notification: Notification) { tellPage() }
+
+    // Closing the deck's window quits the app: PRE's page does not stay behind on its own.
+    func windowWillClose(_ notification: Notification) {
+        engine?.window.close()
+    }
+
+    /** PRE's own page, in its window beside the deck: one window, brought forward when it is already open. */
+    func showEngine(_ url: URL) {
+        if engine == nil {
+            let made = EngineWindow(url)
+            made.closed = { [weak self] in self?.engine = nil }
+            engine = made
+            log("PRE's page opened in a window beside the deck")
+        }
+        engine?.show(url)
+    }
+
+    /** Send an address where it belongs: PRE's page beside the deck, the rest of the web to the person's browser. */
+    func go(_ url: URL) {
+        switch way(for: url) {
+        case .beside: showEngine(url)
+        case .outside: NSWorkspace.shared.open(url)
+        case .here, .nowhere: break
+        }
     }
 
     // ── the deck up, then its page ──
@@ -375,6 +683,8 @@ final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         cover.isHidden = true
         window.makeFirstResponder(web)             // the talk key works without a click first
         log("the page is showing")
+        tellPage()
+        web.evaluateJavaScript(engineAsk) { answer, _ in engineBase = engineAddress(from: answer) }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -400,24 +710,20 @@ final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         bringUp()
     }
 
-    // The window is for the deck. A link in a reply opens in the person's browser.
+    // The window is for the deck. PRE's page opens beside it; a link in a reply opens in the person's browser.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
-        if url.scheme == "about" || isDeck(scheme: url.scheme, host: url.host, port: url.port) { decisionHandler(.allow); return }
-        if action.targetFrame?.isMainFrame ?? true { openOutside(url) }
+        if way(for: url) == .here { decisionHandler(.allow); return }
+        if action.targetFrame?.isMainFrame ?? true { go(url) }
         decisionHandler(.cancel)
-    }
-
-    func openOutside(_ url: URL) {
-        guard let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) else { return }
-        NSWorkspace.shared.open(url)
     }
 
     // ── WKUIDelegate ──
 
+    // A window the page opens itself (window.open) arrives here without passing the policy above.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let url = action.request.url { openOutside(url) }
+        if let url = action.request.url { go(url) }
         return nil
     }
 
@@ -499,6 +805,10 @@ final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         }
         menu("View", view)
         menu("Deck", [
+            item("New Conversation", #selector(newConversation), "n", mine: true),
+            item("Connections…", #selector(openConnections), ",", mine: true),
+            item("PRE’s Own Page…", #selector(openEngine), mine: true),
+            .separator(),
             item("Open in Browser", #selector(openInBrowser), mine: true),
             .separator(),
             item("Stop the Deck and Quit…", #selector(stopDeck), mine: true),
@@ -523,6 +833,22 @@ final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     @objc func zoomIn() { web.pageZoom = min(web.pageZoom + 0.1, 3) }
     @objc func zoomOut() { web.pageZoom = max(web.pageZoom - 0.1, 0.5) }
     @objc func openInBrowser() { NSWorkspace.shared.open(pageURL) }
+
+    // Both are the page's own controls, reached from the menu bar: the page knows
+    // which conversation it is in and where PRE keeps the connections.
+    @objc func newConversation() {
+        web.evaluateJavaScript("(function(){var b=document.getElementById('fresh');if(!b||b.disabled)return false;b.click();return true})()") { did, _ in
+            if (did as? Bool) != true { NSSound.beep() }
+        }
+    }
+    @objc func openConnections() { follow("door") }
+    @objc func openEngine() { follow("doorpre") }
+    /** One of the page's ways to PRE's page, by its name there. */
+    func follow(_ link: String) {
+        web.evaluateJavaScript("(function(){var a=document.getElementById('\(link)');return a&&a.getAttribute('href')?a.href:''})()") { href, _ in
+            if let text = href as? String, !text.isEmpty, let url = URL(string: text) { self.go(url) } else { NSSound.beep() }
+        }
+    }
 
     @objc func about() {
         let alert = NSAlert()
@@ -560,6 +886,10 @@ final class Probe: NSObject, WKNavigationDelegate, WKUIDelegate {
     let web: WKWebView
     var report: [String: Any] = [:]
     var deadline = Date().addingTimeInterval(40)
+    var steps: [() -> Void] = []                   // what was asked for, in turn, after the first look
+    var engine: EngineWindow?
+    var filled = false                             // the window the page believes it is in: full-screen or not
+    lazy var words = PageWords { [weak self] said in self?.heard(said) }
 
     init(out: String) {
         self.out = out
@@ -568,7 +898,9 @@ final class Probe: NSObject, WKNavigationDelegate, WKUIDelegate {
         // WebKit opens no microphone, not even a mock one, for a page that is
         // not showing.
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 900)
-        window = NSWindow(contentRect: NSRect(x: screen.minX, y: screen.minY, width: 1180, height: 820),
+        let asked = (given("--size") ?? "").split(separator: "x").compactMap { Double($0) }
+        let size = asked.count == 2 && asked[0] >= 200 && asked[1] >= 200 ? NSSize(width: asked[0], height: asked[1]) : NSSize(width: 1180, height: 820)
+        window = NSWindow(contentRect: NSRect(origin: NSPoint(x: screen.minX, y: screen.minY), size: size),
                           styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.ignoresMouseEvents = true
@@ -577,6 +909,7 @@ final class Probe: NSObject, WKNavigationDelegate, WKUIDelegate {
         window.backgroundColor = night
         web = deckWebView(frame: window.contentView!.bounds, probing: true)
         super.init()
+        web.configuration.userContentController.add(words, name: "holon")
         web.navigationDelegate = self
         web.uiDelegate = self
         window.contentView!.addSubview(web)
@@ -592,6 +925,43 @@ final class Probe: NSObject, WKNavigationDelegate, WKUIDelegate {
                  decisionHandler: @escaping (WKPermissionDecision) -> Void) {
         report["microphoneAskedOf"] = "\(origin.protocol)://\(origin.host):\(origin.port)"
         decisionHandler(type == .microphone ? .grant : .deny)
+    }
+
+    // What the page asks of its window is written down, and answered as a window
+    // would answer — but no window changes: the probe only says it did.
+    func heard(_ said: [String: Any]) {
+        var line = ""
+        if let ask = said["ask"] as? String { line = "ask " + ask }
+        if let what = said["do"] as? String {
+            line = "do " + what
+            if what == "fullscreen" { filled = !filled }
+        }
+        report["window"] = (report["window"] as? [String] ?? []) + [line]
+        tell(web, fullscreen: filled, fixed: args.contains("--fixed"))
+    }
+
+    // Where the app would send an address is written down here: nothing goes to a browser.
+    func note(_ url: URL) {
+        let key: String
+        switch way(for: url) {
+        case .beside: key = "beside"
+        case .outside: key = "outside"
+        case .here, .nowhere: return
+        }
+        report[key] = (report[key] as? [String] ?? []) + [url.absoluteString]
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = action.request.url else { decisionHandler(.cancel); return }
+        if way(for: url) == .here { decisionHandler(.allow); return }
+        if action.targetFrame?.isMainFrame ?? true { note(url) }
+        decisionHandler(.cancel)
+    }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = action.request.url { note(url) }
+        return nil
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -646,12 +1016,119 @@ final class Probe: NSObject, WKNavigationDelegate, WKUIDelegate {
              audioContext: typeof (window.AudioContext || window.webkitAudioContext) === "function",
              icon: (document.querySelector('link[rel="icon"]') || {}).href || "",
              ears: window.holon ? window.holon.state().ears : null,
+             session: window.holon ? window.holon.state().session : null,
+             fresh: !!document.getElementById("fresh"),
+             door: (document.getElementById("door") || {}).href || "",
              size: [innerWidth, innerHeight],
            })
            """) { result in
             if let text = result as? String, let data = text.data(using: .utf8),
                let page = try? JSONSerialization.jsonObject(with: data) { self.report["page"] = page }
-            if args.contains("--talk") { self.talk() } else { self.picture() }
+            if args.contains("--door") { self.steps.append(self.door) }
+            if args.contains("--full") { self.steps.append(self.full) }
+            if given("--eval") != nil { self.steps.append(self.eval) }
+            if args.contains("--talk") { self.steps.append(self.talk) }
+            self.next()
+        }
+    }
+
+    func next() {
+        if steps.isEmpty { picture() } else { steps.removeFirst()() }
+    }
+
+    func plain(_ value: Any?) -> Any {
+        guard let value = value else { return NSNull() }
+        return JSONSerialization.isValidJSONObject([value]) ? value : String(describing: value)
+    }
+
+    /**
+     * The way to PRE's connections, clicked as the page's own link: where does
+     * the window send it? When that is beside the deck, PRE's page is loaded
+     * as the app loads it — in its own window, here one nobody sees.
+     */
+    func door() {
+        js(engineAsk) { answer in
+            engineBase = engineAddress(from: answer)                // as the app learns it when the page has loaded
+            self.js("(function(){var a=document.getElementById('door');if(!a||a.hidden)return false;a.click();return true})()") { did in
+                self.report["doorClicked"] = (did as? Bool) ?? false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                    guard let first = (self.report["beside"] as? [String])?.first, let url = URL(string: first) else { self.next(); return }
+                    self.beside(url)
+                }
+            }
+        }
+    }
+
+    func beside(_ url: URL) {
+        let made = EngineWindow(url, unseen: true)
+        engine = made
+        var over = false
+        let look: (String?) -> Void = { why in
+            if over { return }
+            over = true
+            // A moment for the page to do what its address asked (open its settings).
+            DispatchQueue.main.asyncAfter(deadline: .now() + (Double(given("--settle") ?? "") ?? 0.5)) {
+                made.web.evaluateJavaScript("document.title") { title, _ in
+                    var seen: [String: Any] = ["loaded": why == nil, "window": made.window.title, "title": title as? String ?? "",
+                                               "size": [Int(made.web.bounds.width), Int(made.web.bounds.height)],
+                                               "address": made.web.url?.absoluteString ?? "", "sentOut": made.sentOut]
+                    if let why = why { seen["why"] = why }
+                    let shoot = {
+                        guard let shot = given("--shot-engine") else { self.report["engine"] = seen; self.next(); return }
+                        made.web.takeSnapshot(with: nil) { image, _ in
+                            if let tiff = image?.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+                               let png = rep.representation(using: .png, properties: [:]) {
+                                try? png.write(to: URL(fileURLWithPath: shot))
+                                seen["shot"] = [rep.pixelsWide, rep.pixelsHigh]
+                            }
+                            self.report["engine"] = seen
+                            self.next()
+                        }
+                    }
+                    guard let source = given("--eval-engine") else { shoot(); return }
+                    made.web.evaluateJavaScript(source) { said, error in
+                        seen["eval"] = error == nil ? self.plain(said) : "error: " + error!.localizedDescription
+                        shoot()
+                    }
+                }
+            }
+        }
+        made.settled = look
+        made.show(url)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { look("PRE's page did not finish loading") }
+    }
+
+    /** The page's full-screen control, pressed twice: what it reads before, between and after. */
+    func full() {
+        let label = "(function(){var b=document.getElementById('yk-full');return b?(b.hidden?'(hidden) ':'')+b.textContent:null})()"
+        let press = "(function(){var b=document.getElementById('yk-full');if(!b||b.hidden)return false;b.click();return true})()"
+        var seen: [String: Any] = [:]
+        js(label) { before in
+            seen["before"] = self.plain(before)
+            self.js(press) { did in
+                seen["pressed"] = (did as? Bool) ?? false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    self.js(label) { after in
+                        seen["after"] = self.plain(after)
+                        self.js(press) { _ in
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                                self.js(label) { again in
+                                    seen["again"] = self.plain(again)
+                                    self.report["full"] = seen
+                                    self.next()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func eval() {
+        js(given("--eval") ?? "null") { said in
+            self.report["eval"] = self.plain(said)
+            self.next()
         }
     }
 
@@ -697,7 +1174,7 @@ final class Probe: NSObject, WKNavigationDelegate, WKUIDelegate {
                     if let text = again as? String, let data = text.data(using: .utf8),
                        let got = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { talk.merge(got) { _, new in new } }
                     self.report["talk"] = talk
-                    self.picture()
+                    self.next()
                 }
             }
         }

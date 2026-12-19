@@ -103,6 +103,8 @@ body[data-theme="yako"] #yk-full {
 }
 body[data-theme="yako"] #yk-full b { font-family: var(--yk-jp); letter-spacing: .05em; margin-right: .35em; }
 body[data-theme="yako"] #yk-full:hover { color: var(--yk-cy); border-color: var(--yk-cy); }
+body[data-theme="yako"] #yk-full.on { color: var(--yk-cy); border-color: rgba(54, 230, 255, .45); }
+body[data-theme="yako"] #yk-full[hidden] { display: none; }
 
 /* ── the core: one large control ──────────────────────────────────── */
 body[data-theme="yako"] .yk-core {
@@ -176,6 +178,21 @@ body[data-theme="yako"] #talkbar button, body[data-theme="yako"] #settings butto
   color: var(--yk-dim); border: 1px solid var(--yk-line); padding: .34rem .55rem;
 }
 body[data-theme="yako"] #talkset::before { content: "設定 "; font-family: var(--yk-jp); letter-spacing: .05em; }
+body[data-theme="yako"] #talkends { gap: .5rem; align-items: center; }
+body[data-theme="yako"] #fresh {
+  font: 700 .62rem/1 var(--yk-tech); letter-spacing: .16em; text-transform: uppercase; background: none; cursor: pointer;
+  color: var(--yk-dim); border: 1px solid var(--yk-line); padding: .28rem .5rem; margin-left: .8rem; white-space: nowrap;
+}
+body[data-theme="yako"] #fresh::before { content: "新規 "; font-family: var(--yk-jp); letter-spacing: .05em; }
+body[data-theme="yako"] #fresh:hover:not(:disabled) { color: var(--yk-cy); border-color: var(--yk-cy); }
+body[data-theme="yako"] .meta button { color: var(--yk-dim); }
+body[data-theme="yako"] .meta button:hover { color: var(--yk-cy); }
+body[data-theme="yako"] #talkbar a, body[data-theme="yako"] #settings a {
+  font: 700 .68rem/1 var(--yk-tech); letter-spacing: .16em; text-transform: uppercase; text-decoration: none;
+  color: var(--yk-dim); border: 1px solid var(--yk-line); padding: .34rem .55rem;
+}
+body[data-theme="yako"] #door::before { content: "接続 "; font-family: var(--yk-jp); letter-spacing: .05em; }
+body[data-theme="yako"] #talkbar a:hover, body[data-theme="yako"] #settings a:hover { color: var(--yk-cy); border-color: var(--yk-cy); }
 body[data-theme="yako"] #talkbar button:hover, body[data-theme="yako"] #settings button:hover { color: var(--yk-cy); border-color: var(--yk-cy); }
 body[data-theme="yako"] kbd {
   font: .92em var(--yk-mono); color: var(--yk-cy); background: rgba(54, 230, 255, .08);
@@ -302,7 +319,9 @@ body[data-theme="yako"] #go:hover { background: var(--yk-cy); color: var(--yk-bg
 body[data-theme="yako"] #go[data-jp="中止"] { border-color: var(--yk-rd); color: var(--yk-rd); background: rgba(255, 68, 56, .06); }
 body[data-theme="yako"] #go[data-jp="中止"]:hover { background: var(--yk-rd); color: var(--yk-bg); }
 
-body[data-theme="yako"] #settings { width: auto; max-width: none; padding: .7rem 0 0; font-size: .82rem; }
+/* In a short window the settings take what room there is and scroll: they are not drawn over the foot. */
+body[data-theme="yako"] #settings { width: auto; max-width: none; padding: .7rem 0 0; font-size: .82rem;
+                                    flex: 0 1 auto; min-height: 0; overflow-y: auto; }
 body[data-theme="yako"] #settings .panel { border: 1px solid var(--yk-line); border-radius: 0; background: rgba(8, 10, 20, .94); }
 body[data-theme="yako"] #settings .what { font: 700 .66rem/1 var(--yk-tech); letter-spacing: .2em; text-transform: uppercase; color: var(--yk-dim); }
 body[data-theme="yako"] #settings input { accent-color: var(--yk-mg); }
@@ -332,8 +351,11 @@ body[data-theme="yako"] #yk-last { overflow: hidden; text-overflow: ellipsis; }
 }
 /* ── a narrow window: the core on top, the readouts put away ──────── */
 @media (max-width: 62rem) {
-  body[data-theme="yako"] #yk { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(11rem, 34vh) minmax(0, 1fr) auto;
+  /* The core is never shorter than what it holds — the ring, and under it the bar with the talk
+     key, the connections and the settings. At 11rem a window some 40rem tall cut that bar in half. */
+  body[data-theme="yako"] #yk { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(13.5rem, 34vh) minmax(0, 1fr) auto;
                                  grid-template-areas: "top" "core" "comm" "foot"; }
+  body[data-theme="yako"] .yk-stage { min-height: 9.5rem; }
   body[data-theme="yako"] .yk-side, body[data-theme="yako"] .yk-ann, body[data-theme="yako"] .yk-serial, body[data-theme="yako"] .yk-date,
   body[data-theme="yako"] .yk-word, body[data-theme="yako"] .yk-core .yk-head { display: none; }
   body[data-theme="yako"] .yk-brand { flex-shrink: 0; }

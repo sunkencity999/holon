@@ -116,7 +116,9 @@ class Launcher(unittest.TestCase):
         self.deck()
         for args, has, lacks in ((["--window"], [], ["--start-fullscreen", "--kiosk"]),
                                  (["--fullscreen"], ["--start-fullscreen"], ["--kiosk"]),
-                                 (["open", "--kiosk"], ["--kiosk"], ["--start-fullscreen"]),
+                                 # A kiosk's page is told it is one, so it offers no way out it does not have.
+                                 (["open", "--kiosk"], ["--kiosk", f"--app=http://127.0.0.1:{self.port}/?kiosk=1"], ["--start-fullscreen"]),
+                                 (["--kiosk", "--theme", "yako"], [f"--app=http://127.0.0.1:{self.port}/?theme=yako&kiosk=1"], ["--start-fullscreen"]),
                                  (["--theme", "yako"], [f"--app=http://127.0.0.1:{self.port}/?theme=yako", "--start-fullscreen"], [])):
             if os.path.exists(self.asked):
                 os.unlink(self.asked)
@@ -127,6 +129,15 @@ class Launcher(unittest.TestCase):
                 self.assertIn(flag, asked, args)
             for flag in lacks:
                 self.assertNotIn(flag, asked, args)
+
+    def test_more_words_for_the_browser_are_passed_on(self):
+        self.built()
+        self.deck()
+        r = self.run_it("--window", HOLON_BROWSER_ARGS="--remote-debugging-port=9333  --force-device-scale-factor=1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        asked = self.asked_for()
+        self.assertEqual(asked[-2:], ["--remote-debugging-port=9333", "--force-device-scale-factor=1"], asked)
+        self.assertIn(f"--app=http://127.0.0.1:{self.port}/", asked)
 
     def test_the_way_out_is_said_in_the_keys_of_the_machine(self):
         # A window with no title bar: how to leave it is F11 on Linux and

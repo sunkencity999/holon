@@ -114,6 +114,11 @@ class Conn:
             pass
 
 
+PAGE = (b'<!doctype html><meta charset="utf-8"><title>PRE (stand-in)</title><p id="opened"></p>'
+        b'<script>document.getElementById("opened").textContent = '
+        b'new URLSearchParams(location.search).get("open") || "the page";</script>')
+
+
 class FakePRE:
     def __init__(self, greet_with_handshake=True, fragment=False, ping=b"", refuse=0,
                  bad_accept=False, confirm_wait=5.0, model="fake-mind", engine_url=""):
@@ -247,12 +252,15 @@ class FakePRE:
             greeting = json.dumps({"type": "buddy_daemon_status", "running": False}).encode()
             frame = bytes([0x81, len(greeting)]) + greeting
             conn = Conn(sock, rest)
+            # On the list before a word is sent: a client that has heard the
+            # greeting may ask for drop_all() at once, and a connection that
+            # was not on the list yet would be left open for good.
+            self.conns.append(conn)
             if self.greet_with_handshake:
                 sock.sendall(hello + frame)  # one packet: the server speaks first
             else:
                 sock.sendall(hello)
                 conn.send_frame(0x1, greeting)
-            self.conns.append(conn)
             self._loop(conn)
         except (_Closed, OSError):
             pass
@@ -264,8 +272,13 @@ class FakePRE:
             "/api/status": {"backend": True, "model_ctx": self.model_ctx},
             "/api/router": self.router,
         }
+        kind = "application/json"
         if method == "GET" and path in routes:
             body, status = json.dumps(routes[path]).encode(), "200 OK"
+        elif method == "GET" and path == "/":
+            # PRE's own page, as far as a link to it needs one: it says which of
+            # its settings the address asked for (?open=connections).
+            body, status, kind = PAGE, "200 OK", "text/html; charset=utf-8"
         elif method == "POST" and path == "/api/provider":
             cfg = json.loads(posted.decode() or "{}")
             kind = cfg.pop("type", "openai")
@@ -275,8 +288,9 @@ class FakePRE:
         elif method == "POST" and path == "/api/sessions/new":
             want = json.loads(posted.decode() or "{}")
             sid = f"{want.get('project', 'web')}:{want.get('channel', 'general')}"
-            if sid in self.sessions:
-                sid += f"-{len(self.sessions)}"
+            # PRE makes "web:general" when it starts, so a new one never gets that name.
+            if sid in self.sessions or sid == "web:general":
+                sid += f"-{len(self.sessions) + 1}"
             self.sessions[sid] = []
             body, status = json.dumps({"id": sid}).encode(), "200 OK"
         elif method == "POST" and path.startswith("/api/sessions/") and path.endswith("/rename"):
@@ -291,7 +305,7 @@ class FakePRE:
             body, status = json.dumps({"deleted": sid}).encode(), "200 OK"
         else:
             body, status = b'{"error":"not found"}', "404 Not Found"
-        sock.sendall(f"HTTP/1.1 {status}\r\nContent-Type: application/json\r\n"
+        sock.sendall(f"HTTP/1.1 {status}\r\nContent-Type: {kind}\r\n"
                      f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body)
         sock.close()
 

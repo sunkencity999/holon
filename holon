@@ -35,6 +35,7 @@
 # the page opens in your usual browser.
 #
 # Env: HOLON_BROWSER  HOLON_HOME (~/.holon)  HOLON_APPS_DIR (/Applications, ~/Applications)
+#      HOLON_BROWSER_ARGS (more words for that browser, separated by spaces)
 #      HOLON_WAIT (90: seconds to wait for a deck that is starting)
 #      HOLON_OS (Darwin, Linux: act as on that system; for tests)
 #
@@ -295,6 +296,11 @@ open_deck() {
     exit 0
   fi
   mkdir -p "$profile"
+  # A kiosk's page is told that it is one. It cannot see that for itself, and
+  # would otherwise name a key for leaving full-screen that a kiosk ignores.
+  if [[ "$MODE" == "kiosk" ]]; then
+    case "$url" in *\?*) url="$url&kiosk=1" ;; *) url="$url?kiosk=1" ;; esac
+  fi
   local flags
   flags=("--app=$url" "--user-data-dir=$profile" "--no-first-run" "--no-default-browser-check")
   [[ "$OS" == "Darwin" ]] || flags+=("--class=$WM_CLASS")
@@ -303,6 +309,13 @@ open_deck() {
     kiosk)      flags+=("--kiosk"); how="as a kiosk" ;;
     *)          how="in a window" ;;
   esac
+  # More words for the browser, for whoever needs them (a scale factor; a
+  # debugging port, which is how the tests look inside the window).
+  if [[ -n "${HOLON_BROWSER_ARGS:-}" ]]; then
+    local more
+    read -r -a more <<<"$HOLON_BROWSER_ARGS"
+    flags+=("${more[@]}")
+  fi
   case "$BROWSER" in
     *.app) open -na "$BROWSER" --args "${flags[@]}" ;;
     *)     ( "$BROWSER" "${flags[@]}" >/dev/null 2>&1 & ) ;;
