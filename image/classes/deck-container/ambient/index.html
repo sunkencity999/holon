@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>holon</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">
+<link rel="icon" type="image/png" sizes="256x256" href="/icon-256.png">
+<link rel="apple-touch-icon" href="/icon-256.png">
+<meta name="theme-color" content="#05060c">
 <style>
   :root {
     --bg: #0e0f12; --panel: #16181d; --ink: #e8e6e1; --dim: #8a8f98;
@@ -141,7 +145,7 @@
 <div id="talkbar"><span id="talkhint" aria-live="polite"></span><button id="talkset" type="button">settings</button></div>
 <section id="settings" hidden aria-label="settings">
   <div class="panel">
-    <div class="row"><span class="what">talk key</span><span id="bind"></span><button id="rebind" type="button">change</button></div>
+    <div class="row"><span class="what">talk key</span><span id="bind"></span><button id="rebind" type="button">change</button><button id="unbind" type="button" hidden>use the default</button></div>
     <p id="bindnote" class="note"></p>
     <div class="row"><span class="what">on release</span>
       <label><input type="radio" name="rel" value="send"> send what I said</label>
@@ -194,7 +198,8 @@ function paint() {
 const tell = (name, detail) => document.dispatchEvent(new CustomEvent("holon:" + name, { detail }));
 window.holon = {
   state: () => ({ presence: presence(), link: S.link, busy: S.busy, activity: S.activity, mind: S.mind,
-                  tier: S.tier, talk: V.state, held: V.held, ears: V.ears, settings: V.set, grabbing: !!V.grab }),
+                  tier: S.tier, talk: V.state, held: V.held, ears: V.ears, settings: V.set, grabbing: !!V.grab,
+                  system: SYSTEM, touch: TOUCH }),
   identity: null,
   refresh: () => { identify(); hearCheck(); },
 };
@@ -441,21 +446,59 @@ box.addEventListener("keydown", (e) => {
 // on the release, every time: this page never listens between utterances.
 // Which key, and what letting go does, are the deck's settings — kept by
 // the dashboard server, so every browser on this deck agrees.
+
+// The machine this page is opened on — not the one the deck runs on: a deck
+// in a container is Linux whatever keyboard is in front of you. What a key
+// is called, which key nobody had to choose, and which keys the system
+// keeps for itself all follow it.
+const SYSTEM = (() => {
+  const data = navigator.userAgentData;
+  const name = navigator.platform || (data && data.platform) || navigator.userAgent || "";
+  return /Mac|iP(hone|ad|od)/i.test(name) ? "mac" : /Win/i.test(name) ? "windows" : "linux";
+})();
+const MAC = SYSTEM === "mac";
+// A screen you touch, with no keyboard to hold a key on: the microphone
+// button is the way to talk there, so that is what the page offers.
+const TOUCH = !!window.matchMedia && matchMedia("(hover: none) and (pointer: coarse)").matches;
+// Until somebody chooses a key the deck's is Ctrl+Space — except on a Mac.
+// macOS keeps Ctrl+Space for itself (it switches input sources), so a page
+// there never sees it: an unchosen key on a Mac is the right-hand Option
+// key, held on its own. A chosen key is the same on every machine.
+const TALK_KEY = { code: "Space", ctrl: true, alt: false, shift: false, meta: false };
+const TALK_KEY_MAC = { code: "AltRight", ctrl: false, alt: false, shift: false, meta: false };
+function adopt(set) {
+  return set.ptt_chosen ? set : { ...set, ptt: MAC ? TALK_KEY_MAC : (set.ptt || TALK_KEY) };
+}
 const V = {
-  set: HOLON.settings || { ptt: { code: "Space", ctrl: true, alt: false, shift: false, meta: false }, ptt_release: "send" },
+  set: adopt(HOLON.settings || { ptt: TALK_KEY, ptt_release: "send", ptt_chosen: false }),
   ears: { available: false },
   state: "idle",        // idle · arming · recording · transcribing
   held: false,          // false · "key" · "pointer"
-  rec: null, stream: null, chunks: null, t0: 0, cap: 0,
+  rec: null, stream: null, chunks: null, t0: 0, cap: 0, wait: 0,
   grab: null,           // while the next keypress is being taken as the new talk key
   note: "", noteCls: "", noteTimer: 0,
 };
 const TALK_MIN = 350;     // shorter than this is a slip of the finger, not speech
 const TALK_MAX = 60000;
+// A modifier that is the talk key is still a modifier: Option+L is how a
+// German keyboard types @. The microphone waits this long for the key that
+// would make it a shortcut, so typing never opens it.
+const LONE_WAIT = 150;
 const MODS = ["ctrl", "alt", "shift", "meta"];
 const MOD = /^(Control|Alt|Shift|Meta|OS)(Left|Right)$/;
-const MAC = /Mac|iP(hone|ad|od)/.test(navigator.platform || "");
-const MOD_NAME = { ctrl: "Ctrl", alt: MAC ? "Option" : "Alt", shift: "Shift", meta: MAC ? "⌘" : "Super" };
+// Keys by the names printed on the keyboard in front of you.
+const MOD_NAME = {
+  mac:     { ctrl: "Control", alt: "Option", shift: "Shift", meta: "Command" },
+  windows: { ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Win" },
+  linux:   { ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Super" },
+}[SYSTEM];
+const KEY_NAME = {
+  Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\",
+  Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/",
+  Escape: "Esc", CapsLock: "Caps Lock", PageUp: "Page Up", PageDown: "Page Down", ContextMenu: "Menu",
+  NumpadEnter: "Numpad Enter",
+  ...(MAC ? { Enter: "Return", NumpadEnter: "Enter", Backspace: "Delete", Delete: "Forward Delete" } : {}),
+};
 const NEEDED = /^(Enter|NumpadEnter|Escape|Tab|Backspace|Delete)$/;   // on their own, the page uses these
 const PRINTS = /^(Key[A-Z]|Digit\d|Numpad(\d|Add|Subtract|Multiply|Divide|Decimal)|Space|Backquote|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash|Intl\w+)$/;
 
@@ -469,11 +512,42 @@ function keyName(code) {
   let m;
   if ((m = /^Key([A-Z])$/.exec(code))) return m[1];
   if ((m = /^Digit(\d)$/.exec(code))) return m[1];
+  if (KEY_NAME[code]) return KEY_NAME[code];
   if ((m = /^Numpad(.+)$/.exec(code))) return "Numpad " + m[1];
   if ((m = /^Arrow(.+)$/.exec(code))) return ({ Up: "↑", Down: "↓", Left: "←", Right: "→" })[m[1]];
   if ((m = MOD.exec(code))) return m[2] + " " + MOD_NAME[modOf(code)];
-  return ({ Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\",
-            Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/" })[code] || code;
+  return code;
+}
+// Keys a system is known to take before a page sees them, or to answer in
+// its own way. None is refused — a setting on the machine can free any of
+// them — but it is said, so a key that does nothing is not a mystery.
+function keptBySystem(b) {
+  const is = (code, ...mods) => b.code === code && MODS.every((m) => !!b[m] === mods.includes(m));
+  const alone = MOD.test(b.code) ? modOf(b.code) : "";
+  const kept = (who, what) => who + " — " + what + " — and then this page never sees it. If holding it does nothing, choose another key.";
+  if (SYSTEM === "mac") {
+    const mac = "macOS usually keeps this one for itself";
+    if (is("Space", "ctrl") || is("Space", "ctrl", "alt")) return kept(mac, "it switches input sources");
+    if (is("Space", "meta") || is("Space", "meta", "alt")) return kept(mac, "it opens Spotlight");
+    return "";
+  }
+  if (SYSTEM === "windows") {
+    const win = "Windows usually keeps this one for itself";
+    if (alone === "meta") return "Windows opens the Start menu when this key is let go. Another key will serve you better.";
+    if (is("Space", "alt")) return kept(win, "it opens the window's menu");
+    if (is("Space", "meta")) return kept(win, "it switches keyboard layouts");
+    if (b.meta) return kept(win, "combinations with the Win key are its own");
+  } else {
+    const desk = "Most Linux desktops keep this one for themselves";
+    if (alone === "meta") return "Most Linux desktops open their overview or menu when this key is let go. Another key will serve you better.";
+    if (is("Space", "meta")) return kept(desk, "it switches input sources");
+    if (is("Space", "alt")) return kept(desk, "it opens the window's menu");
+  }
+  // Where Chinese, Japanese or Korean is typed, the input method's own
+  // on-and-off key is very often Ctrl+Space.
+  if (is("Space", "ctrl") && (navigator.languages || [navigator.language || ""]).some((l) => /^(zh|ja|ko)\b/i.test(l)))
+    return "An input method often takes this one to switch itself on and off, and then this page never sees it. If holding it does nothing, choose another key.";
+  return "";
 }
 function showKeys(node, b) {
   [...MODS.filter((m) => b[m]).map((m) => MOD_NAME[m]), keyName(b.code)].forEach((part, i) => {
@@ -509,6 +583,7 @@ function paintTalk() {
   else if (!V.ears.available) line = [(V.ears.reason || "this deck has no ears") + " — typing only", ""];
   hint.textContent = ""; hint.className = line ? line[1] : "";
   if (line) hint.textContent = line[0];
+  else if (TOUCH) hint.textContent = "hold the microphone to talk";
   else { hint.append("hold "); showKeys(hint, V.set.ptt); hint.append(" to talk"); }
   mic.classList.toggle("live", V.state === "recording");
   mic.classList.toggle("deaf", !V.ears.available);
@@ -520,7 +595,9 @@ function paintTalk() {
   bn.className = "note" + (V.grab && V.grab.err ? " warn" : "");
   bn.textContent = V.grab ? (V.grab.err || "")
     : typesText(V.set.ptt) ? "This key also types, so it talks only while the text box is not in focus."
-    : MOD.test(V.set.ptt.code) ? "Held on its own it talks. Pressed with another key it is still a modifier." : "";
+    : keptBySystem(V.set.ptt)
+    || (MOD.test(V.set.ptt.code) ? "Held on its own it talks. Pressed with another key it is still a modifier." : "");
+  $("unbind").hidden = !!V.grab || !V.set.ptt_chosen;
   for (const r of document.querySelectorAll('input[name="rel"]')) r.checked = r.value === V.set.ptt_release;
   $("ears").textContent = V.ears.available ? (V.ears.name || "ready") : (V.ears.reason || "none");
   tell("paint", window.holon.state());
@@ -535,7 +612,7 @@ async function save(change) {
     const r = await fetch("/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || "the deck could not save that");
-    V.set = d; V.grab = null; note("");
+    V.set = adopt(d); V.grab = null; note("");
   } catch (err) {
     const why = String((err && err.message) || err);
     if (V.grab) V.grab = { mod: null, err: why }; else note(why, "warn");   // stay ready for another key
@@ -626,7 +703,7 @@ function talkStop(discard) {
   rec.stop(); paint();
 }
 function heard(text) {
-  if (!text) { note("heard nothing — hold the key while you speak"); return; }
+  if (!text) { note("heard nothing — keep holding while you speak"); return; }
   const have = box.value.trim();
   box.value = have ? have + " " + text : text;
   grow();
@@ -665,23 +742,30 @@ document.addEventListener("keydown", (e) => {
   if (V.held === "key") {
     if (e.code === b.code) { e.preventDefault(); return; }                 // the held key repeating
     // A lone modifier followed by another key was a shortcut, not speech.
-    if (MOD.test(b.code) && !MOD.test(e.code)) { V.held = false; talkStop(true); }
+    if (MOD.test(b.code) && !MOD.test(e.code)) letGo(true);
     return;
   }
   if (V.held || e.repeat || !pressed(e, b)) return;
   if (typesText(b) && typing(e.target)) return;
   e.preventDefault();
-  V.held = "key"; talkStart();
+  V.held = "key";
+  if (MOD.test(b.code)) V.wait = setTimeout(() => { V.wait = 0; if (V.held === "key") talkStart(); }, LONE_WAIT);
+  else talkStart();
 }, true);
+// The key is up, or what was said is to be dropped.
+function letGo(discard) {
+  clearTimeout(V.wait); V.wait = 0;
+  V.held = false; talkStop(discard);
+}
 document.addEventListener("keyup", (e) => {
   if (V.grab) { grabUp(e); return; }
   if (V.held !== "key" || !released(e, V.set.ptt)) return;
   e.preventDefault();
-  V.held = false; talkStop(false);
+  letGo(false);
 }, true);
 // If the window loses focus the release would never be seen. Nothing ships
 // without a release this page saw: drop what was recorded.
-window.addEventListener("blur", () => { if (V.held) { V.held = false; talkStop(true); } });
+window.addEventListener("blur", () => { if (V.held) letGo(true); });
 
 mic.addEventListener("pointerdown", (e) => {
   if (e.button || V.held) return;
@@ -705,6 +789,9 @@ $("rebind").addEventListener("click", (e) => {
   e.currentTarget.blur();                                                  // so Space is taken as a key, not as a click
   paintTalk();
 });
+// Giving the choice back: the deck's own key again, which is the one that
+// works on the machine the page is opened on.
+$("unbind").addEventListener("click", () => { V.grab = null; save({ ptt: null }); });
 for (const r of document.querySelectorAll('input[name="rel"]')) {
   r.addEventListener("change", () => { if (r.checked) save({ ptt_release: r.value }); });
 }

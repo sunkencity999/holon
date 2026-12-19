@@ -22,15 +22,19 @@
 #   --window           a window of its own, not full-screen
 #   --kiosk            full-screen with no way out but closing it — a deck with no desktop
 #   --tab              in your usual browser instead
+#   --browser          in a browser window of its own, on a Mac that has the Holon app
 #   --theme <name>     wear a look for this one opening, without keeping it
 #   --dry-run          say what would be done, and do none of it
 #
-# The dashboard gets a browser window of its own with its own profile
-# (~/.holon/browser): it remembers that this page may use the microphone,
-# and knows nothing else about you. Any Chromium-family browser will do;
-# HOLON_BROWSER names one. Without one, the page opens in your usual browser.
+# On a Mac with the Holon app (`holon app` builds it; the deck's installer
+# does that too) the deck opens in the app: a window of its own under its own
+# Dock icon. Elsewhere, and with --browser, the dashboard gets a browser
+# window of its own with its own profile (~/.holon/browser): it remembers
+# that this page may use the microphone, and knows nothing else about you.
+# Any Chromium-family browser will do; HOLON_BROWSER names one. Without one,
+# the page opens in your usual browser.
 #
-# Env: HOLON_BROWSER  HOLON_HOME (~/.holon)
+# Env: HOLON_BROWSER  HOLON_HOME (~/.holon)  HOLON_APPS_DIR (~/Applications)
 #      HOLON_WAIT (90: seconds to wait for a deck that is starting)
 #      HOLON_OS (Darwin, Linux: act as on that system; for tests)
 #
@@ -62,9 +66,10 @@ die()  { echo "[holon] $*" >&2; exit 1; }
 usage() { sed -n '2,/^# Written for bash/p' "$SELF" | sed 's/^# \{0,1\}//'; }
 case "$WAIT" in ""|*[!0-9]*) die "HOLON_WAIT must be a number of seconds: $WAIT" ;; esac
 
-MODE="fullscreen" THEME="" DRY_RUN=0 CMD=""
+MODE="fullscreen" THEME="" DRY_RUN=0 CMD="" IN_BROWSER=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --browser) IN_BROWSER=1; shift ;;
     --fullscreen) MODE="fullscreen"; shift ;;
     --window)  MODE="window"; shift ;;
     --kiosk)   MODE="kiosk"; shift ;;
@@ -156,19 +161,35 @@ find_browser() {
   return 1
 }
 
-# The deck's window, if one is open: the browser's own process for the deck's
-# profile (its helpers carry --type=… and are not it).
-window_pid() {
-  # The profile is handed to awk in its environment, not its arguments, so
-  # nothing in this pipeline can be taken for the window. Finding none is not
-  # a failure (pipefail).
-  ps -A -ww -o pid=,args= 2>/dev/null | NEEDLE="--user-data-dir=$1" awk '
+# The Holon app on this Mac, when it is the kind with a window of its own
+# and was made from this copy of holon. Sets APP.
+APP=""
+find_app() {
+  [[ "$OS" == "Darwin" && $IN_BROWSER -eq 0 && -z "${HOLON_BROWSER:-}" ]] || return 1
+  local app="${HOLON_APPS_DIR:-$HOME/Applications}/Holon.app"
+  [[ -x "$app/Contents/MacOS/holon" ]] || return 1
+  [[ "$(head -n 1 "$app/Contents/Resources/window" 2>/dev/null)" == "native" ]] || return 1
+  [[ "$(head -n 1 "$app/Contents/Resources/holon-home" 2>/dev/null)" == "$ROOT" ]] || return 1
+  APP="$app"
+}
+
+# A running program whose command line holds these words, followed by a space
+# or by nothing (…/browser, not …/browser-old). A browser's helpers carry
+# --type=… and are not it.
+pid_of() {
+  # The words are handed to awk in its environment, not its arguments, so
+  # nothing in this pipeline can be taken for the program. Finding none is
+  # not a failure (pipefail).
+  ps -A -ww -o pid=,args= 2>/dev/null | NEEDLE="$1" awk '
     { at = index($0, ENVIRON["NEEDLE"]) }
     at && !index($0, "--type=") {
-      after = substr($0, at + length(ENVIRON["NEEDLE"]), 1)     # …/browser, not …/browser-old
+      after = substr($0, at + length(ENVIRON["NEEDLE"]), 1)
       if (after == "" || after == " ") { print $1; exit }
     }' || true
 }
+# The deck's browser window, if one is open: the browser's own process for
+# the deck's profile.
+window_pid() { pid_of "--user-data-dir=$1"; }
 # Bring that window to the front. Fails where this machine gives no way to.
 raise_window() {
   local pid="$1" id
@@ -193,12 +214,45 @@ raise_window() {
   fi
 }
 
+# How to get out of a window with no title bar, in the keys of the machine
+# the window is on. (From WSL the window is Windows' own: the same keys as
+# Linux.)
+way_out() {
+  case "$MODE:$OS" in
+    fullscreen:Darwin) say "(leave full-screen with ⌃⌘F — Control-Command-F)" ;;
+    fullscreen:*)      say "(leave full-screen with F11)" ;;
+    kiosk:Darwin)      say "(a kiosk has no way out but quitting: ⌘Q — Command-Q)" ;;
+    kiosk:*)           say "(a kiosk has no way out but closing it: Alt+F4)" ;;
+  esac
+}
+
 open_deck() {
   local url="$BASE/" profile="$HOLON_HOME/browser" state="up" how pid
   [[ -z "$THEME" ]] || url="$url?theme=$THEME"
   if ! answers; then
     installed || not_installed
     state="down"
+  fi
+  # The Holon app, where there is one: the deck's own window, under its own icon.
+  if [[ "$MODE" != "tab" ]] && find_app; then
+    if [[ $DRY_RUN -eq 1 ]]; then
+      echo "PLAN deck=$state url=$url mode=$MODE app=$APP"
+      exit 0
+    fi
+    [[ "$state" == "up" ]] || ensure_up
+    local words
+    words=("--$MODE")
+    [[ -z "$THEME" ]] || words+=(--theme "$THEME")
+    if [[ -n "$(pid_of "$APP/Contents/MacOS/holon")" ]]; then
+      open "$APP"                                  # one window is enough: this brings it forward
+      say "Holon is already open — brought to the front."
+    else
+      open "$APP" --args "${words[@]}"
+      case "$MODE" in fullscreen) how="full-screen" ;; kiosk) how="as a kiosk" ;; *) how="in a window" ;; esac
+      say "the deck is open in the Holon app, $how."
+      way_out
+    fi
+    exit 0
   fi
   if [[ "$MODE" != "tab" ]] && ! find_browser; then
     say "no Chromium-family browser here to give the deck its own window — using your usual browser."
@@ -244,7 +298,7 @@ open_deck() {
     *)     ( "$BROWSER" "${flags[@]}" >/dev/null 2>&1 & ) ;;
   esac
   say "the deck is open $how:  $url"
-  [[ "$MODE" != "fullscreen" ]] || say "(leave full-screen the way your browser does — on a Mac, ⌃⌘F)"
+  way_out
 }
 
 look() {

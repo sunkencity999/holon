@@ -128,6 +128,25 @@ class Launcher(unittest.TestCase):
             for flag in lacks:
                 self.assertNotIn(flag, asked, args)
 
+    def test_the_way_out_is_said_in_the_keys_of_the_machine(self):
+        # A window with no title bar: how to leave it is F11 on Linux and
+        # Windows, and Control-Command-F on a Mac. A kiosk can only be closed.
+        self.built()
+        self.deck()
+        for system, args, said, never in (("Linux", [], "(leave full-screen with F11)", "⌘"),
+                                          ("Linux", ["--kiosk"], "closing it: Alt+F4", "F11"),
+                                          ("Linux", ["--window"], "in a window", "leave"),
+                                          ("Darwin", [], "(leave full-screen with ⌃⌘F", "F11"),
+                                          ("Darwin", ["--kiosk"], "quitting: ⌘Q", "Alt+F4"),
+                                          ("Darwin", ["--window"], "in a window", "leave")):
+            if os.path.exists(self.asked):
+                os.unlink(self.asked)
+            r = self.run_it(*args, HOLON_OS=system)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.asked_for()
+            self.assertIn(said, r.stdout, (system, args))
+            self.assertNotIn(never, r.stdout, (system, args))
+
     def test_it_says_what_it_would_do_and_does_none_of_it(self):
         self.built()
         self.deck()
@@ -197,6 +216,93 @@ class Launcher(unittest.TestCase):
         self.assertIn("already open. (Close it", r.stdout)
         time.sleep(0.3)
         self.assertFalse(os.path.exists(self.asked))                  # and never a second window
+
+    # ── the Holon app, on a Mac that has it ──
+
+    def holon_app(self, kind="native", made_from=ROOT):
+        """As `holon app` leaves it: an app that says which kind it is and whose holon it opens."""
+        apps = os.path.join(self.tmp, "Applications")
+        app = os.path.join(apps, "Holon.app")
+        os.makedirs(os.path.join(app, "Contents", "MacOS"))
+        os.makedirs(os.path.join(app, "Contents", "Resources"))
+        script(os.path.join(app, "Contents", "MacOS", "holon"), "#!/bin/sh\nsleep 60\n")
+        for name, text in (("window", kind), ("holon-home", made_from)):
+            with open(os.path.join(app, "Contents", "Resources", name), "w") as f:
+                f.write(text + "\n")
+        # macOS's `open`, writing down what it was asked.
+        bin_dir = os.path.join(self.tmp, "mac")
+        os.makedirs(bin_dir)
+        self.opened = os.path.join(self.tmp, "open.asked")
+        script(os.path.join(bin_dir, "open"), f'#!/bin/sh\nprintf "%s\\n" "$@" > "{self.opened}"\n')
+        mac = {"PATH": bin_dir + os.pathsep + self.env["PATH"], "HOLON_OS": "Darwin", "HOLON_APPS_DIR": apps,
+               "HOLON_BROWSER": ""}
+        return app, mac
+
+    def was_opened(self):
+        with open(self.opened) as f:
+            return f.read().split("\n")[:-1]
+
+    def test_on_a_mac_with_the_holon_app_the_deck_opens_in_it(self):
+        self.built()
+        self.deck()
+        app, mac = self.holon_app()
+        r = self.run_it("--dry-run", **mac)
+        self.assertEqual(r.stdout.strip(), f"PLAN deck=up url=http://127.0.0.1:{self.port}/ mode=fullscreen app={app}")
+        for args, words, said, out in (([], ["--fullscreen"], "in the Holon app, full-screen", "⌃⌘F"),
+                                       (["--window", "--theme", "plain"], ["--window", "--theme", "plain"], "in the Holon app, in a window", ""),
+                                       (["--kiosk"], ["--kiosk"], "in the Holon app, as a kiosk", "⌘Q")):
+            r = self.run_it(*args, **mac)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn(said, r.stdout)
+            self.assertIn(out, r.stdout)                              # the way out, in a Mac's keys
+            self.assertNotIn("F11", r.stdout)
+            self.assertEqual(self.was_opened(), [app, "--args", *words], args)
+        self.assertFalse(os.path.exists(self.asked))                  # no browser was asked for anything
+        # Your usual browser is still one word away, and so is a browser window of the deck's own.
+        r = self.run_it("--tab", **mac)
+        self.assertEqual(self.was_opened(), [f"http://127.0.0.1:{self.port}/"])
+        self.assertNotIn("app=", self.run_it("--browser", "--dry-run", **mac).stdout)
+        r = self.run_it("--dry-run", **{**mac, "HOLON_BROWSER": self.browser})   # a browser named is a browser wanted
+        self.assertIn(f"browser={self.browser}", r.stdout)
+
+    def test_the_holon_app_already_open_is_brought_forward_not_opened_twice(self):
+        self.built()
+        self.deck()
+        app, mac = self.holon_app()
+        program = os.path.join(app, "Contents", "MacOS", "holon")
+        running = subprocess.Popen([program])
+        self.addCleanup(running.wait, 5)
+        self.addCleanup(running.terminate)
+        self.assertTrue(wait_for(lambda: subprocess.run(["pgrep", "-f", "--", program], capture_output=True).returncode == 0))
+        r = self.run_it("--window", **mac)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("already open — brought to the front", r.stdout)
+        self.assertEqual(self.was_opened(), [app])                    # asked for as it is: macOS shows the one that runs
+
+    def test_only_an_app_with_a_window_of_its_own_made_from_this_holon_is_used(self):
+        self.built()
+        self.deck()
+        # The script app opens a browser window by running holon: handing back to it would never end.
+        app, mac = self.holon_app(kind="browser")
+        self.assertNotIn("app=", self.run_it("--dry-run", **mac).stdout)
+        shutil.rmtree(os.path.dirname(app)); shutil.rmtree(os.path.join(self.tmp, "mac"))
+        # Another copy of holon's app is another deck's.
+        app, mac = self.holon_app(made_from="/somewhere/else/holon")
+        self.assertNotIn("app=", self.run_it("--dry-run", **mac).stdout)
+        # And it is a Mac's: the same folder on Linux means nothing.
+        self.assertNotIn("app=", self.run_it("--dry-run", **{**mac, "HOLON_OS": "Linux"}).stdout)
+
+    def test_a_deck_that_is_down_is_started_before_the_app_is_opened(self):
+        self.built()
+        app, mac = self.holon_app()
+        log, env = self.docker(starts_deck=True)
+        self.addCleanup(self.stop_started_deck)
+        env = {**mac, "PATH": os.path.join(self.tmp, "mac") + os.pathsep + env["PATH"]}
+        r = self.run_it(**env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("the deck is down — starting it", r.stdout)
+        self.assertTrue(self.answering())
+        self.assertEqual(self.was_opened(), [app, "--args", "--fullscreen"])
 
     def test_on_linux_the_window_carries_the_decks_class(self):
         # The app entry names the same class, so the window sits under the deck's icon.

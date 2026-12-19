@@ -187,7 +187,7 @@
       : !st.link ? "再接続中 · reconnecting"
       : p === "asking" ? "承認か拒否か · approve or deny, in the log"
       : !st.ears.available ? "入力のみ · type to talk"
-      : p === "listening" ? "押して話す · hold " + key + ", or hold here" : "";
+      : p === "listening" ? (st.touch ? "押して話す · hold here to talk" : "押して話す · hold " + key + ", or hold here") : "";
     go.dataset.jp = go.textContent === "stop" ? "中止" : "送信";
 
     // 機体 — the machine underneath, as the installer measured it.

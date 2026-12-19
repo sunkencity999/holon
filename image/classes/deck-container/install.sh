@@ -1129,7 +1129,13 @@ else
   echo "│ voice:    $VOICE_NAME"
   if [[ -n "$hears" ]]; then
     echo "│           ✓ hears, checked from inside the container"
-    echo "│           hold the talk key in the dashboard (Ctrl+Space until you change it there)"
+    # macOS keeps Ctrl+Space for itself (it switches input sources), so there
+    # the key nobody has chosen is the right-hand Option key.
+    if [[ "$OS" == "Darwin" ]]; then
+      echo "│           hold the talk key in the dashboard (Right Option until you change it there)"
+    else
+      echo "│           hold the talk key in the dashboard (Ctrl+Space until you change it there)"
+    fi
   else
     echo "│           ✗ not answering yet:  docker compose -p holon logs voice"
   fi

@@ -15,6 +15,7 @@
 //   app/icons/holon-<size>.png   16 24 32 48 64 128 256 512   (Linux)
 //   app/icons/holon.ico          16 20 24 32 40 48 64 256      (Windows)
 //   app/icons/holon.icns         16 … 512, with @2x            (macOS; written on a Mac only)
+//   image/classes/deck-container/ambient/icons/holon-<size>.png   32 256   (the page's own copies)
 //
 // Needs puppeteer-core and a browser, found the way the browser tests find
 // them: HOLON_PUPPETEER (default ~/pre/web/node_modules/puppeteer-core) and
@@ -28,6 +29,8 @@ const zlib = require("zlib");
 const { execFileSync } = require("child_process");
 
 const OUT = path.join(__dirname, "icons");
+const PAGE_OUT = path.join(__dirname, "..", "image", "classes", "deck-container", "ambient", "icons");
+const PAGE_SIZES = [32, 256];
 const PNG_SIZES = [16, 24, 32, 48, 64, 128, 256, 512];
 const ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 256];
 const ICNS_SIZES = [16, 32, 128, 256, 512];     // each also at @2x, except the largest
@@ -257,6 +260,12 @@ async function main() {
     fs.mkdirSync(OUT, { recursive: true });
     for (const size of PNG_SIZES) fs.writeFileSync(path.join(OUT, `holon-${size}.png`), await render(size, "plain"));
     console.log(`PNG  ${PNG_SIZES.join(" ")}  -> app/icons/holon-<size>.png`);
+    // The page carries the icon too (a browser's tab, and the window a
+    // Chromium-family browser gives the deck): the dashboard server serves
+    // its own copies, since only its folder goes into the deck's image.
+    fs.mkdirSync(PAGE_OUT, { recursive: true });
+    for (const size of PAGE_SIZES) fs.copyFileSync(path.join(OUT, `holon-${size}.png`), path.join(PAGE_OUT, `holon-${size}.png`));
+    console.log(`PAGE ${PAGE_SIZES.join(" ")}  -> image/classes/deck-container/ambient/icons/holon-<size>.png`);
 
     const ico = [];
     for (const size of ICO_SIZES) ico.push({ size, png: await render(size, "plain") });
@@ -302,4 +311,4 @@ if (require.main === module) {
   main().catch((err) => { console.error("make-icons: " + err.message); process.exit(1); });
 }
 
-module.exports = { svg, buildIco, decodePng, icoBitmap, PNG_SIZES, ICO_SIZES };
+module.exports = { svg, buildIco, decodePng, icoBitmap, PNG_SIZES, ICO_SIZES, PAGE_SIZES };

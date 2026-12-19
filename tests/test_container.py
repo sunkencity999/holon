@@ -1092,6 +1092,23 @@ class Dashboard(unittest.TestCase):
     def test_unknown_paths_are_not_the_page(self):
         self.assertEqual(self.get("/favicon.ico")[0], 404)
 
+    # The deck's icon, for the browser tab and for the window a Chromium-family
+    # browser gives the deck: served by the page's own server, and nothing else is.
+    def test_the_page_carries_the_decks_icon(self):
+        status, headers, body = self.get("/")
+        self.assertIn('<link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">', body)
+        self.assertIn('<link rel="icon" type="image/png" sizes="256x256" href="/icon-256.png">', body)
+        self.assertIn("img-src 'self'", headers["Content-Security-Policy"])
+        for size in (32, 256):
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/icon-{size}.png", timeout=5) as resp:
+                self.assertEqual((resp.status, resp.headers["Content-Type"]), (200, "image/png"))
+                self.assertIn("max-age", resp.headers["Cache-Control"])
+                got = resp.read()
+            with open(os.path.join(ROOT, "app", "icons", f"holon-{size}.png"), "rb") as f:
+                self.assertEqual(got, f.read(), f"the page's {size} px icon is not the app's")
+        for path in ("/icon-64.png", "/icons/holon-32.png", "/icon-32.png/../server.py", "/icons/../server.py", "/server.py"):
+            self.assertEqual(self.get(path)[0], 404, path)
+
     # ── the talk key's settings ──
 
     def call(self, method, path, body=None, headers=None):
@@ -1123,7 +1140,9 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(s["ptt"], {"code": "Space", "ctrl": True, "alt": False, "shift": False, "meta": False})
         self.assertEqual(s["ptt_release"], "send")
+        self.assertIs(s["ptt_chosen"], False)                                      # nobody chose it: it is the deck's
         self.assertIn('"settings": {"ptt": {"code": "Space"', self.get("/")[2])   # the page is born knowing
+        self.assertIn('"ptt_chosen": false', self.get("/")[2])
 
     def test_a_chosen_key_is_kept_by_the_deck_not_the_browser(self):
         server = self.fresh_settings()
@@ -1136,6 +1155,46 @@ class Dashboard(unittest.TestCase):
             self.assertEqual(self.call("GET", "/settings")[1]["ptt"], saved["ptt"])
         with open(server.SETTINGS_PATH) as f:
             self.assertEqual(json.load(f)["ptt"]["code"], "AltRight")
+
+    # macOS keeps Ctrl+Space for itself, so the page on a Mac holds another key
+    # while the deck's is nobody's choice. The deck has to know which it is.
+    def test_the_deck_knows_whether_anybody_chose_the_talk_key(self):
+        server = self.fresh_settings()
+        def stored():
+            with open(server.SETTINGS_PATH) as f:
+                return json.load(f)
+        usual = {"code": "Space", "ctrl": True, "alt": False, "shift": False, "meta": False}
+        # a change to something else writes no key down
+        self.assertIs(self.put_settings({"ptt_release": "fill"})[1]["ptt_chosen"], False)
+        self.assertNotIn("ptt", stored())
+        self.assertNotIn("ptt_chosen", stored())
+        # choosing one does, and says it was chosen — even when it is the usual key
+        status, saved = self.put_settings({"ptt": usual})
+        self.assertEqual((status, saved["ptt"], saved["ptt_chosen"]), (200, usual, True))
+        self.assertEqual((stored()["ptt"], stored()["ptt_chosen"]), (usual, True))
+        self.assertIs(self.call("GET", "/settings")[1]["ptt_chosen"], True)
+        self.assertIs(self.put_settings({"ptt_release": "send"})[1]["ptt_chosen"], True)   # another change leaves it
+        # the choice can be given back
+        status, saved = self.put_settings({"ptt": None})
+        self.assertEqual((status, saved["ptt"], saved["ptt_chosen"]), (200, usual, False))
+        self.assertNotIn("ptt", stored())
+        # and it is never taken on a page's word alone
+        self.assertIs(self.put_settings({"ptt_chosen": True})[1]["ptt_chosen"], False)
+        self.assertIs(self.put_settings({"ptt": {"code": "F9"}, "ptt_chosen": False})[1]["ptt_chosen"], True)
+
+    def test_a_deck_from_before_reads_ctrl_space_as_nobodys_choice(self):
+        server = self.fresh_settings()
+        os.makedirs(os.path.dirname(server.SETTINGS_PATH))
+        # Decks used to write the default down with every other change.
+        with open(server.SETTINGS_PATH, "w") as f:
+            json.dump({"ptt": {"code": "Space", "ctrl": True, "alt": False, "shift": False, "meta": False},
+                       "ptt_release": "fill", "theme": "plain"}, f)
+        got = self.call("GET", "/settings")[1]
+        self.assertEqual((got["ptt"]["code"], got["ptt_chosen"], got["ptt_release"]), ("Space", False, "fill"))
+        with open(server.SETTINGS_PATH, "w") as f:
+            json.dump({"ptt": {"code": "F9", "ctrl": False, "alt": False, "shift": False, "meta": False}}, f)
+        got = self.call("GET", "/settings")[1]
+        self.assertEqual((got["ptt"]["code"], got["ptt_chosen"]), ("F9", True))               # any other key was chosen
 
     def test_one_setting_changes_without_disturbing_the_other(self):
         self.fresh_settings()

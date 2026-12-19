@@ -26,9 +26,13 @@ Checked live on macOS / Docker Desktop with LM Studio, 2026-12-16 and -17:
 | The installer measures the machine, finds the engine, picks the model it has loaded, and refuses to call a deck ready until a real message has come back | `./install.sh --dry-run`, then `./install.sh` |
 | The deck hears: speech becomes words, silence becomes nothing | `curl -H 'Content-Type: audio/wav' --data-binary @you.wav http://127.0.0.1:7750/transcribe` with a 16 kHz mono recording |
 | The talk key can be one key, a combination, or a modifier on its own, and the deck remembers it | the *settings* panel in the dashboard; `curl http://127.0.0.1:7750/settings` |
+| On a Mac the talk key nobody chose is the right-hand Option key, because macOS keeps Ctrl+Space (found 2026-12-18 on this Mac: *Select the previous input source* is Ctrl+Space, switched on, with several input sources — the page never received the key). A chosen key is the same everywhere and can be given back; a modifier that talks does not open the microphone when it is used to type | `python3 -m unittest tests.test_container` — the browser checks open the page as a Mac and as another machine; `tests.test_app.OwnWindow` holds the key in the Mac app's own web view. **Not seen:** a person's finger on the real key (the tests send the key inside the program) |
+| The dashboard speaks of keys the way the machine in front of you does: Control / Option / Command on a Mac, Ctrl / Alt / Win on Windows, Ctrl / Alt / Super on Linux; a key that system keeps for itself is chosen with a word about it; a touch screen is offered the microphone button, not a key; `holon` names the way out of full-screen in the same terms (F11, or ⌃⌘F on a Mac) | `python3 -m unittest tests.test_container tests.test_launcher` — the browser checks open the one page as Linux, Windows, a Mac, a machine set to Japanese and a touch screen. **Chrome on a Mac stood in for all of them:** the page was told which system it was on. Not opened in a browser on Windows |
 | One command brings the deck up if it is down and opens it full-screen in a window of its own | `./holon` (`./holon --dry-run` prints the plan). On this Mac a Chrome window started the same way reported `display-mode: fullscreen`, 1728 px wide on a 1728 px screen |
 | A deck starts in its look (夜光 yakō) and does exactly what the plain page does | `python3 -m unittest tests.test_container` — every browser check runs on a deck as it starts, and a second time on the plain page; `./holon look plain`, `./install.sh --theme plain`, or `/?theme=plain` for the page with nothing on. A choice made in the page or with `holon look` outlasts a rebuild |
 | The deck has an icon among the machine's apps, and the icon does what `holon` does: starts the deck if it is down, opens its window, brings an open window forward | `python3 -m unittest tests.test_app tests.test_launcher`. Run for real on Linux (a Debian 12 container with a virtual screen, openbox and Chromium): `holon app` wrote an entry that passes `desktop-file-validate`; the first click opened the deck full-screen in a window of the entry's class, the second brought it forward (with `wmctrl`, and with `xdotool` alone) and opened no second window; *Open in a Window* was not full-screen; with the deck gone and no Docker, a dialog said so. On this Mac the app was written into a scratch folder: its `Info.plist` passes `plutil -lint`, macOS returns the ring as its icon, and its program handed a click to a stand-in `holon` |
+| On a Mac the deck is a program of its own: `Holon.app` holds the deck's page in its own window (WebKit), under its own Dock icon, and `holon` opens that app | `python3 -m unittest tests.test_app.OwnWindow tests.test_launcher`. On this Mac (macOS 27.2, Apple Silicon) the installer compiled it in two seconds and signed it; `codesign --verify --strict` passes. Its web view loaded the dashboard against a stand-in harness and ears behind a transparent window: the 夜光 look drew as it does in Chrome (picture looked at), the page reached the harness, the right-hand Option key arrived as that key, the app answered WebKit's microphone question for the deck's page, and 16 kHz speech from WebKit's stand-in microphone reached the ears and was sent. Launched once for real, in the background and in a window, against the same stand-in: macOS listed it as a foreground app named Holon with one 1280-wide window, it did not take the front, and its page reached the harness |
+| The page carries the deck's icon (a browser's tab, and the window a Chromium-family browser gives the deck) | `python3 -m unittest tests.test_container` — served from the dashboard under `img-src 'self'`, loaded in the browser checks |
 | A look cannot loosen the page: it is written in under the page's own nonce, the content policy is unchanged, and one that could close its tag is not worn | `python3 -m unittest tests.test_container.Dashboard` |
 | The client survives an idle link, reconnects when it drops, falls back to a reflex model, and carries deferred work forward | `python3 -m unittest tests.test_deck` |
 | With `--desktop` the deck sees and operates the desktop of the machine it runs on: asked for a screenshot, the agent in the container took one of this Mac's screen through PRE's host bridge and the picture came back into the conversation (2026-12-18) | A second deck in a scratch copy, on its own ports: `./install.sh --desktop` made the token, wrote the helper's login item and reported what was missing; with the helper running, `./holon desktop` → attached, and a real turn used `display_info`, `screenshot` and `computer` on the Mac. **Not yet run:** the helper started by launchd at login (in that check it was started by hand, with launchd left alone), and so the macOS permission step for Node. |
@@ -43,11 +47,19 @@ container**, not on a bare machine — with an "Ollama" listening on loopback on
 | holon's own mind tier (`--mind`) carries a deck with nothing else installed, bridged and on the host network | `MODEL_FILE=qwen2.5-0.5b-instruct-q4_k_m.gguf ./install.sh --mind` (and `--net host`) → ready ✓, context 16384, `--say` answered |
 | The ears build and hear on Linux | a spoken WAV through `/transcribe` came back as its words |
 
-The whole suite: `python3 -m unittest discover -s tests` — 206 tests, standard library
+The whole suite: `python3 -m unittest discover -s tests` — 218 tests, standard library
 only, run against a fake harness, a fake engine and fake ears. When Chrome is installed
-the dashboard is driven in it twice: 74 checks on a deck as it starts (wearing its
-look), 67 on the plain page. When PowerShell 7 is installed the two Windows scripts are
-parsed and run in their say-what-you-would-do mode.
+the dashboard is driven in it twice: 87 checks on a deck as it starts (wearing its
+look), 80 on the plain page. On a Mac with the Xcode command line tools the app's own
+window is compiled and its web view is driven too. When PowerShell 7 is installed the
+two Windows scripts are parsed and run in their say-what-you-would-do mode.
+
+On Linux the suite was run in a throwaway container of the deck's own image (Debian 12,
+Chromium, as root, so with `HOLON_CHROME_ARGS=--no-sandbox`): everything passes except
+the six `Compose` tests, which need Docker inside the container, and one of the 87
+checks on the look — it counts the pixels of the large kanji, and that image has no
+font with them. The Mac halves of the launcher and the app installer run there through
+stand-ins; the app's own window is a Mac program and is skipped.
 
 ## What is built but not yet checked by anyone
 
@@ -76,13 +88,25 @@ parsed and run in their say-what-you-would-do mode.
   Desktop when it is closed, and the fall back to your usual browser when there is no
   Chromium at all are written and untried; the tests use a stand-in for docker and for
   the browser.
-- **The icon on a Mac, clicked.** `Holon.app` has been written and inspected, not
-  double-clicked: its program is a shell script, so the first real launch is also the
-  first test that macOS starts it without asking for Rosetta (the bundle says it is
-  native; this Mac has Rosetta, so it cannot show the difference). Bringing an open
-  window forward asks AppKit to activate the browser's process — the call answers yes
-  for the app already in front, and whether macOS honours it from the icon's process
-  has not been seen.
+- **The Mac app, used by a person.** The app's own window has been launched once, in
+  the background and against a stand-in deck. Not seen: the icon clicked in the Dock or
+  Launchpad; full-screen and kiosk (both would have covered the screen of the person
+  working on this Mac); the real microphone — macOS's question for Holon, and how long
+  the first word waits for it (WebKit's stand-in microphone took most of a second to
+  open); the app starting a deck that is down through the real `holon start` (the
+  bring-up was run with a stand-in holon); the failure sheet and the *Deck* menu; a
+  second `holon` bringing the running app forward (tested with a stand-in for `open`).
+  It has run on macOS 27 on Apple Silicon only; the app asks for macOS 12 or newer.
+- **The Mac app as a script** (a Mac without the Xcode command line tools):
+  `Holon.app` has been written and inspected, not double-clicked. Its program is a
+  shell script, so the first real launch is also the first test that macOS starts it
+  without asking for Rosetta (the bundle says it is native; this Mac has Rosetta, so it
+  cannot show the difference). Bringing an open browser window forward asks AppKit to
+  activate the browser's process — the call answers yes for the app already in front,
+  and whether macOS honours it from the icon's process has not been seen.
+- **The deck's icon on a Windows taskbar.** The page now names its icon, which is what
+  a Chromium-family browser shows for an app window; nobody has looked at one on
+  Windows.
 - **The icon on Windows.** `app/windows/holon-app.ps1` and `install-app.ps1` have never
   run on Windows. PowerShell's parser accepts them, nothing newer than Windows
   PowerShell 5.1 is used, and their plan mode runs under PowerShell 7 on a Mac; the
@@ -156,7 +180,7 @@ what makes a deck know its mind, and where depth should go next — are answered
 git clone https://github.com/sunkencity999/holon && cd holon/image/classes/deck-container
 ./install.sh --theme yako                 # measures the machine, detects your engine; --endpoint for a networked mind
 ../../../holon doctor
-../../../holon                            # the deck, full-screen — hold Ctrl+Space and talk
+../../../holon                            # the deck, full-screen — hold Ctrl+Space (on a Mac, Right Option) and talk
 ```
 
 Talk to it. Then tell us what's missing — that's the part we need most.

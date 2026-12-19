@@ -20,15 +20,34 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
   const env = spawn(process.env.HOLON_PYTHON || "python3", [path.join(__dirname, "dashboard_env.py")], { stdio: ["ignore", "pipe", "inherit"] });
   const ports = await new Promise((res) => env.stdout.once("data", (d) => res(JSON.parse(d.toString()))));
   const base = `http://127.0.0.1:${ports.ambient}`, spy = `http://127.0.0.1:${ports.spy}`;
+  // HOLON_CHROME_ARGS: more words for the browser — "--no-sandbox" where the
+  // tests run as root in a container, which Chromium otherwise refuses.
+  const more = (process.env.HOLON_CHROME_ARGS || "").split(" ").filter(Boolean);
   const browser = await puppeteer.launch({ executablePath: process.env.HOLON_CHROME, headless: true,
     // A microphone that needs no hardware and no permission prompt: Chrome's
     // fake device plays a steady beep.
-    args: ["--no-first-run", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
-  const page = await browser.newPage();
-  await page.setViewport({ width: 900, height: 800 });
+    args: ["--no-first-run", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", ...more] })
+    .catch((e) => {                               // no browser: say so and leave nothing running
+      env.kill();
+      console.log("  FAIL the browser started  → " + JSON.stringify(String(e.message || e).split("\n").slice(0, 4).join(" ")));
+      console.log("\n1 FAILED");
+      process.exit(1);
+    });
   const errors = [];
-  page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
-  page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text()); });
+  // A page as a machine of that kind would open it: the talk key nobody chose
+  // depends on it, and these checks must read the same wherever they run.
+  const open = async (platform, as = {}) => {
+    const p = await browser.newPage();
+    await p.setViewport({ width: 900, height: 800, ...(as.touch ? { isMobile: true, hasTouch: true } : {}) });
+    await p.evaluateOnNewDocument((name, languages) => {
+      Object.defineProperty(navigator, "platform", { get: () => name });
+      if (languages) Object.defineProperty(navigator, "languages", { get: () => languages });
+    }, platform, as.languages || null);
+    p.on("pageerror", (e) => errors.push("pageerror: " + e.message));
+    p.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text()); });
+    return p;
+  };
+  let page = await open("Linux x86_64");            // the helpers below act on whichever page this names
   const presence = () => page.evaluate(() => document.body.dataset.presence);
   const until = (p, ms = 8000) => page.waitForFunction((want) => document.body.dataset.presence === want, { timeout: ms }, p);
   const say = async (text) => { await page.click("#box"); await page.keyboard.type(text); await page.keyboard.press("Enter"); };
@@ -172,7 +191,7 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
       [await bound(), (await get(spy + "/settings-file")).ptt]);
 
     await rebind(() => page.keyboard.press("AltRight"));
-    check("a modifier on its own can be the key", /^Right (Alt|Option)$/.test(await bound()), await bound());
+    check("a modifier on its own can be the key", (await bound()) === "Right Alt", await bound());
     check("holding it talks", (await hold(["AltRight"])) && (await ears()).length === 4, await ears());
     await until("listening");
     await page.keyboard.down("AltRight"); await until("hearing", 4000); await pause(500);
@@ -281,6 +300,130 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
     check("and still talks", (await hold(["KeyV"])) && (await page.$eval("#box", (b) => b.value)) === "back again", await page.$eval("#box", (b) => b.value));
     await choose(THEME || "plain");
     check("choosing the first look again undoes it", await worn() === (THEME || "plain"), await worn());
+
+    // 7. the key nobody chose — and the Mac, where Ctrl+Space belongs to macOS
+    const stored = () => get(spy + "/settings-file");
+    const bindnote = () => page.$eval("#bindnote", (n) => n.textContent);
+    const offered = () => page.$eval("#unbind", (n) => !n.hidden);
+    if (await page.$eval("#settings", (n) => n.hidden)) await page.click("#talkset");
+    check("a chosen key can be given back", await offered());
+    await page.click("#unbind"); await pause(300);
+    check("the deck's own key is back", (await bound()) === "Ctrl + Space" && !(await offered()), [await bound(), await offered()]);
+    check("and is not written down as anybody's choice", (await stored()).ptt === undefined && (await stored()).ptt_release === "fill", await stored());
+    await page.click("#setdone");
+
+    const first = page;
+    page = await open("MacIntel");
+    await page.goto(base + "/");
+    await until("listening");
+    check("on a Mac the key nobody chose is the right-hand Option key", (await hint()) === "hold Right Option to talk", await hint());
+    await page.evaluate(() => {
+      const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      window.__opened = 0;
+      navigator.mediaDevices.getUserMedia = (c) => { window.__opened++; return real(c); };
+    });
+    const opened = () => page.evaluate(() => window.__opened);
+    let n = (await ears()).length;
+    await page.$eval("#box", (b) => b.blur());
+    check("holding it talks", (await hold(["AltRight"])) && (await ears()).length === n + 1 && (await opened()) === 1, [await ears(), await opened()]);
+    await page.$eval("#box", (b) => { b.value = ""; });
+    await page.click("#box");
+    for (const key of ["KeyL", "KeyE", "Digit7"]) {                      // Option+L is @ on a German keyboard
+      await page.keyboard.down("AltRight"); await pause(40);
+      await page.keyboard.press(key); await page.keyboard.up("AltRight"); await pause(120);
+    }
+    await pause(500);
+    check("typing with Option never opens the microphone", (await opened()) === 1 && (await ears()).length === n + 1 && (await presence()) === "listening",
+      [await opened(), (await ears()).length - n, await presence()]);
+    await page.keyboard.down("AltRight"); await pause(60); await page.keyboard.up("AltRight"); await pause(400);
+    check("nor does a tap of it", (await opened()) === 1, await opened());
+    await page.$eval("#box", (b) => { b.value = ""; });
+
+    await rebind(async () => { await page.keyboard.down("Control"); await page.keyboard.press("Space"); await page.keyboard.up("Control"); });
+    check("Ctrl+Space can still be chosen there, in the Mac's name for it and with a word about macOS", (await bound()) === "Control + Space" && /macOS usually keeps/.test(await bindnote()), [await bound(), await bindnote()]);
+    check("a choice is written down as one, even when it is the usual key", (await stored()).ptt.code === "Space" && (await stored()).ptt_chosen === true, await stored());
+    await page.click("#unbind"); await pause(300);
+    check("given back, the Mac holds Right Option again", (await bound()) === "Right Option" && (await hint()) === "hold Right Option to talk" && !/macOS/.test(await bindnote()), [await bound(), await hint(), await bindnote()]);
+    await page.close();
+    page = first;
+    await page.reload();
+    await until("listening");
+    check("and a machine that is not a Mac holds Ctrl+Space", (await hint()) === "hold Ctrl + Space to talk", await hint());
+    await page.$eval("#box", (b) => b.blur());
+    n = (await ears()).length;
+    check("which talks there", (await hold(["Control", "Space"])) && (await ears()).length === n + 1, await ears());
+    await page.$eval("#box", (b) => { b.value = ""; });
+    check("with nothing said about a key the system leaves alone", (await bindnote()) === "", await bindnote());
+
+    // 7b. every machine reads the deck's one key in its own words
+    const system = () => page.evaluate(() => window.holon.state().system);
+    const linux = page;
+    page = await open("Win32");
+    await page.goto(base + "/");
+    await until("listening");
+    check("on Windows the key nobody chose is Ctrl+Space", (await system()) === "windows" && (await hint()) === "hold Ctrl + Space to talk", [await system(), await hint()]);
+    await page.$eval("#box", (b) => b.blur());
+    n = (await ears()).length;
+    check("which talks there too", (await hold(["Control", "Space"])) && (await ears()).length === n + 1, await ears());
+    await page.$eval("#box", (b) => { b.value = ""; });
+    await rebind(async () => { await page.keyboard.down("Alt"); await page.keyboard.press("Space"); await page.keyboard.up("Alt"); });
+    check("a key Windows keeps is chosen with a word about Windows", (await bound()) === "Alt + Space" && /^Windows usually keeps .* the window's menu/.test(await bindnote()), [await bound(), await bindnote()]);
+    await rebind(async () => { await page.keyboard.down("Meta"); await page.keyboard.press("KeyK"); await page.keyboard.up("Meta"); });
+    await pause(300);
+    check("Windows calls that key Win", (await bound()) === "Win + K" && /Win key/.test(await bindnote()), [await bound(), await bindnote()]);
+    const windows = page;
+
+    page = linux;                                     // the same stored key, on the other two
+    await page.reload();
+    await until("listening");
+    check("Linux calls it Super", (await system()) === "linux" && (await hint()) === "hold Super + K to talk" && (await bindnote()) === "", [await system(), await hint(), await bindnote()]);
+    page = await open("MacIntel");
+    await page.goto(base + "/");
+    await until("listening");
+    check("and a Mac calls it Command", (await system()) === "mac" && (await hint()) === "hold Command + K to talk", [await system(), await hint()]);
+    await rebind(() => page.keyboard.press("MetaLeft"));
+    await pause(300);
+    check("a key held alone is named by its side", (await bound()) === "Left Command" && /Held on its own/.test(await bindnote()), [await bound(), await bindnote()]);
+    await page.close();
+    page = windows;
+    await page.reload();
+    await until("listening");
+    check("the key Windows answers itself is said to be a poor choice there", (await bound()) === "Left Win" && /Start menu/.test(await bindnote()), [await bound(), await bindnote()]);
+    await page.click("#talkset");
+    await page.click("#unbind"); await pause(300);
+    await page.close();
+
+    // where Ctrl+Space is very often the input method's own key
+    page = await open("Linux x86_64", { languages: ["ja-JP", "en-US"] });
+    await page.goto(base + "/");
+    await until("listening");
+    await page.click("#talkset");
+    check("where an input method is likely, Ctrl+Space comes with a word about it", (await hint()) === "hold Ctrl + Space to talk" && /input method/.test(await bindnote()), [await hint(), await bindnote()]);
+    await page.close();
+
+    // a screen you touch has no key to hold
+    page = await open("Linux armv8l", { touch: true });
+    await page.goto(base + "/");
+    await until("listening");
+    check("on a touch screen the page offers the microphone, not a key", (await page.evaluate(() => window.holon.state().touch)) === true && (await hint()) === "hold the microphone to talk", await hint());
+    if (THEME === "yako") {
+      const sub = await page.$eval("#yk-sub", (n) => n.textContent).catch(() => "");
+      check("and so does the look", /hold here to talk/.test(sub) && !/Ctrl/.test(sub), sub);
+    }
+    await page.close();
+    page = linux;
+    await page.reload();
+    await until("listening");
+    check("the key is nobody's choice again", (await hint()) === "hold Ctrl + Space to talk" && (await stored()).ptt === undefined, [await hint(), await stored()]);
+
+    // 8. the page carries the deck's icon
+    const icons = await page.$$eval('link[rel="icon"]', (ns) => ns.map((n) => n.href));
+    const drawn32 = await page.evaluate(async (src) => {
+      const img = new Image(); img.src = src;
+      await img.decode();
+      return [img.naturalWidth, img.naturalHeight];
+    }, icons[0] || "/missing");
+    check("the page names its icon, and the picture loads under the page's policy", icons.length === 2 && drawn32[0] === 32 && drawn32[1] === 32, [icons, drawn32]);
 
     // The browser logs the one failed request the vanished-ears check causes on purpose.
     const unexpected = errors.filter((e) => !/status of 503/.test(e));

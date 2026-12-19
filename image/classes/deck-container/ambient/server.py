@@ -26,6 +26,8 @@ from this page itself, not from another site open in the same browser.
   GET  /voice       whether the deck has ears right now
   GET  /settings    interface settings (the talk key, what releasing it does,
                     the look)
+  GET  /icon-32.png, /icon-256.png   the deck's icon, for the tab or window
+                    the page is shown in
   PUT  /settings    change them
   POST /transcribe  a WAV recording in, {"text": ...} out
 
@@ -88,13 +90,19 @@ MAX_SETTINGS = 4096
 
 # The talk key is a KeyboardEvent.code plus the modifiers held with it. A
 # modifier on its own ("AltRight") is a binding too. Ctrl+Space is the
-# default because every keyboard has it and no browser claims it.
+# default because every keyboard has it and no browser claims it. macOS does,
+# though: there Ctrl+Space switches input sources and never reaches a page. So
+# the deck also says whether anybody chose the key (ptt_chosen); while nobody
+# has, the page on a Mac holds the right-hand Option key instead.
 DEFAULT_SETTINGS = {
     "ptt": {"code": "Space", "ctrl": True, "alt": False, "shift": False, "meta": False},
     "ptt_release": "send",   # "send": the utterance ships on release; "fill": it lands in the box
     "theme": PLAIN,          # or the name of a theme in themes/
+    "ptt_chosen": False,     # true once somebody picked the talk key
 }
 MODIFIERS = ("ctrl", "alt", "shift", "meta")
+# The page's icon: these two files and nothing else under icons/.
+ICONS = {"/icon-32.png": "holon-32.png", "/icon-256.png": "holon-256.png"}
 KEY_CODE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,31}")
 # On their own these keys already mean something on this page.
 RESERVED_BARE = {"Enter", "NumpadEnter", "Escape", "Tab", "Backspace", "Delete"}
@@ -222,7 +230,7 @@ def clean_settings(raw):
         if not isinstance(raw["theme"], str) or raw["theme"] not in themes():
             raise ValueError("this deck has no look by that name (it has: " + ", ".join(themes()) + ")")
         out["theme"] = raw["theme"]
-    if "ptt" in raw:
+    if raw.get("ptt") is not None:                # null: nobody's choice, the deck's default
         ptt = raw["ptt"]
         if not isinstance(ptt, dict) or not isinstance(ptt.get("code"), str):
             raise ValueError("the talk key needs a key code")
@@ -235,6 +243,11 @@ def clean_settings(raw):
         if code in RESERVED_BARE and not any(mods.values()):
             raise ValueError(f"{code} on its own is needed for typing — add a modifier, or pick another key")
         out["ptt"] = {"code": code, **mods}
+        # Decks from before this was recorded wrote the default down with
+        # every other change: Ctrl+Space with no word about who chose it is
+        # taken as nobody's choice.
+        chosen = raw.get("ptt_chosen")
+        out["ptt_chosen"] = chosen if isinstance(chosen, bool) else out["ptt"] != DEFAULT_SETTINGS["ptt"]
     if "ptt_release" in raw:
         if raw["ptt_release"] not in ("send", "fill"):
             raise ValueError('ptt_release is "send" or "fill"')
@@ -280,12 +293,21 @@ def change_settings(change):
     value. Returns the settings as stored. Raises ValueError or OSError."""
     if not isinstance(change, dict):
         raise ValueError("settings must be a JSON object")
+    # Whether the talk key was chosen follows from choosing one ("ptt": a
+    # key) or giving the choice back ("ptt": null); it is not sent.
+    change = {k: v for k, v in change.items() if k != "ptt_chosen"}
+    if "ptt" in change:
+        change["ptt_chosen"] = change["ptt"] is not None
     with SETTINGS_LOCK:
-        chosen = "theme" in change or read_json(SETTINGS_PATH).get("theme") in themes()
+        look_chosen = "theme" in change or read_json(SETTINGS_PATH).get("theme") in themes()
         settings = clean_settings({**load_settings(), **change})
-        # A look nobody has chosen is not written down: the deck's default
-        # (HOLON_THEME) keeps deciding it until somebody does.
-        save_settings(settings if chosen else {k: v for k, v in settings.items() if k != "theme"})
+        # What nobody has chosen is not written down, so the deck's defaults
+        # keep deciding it until somebody does: the look (HOLON_THEME), and
+        # the talk key (which differs by the system the page is opened on).
+        unchosen = set() if look_chosen else {"theme"}
+        if not settings["ptt_chosen"]:
+            unchosen |= {"ptt", "ptt_chosen"}
+        save_settings({k: v for k, v in settings.items() if k not in unchosen})
     return settings
 
 
@@ -429,6 +451,12 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, voice_status())
         elif path == "/settings":
             self._json(200, load_settings())
+        elif path in ICONS:
+            try:
+                with open(os.path.join(HERE, "icons", ICONS[path]), "rb") as f:
+                    self._send(200, "image/png", f.read(), cache="max-age=86400")
+            except OSError:
+                self._send(404, "text/plain; charset=utf-8", b"not found\n")
         else:
             self._send(404, "text/plain; charset=utf-8", b"not found\n")
 
@@ -521,8 +549,9 @@ class Handler(BaseHTTPRequestHandler):
         # One pass over the template: what is written in is never read again
         # for further marks.
         page = re.sub("|".join(re.escape(mark) for mark in fill), lambda m: fill[m.group(0)], page)
+        # img-src: the page's own icon. Nothing the mind writes becomes an <img>.
         csp = ("default-src 'none'; "
-               f"script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; "
+               f"script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src 'self'; "
                f"connect-src 'self' ws://{host}:{PRE_PORT}; "
                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         self._send(200, "text/html; charset=utf-8", page.encode("utf-8"), csp)
@@ -530,7 +559,7 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, status, obj):
         self._send(status, "application/json", json.dumps(obj).encode())
 
-    def _send(self, status, ctype, body, csp="default-src 'none'; frame-ancestors 'none'"):
+    def _send(self, status, ctype, body, csp="default-src 'none'; frame-ancestors 'none'", cache="no-store"):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
@@ -539,7 +568,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Permissions-Policy", "microphone=(self), camera=(), geolocation=()")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.end_headers()
         self.wfile.write(body)
 

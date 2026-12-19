@@ -2,23 +2,29 @@
 what it runs when it is clicked.
 
 Nothing here touches the real ~/Applications, a real app launcher or a real
-Start menu, and nothing opens a window: every run is given folders of its
-own, macOS is not told about the scratch app, `holon` is a script that
-writes down what it was asked, and so are the programs that would show a
-dialog. The Windows scripts are read by PowerShell's parser and run in
-their say-what-you-would-do mode when PowerShell 7 is here; they have not
-run on Windows."""
+Start menu, and nothing opens a window you could see: every run is given
+folders of its own, macOS is not told about the scratch app, `holon` is a
+script that writes down what it was asked, and so are the programs that
+would show a dialog. The Mac app's own window is compiled for real (where
+the Xcode command line tools are) and loads the dashboard in its web view
+behind a fully transparent window, with WebKit's stand-in microphone. The
+Windows scripts are read by PowerShell's parser and run in their
+say-what-you-would-do mode when PowerShell 7 is here; they have not run on
+Windows."""
 
+import json
 import os
 import plistlib
 import re
 import shutil
+import socket
 import stat
 import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.request
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -27,6 +33,9 @@ APP = os.path.join(ROOT, "app")
 ICONS = os.path.join(APP, "icons")
 BASH = "/bin/bash"
 PWSH = shutil.which("pwsh")
+# The Mac app's own window is a Swift program: compiled where a Mac can.
+SWIFT = (sys.platform == "darwin" and shutil.which("swiftc") is not None
+         and subprocess.run(["xcode-select", "-p"], capture_output=True).returncode == 0)
 PNG = b"\x89PNG\r\n\x1a\n"
 
 
@@ -142,9 +151,11 @@ class Installing(unittest.TestCase):
         self.apps = os.path.join(self.tmp, "Applications")
         self.share = os.path.join(self.tmp, "share")
         self.home = os.path.join(self.tmp, "dot-holon")
+        # The app as a script, which is what a Mac that cannot compile gets
+        # (and what every other system can check): OwnWindow has the other kind.
         self.env = {"PATH": os.environ["PATH"], "HOME": self.tmp, "HOLON_HOME": self.home,
                     "HOLON_APPS_DIR": self.apps, "XDG_DATA_HOME": self.share,
-                    "HOLON_APP_NO_REGISTER": "1", "HOLON_APP_QUIET": "1"}
+                    "HOLON_APP_NO_REGISTER": "1", "HOLON_APP_QUIET": "1", "HOLON_APP_NATIVE": "0"}
 
     def install(self, system, *args, **env):
         return subprocess.run([BASH, self.installer, *args], capture_output=True, text=True, timeout=60,
@@ -175,6 +186,9 @@ class Installing(unittest.TestCase):
                 open(os.path.join(ICONS, "holon.icns"), "rb") as b:
             self.assertEqual(a.read(), b.read())
         self.assertEqual(read(os.path.join(app, "Contents", "Resources", "holon-home")).strip(), self.repo)
+        self.assertEqual(read(os.path.join(app, "Contents", "Resources", "window")).strip(), "browser")   # so holon does not hand back to it
+        self.assertIn("in a browser window", r.stdout)
+        self.assertNotIn("NSMicrophoneUsageDescription", info)       # the browser asks for its own microphone
         program = os.path.join(app, "Contents", "MacOS", "holon")
         self.assertTrue(os.access(program, os.X_OK))
         if shutil.which("plutil"):
@@ -243,6 +257,7 @@ class Installing(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn(f"PLAN app=install os={'macos' if system == 'Darwin' else 'linux'} at={where} mode=window", r.stdout)
             self.assertFalse(os.path.exists(where))
+        self.assertIn("window=browser", self.install("Darwin", "--dry-run").stdout)   # which kind of app it would be
         self.assertFalse(os.path.exists(self.home))
         r = self.install("Plan9")
         self.assertEqual(r.returncode, 1)
@@ -341,6 +356,176 @@ class Installing(unittest.TestCase):
             self.assertEqual(r.returncode, 1)
             self.assertIn("cannot be reached from this WSL shell", r.stderr)
             self.assertIn("install-app.ps1", r.stderr)               # and the by-hand way
+
+
+def spare_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@unittest.skipUnless(SWIFT, "needs a Mac with the Xcode command line tools")
+class OwnWindow(unittest.TestCase):
+    """On a Mac the app is the deck's own window: a program in the Dock, not a
+    browser's window. Compiled once here, into folders of its own."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = os.path.realpath(tempfile.mkdtemp(prefix="holon-window-"))
+        cls.home = os.path.join(cls.tmp, "dot-holon")
+        cls.apps = os.path.join(cls.tmp, "Applications")
+        cls.cls_dir = os.path.join(cls.tmp, "class")
+        cls.port = spare_port()                               # nothing listens here: a deck that is down
+        os.makedirs(os.path.join(cls.cls_dir, ".build"))
+        with open(os.path.join(cls.cls_dir, ".build", ".env"), "w") as f:
+            f.write(f"COMPOSE_FILE=compose.yaml\nAMBIENT_PORT={cls.port}\n")
+        cls.env = {"PATH": os.environ["PATH"], "HOME": cls.tmp, "HOLON_HOME": cls.home, "HOLON_APPS_DIR": cls.apps,
+                   "HOLON_CLASS_DIR": cls.cls_dir, "HOLON_APP_NO_REGISTER": "1"}
+        cls.installer = os.path.join(APP, "install-app.sh")
+        cls.installed = subprocess.run([BASH, cls.installer], capture_output=True, text=True, timeout=300, env=cls.env)
+        cls.app = os.path.join(cls.apps, "Holon.app")
+        cls.program = os.path.join(cls.app, "Contents", "MacOS", "holon")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def ask(self, *args, timeout=60, **env):
+        return subprocess.run([self.program, *args], capture_output=True, text=True, timeout=timeout, env={**self.env, **env})
+
+    def builds(self, home=None):
+        return sorted(n for n in os.listdir(os.path.join(home or self.home, "app-build")) if n.startswith("holon-window-"))
+
+    def test_the_app_is_the_window_itself(self):
+        r = self.installed
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("in a window of its own", r.stdout)
+        self.assertIn("microphone", r.stdout)                                     # what macOS will ask, said beforehand
+        self.assertEqual(read(os.path.join(self.app, "Contents", "Resources", "window")).strip(), "native")
+        self.assertEqual(read(os.path.join(self.app, "Contents", "Resources", "holon-home")).strip(), ROOT)
+        with open(self.program, "rb") as f:
+            self.assertIn(f.read(4), (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"), "the app's program is not a compiled one")
+        with open(os.path.join(self.app, "Contents", "Info.plist"), "rb") as f:
+            info = plistlib.load(f)
+        self.assertEqual((info["CFBundleExecutable"], info["CFBundleIdentifier"], info["CFBundleIconFile"]),
+                         ("holon", "org.holon.deck", "AppIcon"))
+        self.assertIn("talk key", info["NSMicrophoneUsageDescription"])           # without it macOS ends the app at the first word
+        self.assertIs(info["NSAppTransportSecurity"]["NSAllowsLocalNetworking"], True)   # the deck is plain http on this machine
+        self.assertNotIn("LSArchitecturePriority", info)
+        # Signed as a whole, so macOS knows the app the microphone was allowed for.
+        r = subprocess.run(["codesign", "--verify", "--strict", self.app], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("window=native", subprocess.run([BASH, self.installer, "--dry-run"], capture_output=True, text=True,
+                                                      env=self.env).stdout)
+
+    def test_it_knows_where_holon_is_and_how_it_is_to_open(self):
+        r = self.ask("--where")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(f"holon: {ROOT}\n", r.stdout)
+        self.assertIn(f"launcher: {ROOT}/holon (found)", r.stdout)
+        self.assertIn(f"page: http://127.0.0.1:{self.port}/\n", r.stdout)         # the port the deck's installer wrote down
+        self.assertIn("opens: fullscreen", r.stdout)
+        # Asked for now, or as `holon app --window` left it.
+        self.assertIn("opens: window", self.ask("--where", "--window").stdout)
+        self.assertEqual(subprocess.run([BASH, self.installer, "--kiosk", "--quiet"], env=self.env).returncode, 0)
+        self.assertIn("opens: kiosk", self.ask("--where").stdout)
+        self.assertIn("opens: tab", self.ask("--where", "--tab").stdout)
+        os.unlink(os.path.join(self.home, "app-mode"))
+        # A look for one opening; a name that is not one is not put in an address.
+        self.assertIn(f"page: http://127.0.0.1:{self.port}/?theme=plain\n", self.ask("--where", "--theme", "plain").stdout)
+        self.assertIn(f"page: http://127.0.0.1:{self.port}/\n", self.ask("--where", "--theme", "a b&c").stdout)
+        # An app whose holon is gone says so, and is not well.
+        r = self.ask("--where", HOLON_ROOT=os.path.join(self.tmp, "nowhere"))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("(missing)", r.stdout)
+
+    def test_a_refresh_builds_nothing_and_removing_takes_the_build_away(self):
+        before = self.builds()
+        self.assertEqual(len(before), 1, before)
+        built = os.path.join(self.home, "app-build", before[0])
+        stamp = os.stat(built).st_mtime_ns
+        # The deck's installer refreshes the icon every time it runs: that must cost nothing.
+        home, apps = os.path.join(self.tmp, "dot-holon-2"), os.path.join(self.tmp, "Applications-2")
+        shutil.copytree(self.home, home)
+        env = {**self.env, "HOLON_HOME": home, "HOLON_APPS_DIR": apps}
+        r = subprocess.run([BASH, self.installer], capture_output=True, text=True, timeout=120, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("building", r.stdout)
+        self.assertEqual(self.builds(home), before)
+        self.assertEqual(os.stat(built).st_mtime_ns, stamp)
+        with open(os.path.join(apps, "Holon.app", "Contents", "MacOS", "holon"), "rb") as a, open(self.program, "rb") as b:
+            self.assertEqual(a.read(), b.read())
+        # An older build is not kept beside a newer one — and --remove leaves none.
+        r = subprocess.run([BASH, self.installer, "--remove"], capture_output=True, text=True, timeout=60, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(apps, "Holon.app")))
+        self.assertFalse(os.path.exists(os.path.join(home, "app-build")))
+
+    def test_it_brings_the_deck_up_in_holons_own_words(self):
+        # What the app does before it shows the page, run with no window.
+        fake = os.path.join(self.tmp, "fake holon")
+        said = os.path.join(self.tmp, "start.asked")
+        script(os.path.join(fake, "holon"),
+               f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{said}"\necho "PATH=$PATH" >> "{said}"\n'
+               'echo "[holon] the deck is down — starting it ..."\n'
+               'echo "[holon] Docker is not running. Start it, then run holon again." >&2\nexit "${FAKE_HOLON_CODE:-1}"\n')
+        r = self.ask("--bring-up", HOLON_ROOT=fake, PATH="/bin")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.splitlines()[:2], ["the deck is down — starting it ...",
+                                                     "Docker is not running. Start it, then run holon again."])
+        self.assertIn("could not: the deck is down", r.stdout)                    # the reason, for the dialog
+        asked = read(said).splitlines()
+        self.assertEqual(asked[0], "start")                                       # up, and nothing opened: the app is the window
+        self.assertIn(":/usr/bin", asked[1])                                      # an icon's short PATH, widened to find Docker
+        self.assertIn("Docker is not running", read(os.path.join(self.home, "logs", "app.log")))
+        self.assertEqual(self.ask("--bring-up", HOLON_ROOT=fake, FAKE_HOLON_CODE="0").returncode, 0)
+        r = self.ask("--bring-up", HOLON_ROOT=os.path.join(self.tmp, "nowhere"))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Holon is no longer at", r.stdout)
+        self.assertIn("Run its installer again", r.stdout)
+
+    @unittest.skipUnless(SWIFT and subprocess.run(["launchctl", "managername"], capture_output=True, text=True).stdout.strip() == "Aqua",
+                         "needs a Mac desktop session")
+    def test_the_page_works_in_the_apps_own_web_view(self):
+        """The dashboard had only ever met Chromium. Here it is loaded by
+        the app's web view (WebKit) against a stand-in harness and ears,
+        and the talk key is held the way a keyboard holds it."""
+        env = subprocess.Popen([sys.executable, os.path.join(HERE, "browser", "dashboard_env.py")],
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.addCleanup(env.stdout.close)
+        self.addCleanup(env.wait, 5)
+        self.addCleanup(env.terminate)
+        ports = json.loads(env.stdout.readline())
+        base, spy = f"http://127.0.0.1:{ports['ambient']}", f"http://127.0.0.1:{ports['spy']}"
+
+        def get(url):
+            with urllib.request.urlopen(url, timeout=5) as resp:
+                return json.loads(resp.read().decode())
+
+        out = os.path.join(self.tmp, "probe.json")
+        r = self.ask("--probe", out, "--url", base + "/", "--talk", "--hold", "2.2", timeout=120)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        report = json.loads(read(out))
+        self.assertNotIn("failure", report)
+        page, talk = report["page"], report["talk"]
+        self.assertEqual(report["errors"], [])                                    # nothing thrown, nothing the page's policy refused
+        self.assertEqual((page["presence"], page["look"]), ("listening", "yako"))  # it reached the harness, dressed
+        self.assertTrue(page["secure"] and page["mediaDevices"] and page["recorder"] and page["audioContext"], page)
+        self.assertTrue(page["icon"].endswith("/icon-32.png"))
+        # macOS keeps Ctrl+Space, so the key nobody chose is the right-hand Option key here …
+        self.assertEqual(page["hint"], "hold Right Option to talk")
+        # … which arrives at the page as that key, going down and coming up,
+        self.assertEqual(talk["keys"], ["keydown AltRight alt", "keyup AltRight"])
+        # and the app answers for the microphone, for the deck's page.
+        self.assertEqual(report["microphoneAskedOf"], base)
+        self.assertTrue(any("hearing you" in h for h in talk["hints"]), talk["hints"])
+        self.assertEqual((talk["state"], talk["hints"][-1]), ("idle", "hold Right Option to talk"))
+        heard = get(spy + "/ears")
+        self.assertEqual(len(heard), 1, heard)
+        self.assertEqual((heard[0]["rate"], heard[0]["channels"], heard[0]["bits"]), (16000, 1, 16))
+        self.assertGreater(heard[0]["seconds"], 0.4)
+        self.assertGreater(heard[0]["peak"], 0.05)                                # sound, not silence
+        self.assertIn("list the files here", [m.get("content") for m in get(spy) if m.get("type") == "message"])
 
 
 class Clicking(unittest.TestCase):
@@ -442,15 +627,29 @@ class WindowsScripts(unittest.TestCase):
     can be checked from here is."""
 
     FILES = [os.path.join(APP, "windows", name) for name in ("holon-app.ps1", "install-app.ps1")]
+    # What a Windows machine runs to try them for real (.github/workflows/windows-icon.yml).
+    CHECK = os.path.join(HERE, "windows", "icon.ps1")
 
     def test_they_are_ascii_and_say_they_are_untried(self):
-        for path in self.FILES:
+        for path in self.FILES + [self.CHECK]:
             with open(path, "rb") as f:
                 data = f.read()
             # Windows PowerShell 5.1 reads a file with no byte-order mark as ANSI.
             self.assertTrue(all(b < 128 for b in data), path)
-            self.assertIn(b"NOT YET RUN ON A REAL WINDOWS MACHINE", data, path)
             self.assertIn(b"Windows PowerShell 5.1 compatible", data, path)
+            if path != self.CHECK:
+                self.assertIn(b"NOT YET RUN ON A REAL WINDOWS MACHINE", data, path)
+
+    def test_a_windows_machine_is_asked_to_try_them(self):
+        with open(os.path.join(ROOT, ".github", "workflows", "windows-icon.yml")) as f:
+            flow = f.read()
+        self.assertIn("runs-on: windows-latest", flow)
+        self.assertIn("shell: powershell ", flow)                     # 5.1, not pwsh: what the shortcut runs
+        self.assertIn("tests\\windows\\icon.ps1", flow)
+        with open(self.CHECK) as f:
+            check = f.read()
+        for name in ("install-app.ps1", "holon-app.ps1", "Holon.lnk", "-Remove"):
+            self.assertIn(name, check)
 
     @unittest.skipUnless(PWSH, "needs PowerShell 7 (pwsh)")
     def test_they_parse_and_use_nothing_newer_than_windows_powershell(self):
@@ -474,9 +673,9 @@ Write-Output "checked $($args.Count)"
 exit $bad
 ''')
         self.addCleanup(shutil.rmtree, os.path.dirname(check), ignore_errors=True)
-        r = subprocess.run([PWSH, "-NoProfile", "-File", check, *self.FILES], capture_output=True, text=True, timeout=120)
+        r = subprocess.run([PWSH, "-NoProfile", "-File", check, *self.FILES, self.CHECK], capture_output=True, text=True, timeout=120)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("checked 2", r.stdout)
+        self.assertIn("checked 3", r.stdout)
 
     def plan(self, name, *args, **env):
         clean = {k: v for k, v in os.environ.items() if k not in ("HOLON_BROWSER", "HOLON_HOME")}

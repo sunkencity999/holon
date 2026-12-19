@@ -1,0 +1,40 @@
+# The deck's Start menu icon, run on a real Windows machine.
+#
+# Everything else in holon is checked from a Mac or a Linux container
+# (docs/STATUS.md). Windows is the one system those cannot stand in for, so
+# this runs the Windows half where it belongs: tests/windows/icon.ps1 puts
+# the icon in place with Windows PowerShell 5.1, has Windows load it, opens
+# the shortcut the way a click does, and takes it all away again.
+#
+# Not covered: WSL (the deck here is the dashboard alone, already answering).
+name: windows icon
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "image/classes/deck-container/ambient/**"
+      - "tests/windows/**"
+      - ".github/workflows/windows-icon.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-icon-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  icon:
+    name: the Start menu icon, on Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put the icon in place, click it, take it away
+        shell: powershell          # Windows PowerShell 5.1: what the shortcut itself runs
+        run: |
+          & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File tests\windows\icon.ps1
+          exit $LASTEXITCODE

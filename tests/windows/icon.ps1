@@ -1,0 +1,247 @@
+# icon.ps1 - the deck's Start menu icon, run for real on a Windows machine.
+#
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tests\windows\icon.ps1
+#
+# What it does, on the machine it runs on (meant for a throwaway one, such as
+# a GitHub Actions Windows runner - it writes to the real Start menu, Desktop
+# and %LOCALAPPDATA%\Holon, and takes all of it away again):
+#
+#   1. starts the deck's dashboard (ambient/server.py) with nothing behind it
+#   2. runs app\windows\install-app.ps1, as `holon app` would from WSL
+#   3. reads the two shortcuts back, and has Windows load the icon they name
+#   4. opens the Start menu shortcut, as a click does, and looks for the
+#      deck's window; opens it again and expects no second window
+#   5. asks a browser what the page calls the talk key on Windows
+#   6. removes the icon again
+#
+# NOT COVERED: WSL. The deck here already answers, so the path that starts it
+# through wsl.exe (and Docker Desktop) is not taken.
+#
+# Windows PowerShell 5.1 compatible, ASCII only. Exit: the number of failed checks.
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$script:failed = 0
+function Check {
+    param([string]$Name, [bool]$Ok, $Detail = '')
+    if ($Ok) { Write-Host ('  ok   ' + $Name) }
+    else { $script:failed++; Write-Host ('  FAIL ' + $Name + '  -> ' + $Detail) }
+}
+function Note { param([string]$Text) Write-Host ('       ' + $Text) }
+function Wait-For {
+    param([scriptblock]$Test, [int]$Seconds = 30)
+    $until = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $until) {
+        $got = & $Test
+        if ($got) { return $got }
+        Start-Sleep -Milliseconds 500
+    }
+    return $null
+}
+
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$port = 7750
+$base = "http://127.0.0.1:$port"
+$scratch = Join-Path ([System.IO.Path]::GetTempPath()) ('holon-icon-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Path $scratch -Force | Out-Null
+$installDir = Join-Path $env:LOCALAPPDATA 'Holon'
+$profileDir = Join-Path $installDir 'browser'
+$logFile = Join-Path (Join-Path $installDir 'logs') 'app.log'
+$menuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'Holon.lnk'
+$deskDir = [Environment]::GetFolderPath('DesktopDirectory')
+$deskLink = $null
+if ($deskDir) { $deskLink = Join-Path $deskDir 'Holon.lnk' }
+$powershellExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+
+Write-Host ("Windows PowerShell {0} on {1}" -f $PSVersionTable.PSVersion, [Environment]::OSVersion.VersionString)
+Write-Host ''
+Write-Host 'the deck'
+
+# The browser processes that hold the deck's own profile (not their helpers).
+function Get-DeckBrowsers {
+    @(Get-CimInstance Win32_Process | Where-Object {
+        $_.CommandLine -and $_.CommandLine.Contains($profileDir) -and ($_.CommandLine -notmatch '--type=')
+    })
+}
+# install-app.ps1 in a Windows PowerShell of its own, as from WSL. What a
+# native program writes to its error stream must not end this script.
+function Invoke-Installer {
+    $before = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $said = @(& $powershellExe -NoProfile -ExecutionPolicy Bypass -File $installer @args 2>&1 | ForEach-Object { "$_" })
+        $script:installerExit = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $before
+    }
+    foreach ($line in $said) { Note $line }
+}
+function Read-Log {
+    if (Test-Path -LiteralPath $logFile) { return @(Get-Content -LiteralPath $logFile) }
+    return @()
+}
+
+$deck = $null
+$installer = Join-Path $root 'app\windows\install-app.ps1'
+$script:installerExit = -1
+try {
+    # 1. a deck to open
+    $python = (Get-Command python -ErrorAction SilentlyContinue)
+    if (-not $python) { $python = (Get-Command python3 -ErrorAction SilentlyContinue) }
+    Check 'Python is here to run the dashboard' ($null -ne $python) 'neither python nor python3 on PATH'
+    if (-not $python) { exit $script:failed }
+    $env:AMBIENT_PORT = "$port"
+    $env:AMBIENT_BIND = '127.0.0.1'
+    $env:AMBIENT_HARNESS = 'http://127.0.0.1:1'
+    $env:HOLON_TOKEN_FILE = Join-Path $scratch 'no-token'
+    $env:HOLON_IDENTITY_FILE = Join-Path $scratch 'no-identity'
+    $env:HOLON_SETTINGS_FILE = Join-Path $scratch 'settings.json'
+    $env:HOLON_STT_URL = ''
+    Remove-Item Env:HOLON_THEME -ErrorAction SilentlyContinue
+    $server = Join-Path $root 'image\classes\deck-container\ambient\server.py'
+    $deck = Start-Process -FilePath $python.Source -ArgumentList ('"' + $server + '"') -PassThru -WindowStyle Hidden `
+        -RedirectStandardOutput (Join-Path $scratch 'deck.out') -RedirectStandardError (Join-Path $scratch 'deck.err')
+    $up = Wait-For -Seconds 30 -Test {
+        try { return ((Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 -Uri "$base/identity").StatusCode -eq 200) } catch { return $false }
+    }
+    $deckErr = ''
+    if (-not $up -and (Test-Path -LiteralPath (Join-Path $scratch 'deck.err'))) { $deckErr = (Get-Content -LiteralPath (Join-Path $scratch 'deck.err') -Raw) }
+    Check 'the dashboard runs on Windows and answers' ([bool]$up) $deckErr
+    if (-not $up) { exit $script:failed }
+    $icon = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 -Uri "$base/icon-32.png"
+    Check 'and serves the deck''s icon to the page' (($icon.StatusCode -eq 200) -and ("$($icon.Headers['Content-Type'])" -match 'image/png')) "$($icon.StatusCode) $($icon.Headers['Content-Type'])"
+
+    # 2. the installer, as `holon app` runs it from WSL
+    Write-Host ''
+    Write-Host 'the icon'
+    Invoke-Installer -HolonPath '/home/runner/holon/holon' -Port $port -Mode window
+    Check 'install-app.ps1 puts the icon in place' ($script:installerExit -eq 0) "exit $($script:installerExit)"
+
+    # 3. what it wrote
+    $shell = New-Object -ComObject WScript.Shell
+    $links = @($menuLink)
+    if ($deskLink) { $links += $deskLink }
+    foreach ($link in $links) {
+        $there = Test-Path -LiteralPath $link
+        Check ("a shortcut is at $link") $there 'missing'
+        if (-not $there) { continue }
+        $lnk = $shell.CreateShortcut($link)
+        $iconFile = ($lnk.IconLocation -split ',')[0]
+        Check '  it runs Windows PowerShell, hidden' ((Test-Path -LiteralPath $lnk.TargetPath) -and ($lnk.TargetPath -match 'powershell\.exe$') -and ($lnk.WindowStyle -eq 7) -and ($lnk.Arguments -match '-WindowStyle Hidden')) "$($lnk.TargetPath) style=$($lnk.WindowStyle)"
+        Check '  with the script, where holon is, the port and the way to open' (($lnk.Arguments -match [regex]::Escape('-File "' + (Join-Path $installDir 'holon-app.ps1') + '"')) -and ($lnk.Arguments -match '-HolonPath "/home/runner/holon/holon" -Port 7750 -Mode window')) $lnk.Arguments
+        Check '  and names an icon file that is there' (Test-Path -LiteralPath $iconFile) $lnk.IconLocation
+    }
+    Check 'the script the shortcut runs was copied beside it' (Test-Path -LiteralPath (Join-Path $installDir 'holon-app.ps1')) $installDir
+
+    # Windows' own loader, at the sizes the Start menu, the taskbar and a large tile ask for.
+    Add-Type -AssemblyName System.Drawing
+    Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class HolonIconCheck {
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern IntPtr LoadImage(IntPtr inst, string name, uint type, int cx, int cy, uint load);
+  [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+  public static int Width(string path, int size) {
+    IntPtr h = LoadImage(IntPtr.Zero, path, 1, size, size, 0x10);
+    if (h == IntPtr.Zero) return 0;
+    try { using (var icon = System.Drawing.Icon.FromHandle(h)) { return icon.Width; } }
+    finally { DestroyIcon(h); }
+  }
+}
+'@ -ReferencedAssemblies System.Drawing
+    $ico = Join-Path $installDir 'holon.ico'
+    $sizes = @(16, 24, 32, 48, 256 | ForEach-Object { [HolonIconCheck]::Width($ico, $_) })
+    Check 'Windows loads the icon at 16, 24, 32, 48 and 256 px' (($sizes -join ',') -eq '16,24,32,48,256') ($sizes -join ',')
+    $shown = $null
+    try { $shown = [System.Drawing.Icon]::ExtractAssociatedIcon($ico) } catch { }
+    Check 'and gives a picture for it' ($null -ne $shown) 'ExtractAssociatedIcon gave nothing'
+
+    # 4. the click
+    Write-Host ''
+    Write-Host 'the click'
+    Check 'no window of the deck is open yet' (@(Get-DeckBrowsers).Count -eq 0) @(Get-DeckBrowsers).Count
+    Start-Process -FilePath $menuLink
+    $first = Wait-For -Seconds 90 -Test { $b = @(Get-DeckBrowsers); if ($b.Count -gt 0) { return $b[0] } }
+    Check 'the shortcut starts a browser on the deck''s own profile' ($null -ne $first) ((Read-Log) -join ' | ')
+    if ($first) {
+        $cmd = $first.CommandLine
+        Note ('browser: ' + $first.Name)
+        Check '  as an app window on the deck''s page' ($cmd.Contains("--app=$base/")) $cmd
+        Check '  in a window, as the shortcut was installed' (($cmd -notmatch '--start-fullscreen') -and ($cmd -notmatch '--kiosk')) $cmd
+        $window = Wait-For -Seconds 60 -Test {
+            foreach ($b in Get-DeckBrowsers) {
+                $p = Get-Process -Id $b.ProcessId -ErrorAction SilentlyContinue
+                if ($p -and $p.MainWindowHandle -ne [IntPtr]::Zero -and $p.MainWindowTitle) { return $p }
+            }
+        }
+        Check '  and a window is on the screen' ($null -ne $window) 'no browser process of the deck has a window with a title'
+        if ($window) {
+            Note ('window title: ' + $window.MainWindowTitle)
+            Check '  showing the deck''s page' ($window.MainWindowTitle -match '(?i)holon|deck|127\.0\.0\.1') $window.MainWindowTitle
+        }
+        $opened = Wait-For -Seconds 20 -Test { @(Read-Log | Where-Object { $_ -match 'open window: ' }).Count -ge 1 }
+        Check '  the click is in the log' ((@(Read-Log | Where-Object { $_ -match 'open: mode=window port=7750' }).Count -ge 1) -and [bool]$opened) ((Read-Log) -join ' | ')
+
+        # again: one window is enough
+        Start-Process -FilePath $menuLink
+        $again = Wait-For -Seconds 60 -Test { @(Read-Log | Where-Object { $_ -match 'open window: ' }).Count -ge 2 }
+        $lines = @(Read-Log | Where-Object { $_ -match 'open window: ' })
+        $last = ''
+        if ($lines.Count -gt 0) { $last = $lines[$lines.Count - 1] }
+        Note ('second click: ' + $last)
+        Check 'a second click finds the open window' ([bool]$again -and ($last -match 'open window: (focused|found)')) ($lines -join ' | ')
+        Check '  and brings it forward' ($last -match 'open window: focused') $last
+        Start-Sleep -Seconds 3
+        Check '  and opens no second one' (@(Get-DeckBrowsers).Count -eq 1) @(Get-DeckBrowsers).Count
+    }
+
+    # 5. the page, in a browser on Windows: what it calls the key nobody chose
+    Write-Host ''
+    Write-Host 'the page'
+    $chrome = $null
+    foreach ($candidate in @((Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'),
+                             (Join-Path ${env:ProgramFiles(x86)} 'Google\Chrome\Application\chrome.exe'),
+                             (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'),
+                             (Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe'))) {
+        if ((-not $chrome) -and $candidate -and (Test-Path -LiteralPath $candidate)) { $chrome = $candidate }
+    }
+    Check 'a Chromium-family browser is installed' ($null -ne $chrome) 'neither Chrome nor Edge'
+    if ($chrome) {
+        $dom = Join-Path $scratch 'page.html'
+        $flags = @('--headless=new', '--disable-gpu', '--no-first-run', ('--user-data-dir="' + (Join-Path $scratch 'headless') + '"'),
+                   '--virtual-time-budget=8000', '--dump-dom', "$base/")
+        $run = Start-Process -FilePath $chrome -ArgumentList $flags -PassThru -WindowStyle Hidden -RedirectStandardOutput $dom -RedirectStandardError (Join-Path $scratch 'page.err')
+        if (-not $run.WaitForExit(90000)) { try { $run.Kill() } catch { } }
+        $html = ''
+        if (Test-Path -LiteralPath $dom) { $html = [System.IO.File]::ReadAllText($dom) }
+        $bind = ''
+        if ($html -match '(?s)<[a-z]+[^>]*\bid="bind"[^>]*>(.*?)</(span|div|b|strong|p)>') { $bind = ($Matches[1] -replace '<[^>]+>', '') }
+        Note ('the key, as the page names it: ' + $bind)
+        Check 'on Windows the key nobody chose is Ctrl + Space' ($bind -eq 'Ctrl + Space') ("$bind (page: $($html.Length) chars)")
+        Check 'and the page carries the deck''s icon' ($html -match '<link rel="icon"[^>]*href="/icon-32\.png"') 'no icon link in the page'
+    }
+
+    # 6. take it away again
+    Write-Host ''
+    Write-Host 'removing'
+    foreach ($b in Get-DeckBrowsers) { try { Stop-Process -Id $b.ProcessId -Force } catch { } }
+    Invoke-Installer -Remove
+    $left = @($links | Where-Object { Test-Path -LiteralPath $_ })
+    Check 'install-app.ps1 -Remove takes the shortcuts away' (($script:installerExit -eq 0) -and ($left.Count -eq 0)) "exit $($script:installerExit), left: $($left -join ';')"
+    Check 'and the files it copied' (-not (Test-Path -LiteralPath (Join-Path $installDir 'holon-app.ps1')) -and -not (Test-Path -LiteralPath $ico)) $installDir
+} catch {
+    Check 'the run completed' $false ("$_" + ' @ ' + $_.InvocationInfo.PositionMessage)
+} finally {
+    foreach ($b in Get-DeckBrowsers) { try { Stop-Process -Id $b.ProcessId -Force } catch { } }
+    if ($deck -and -not $deck.HasExited) { try { Stop-Process -Id $deck.Id -Force } catch { } }
+    if (Test-Path -LiteralPath $logFile) {
+        Write-Host ''
+        Write-Host 'the app''s log'
+        foreach ($line in Read-Log) { Note $line }
+    }
+}
+
+Write-Host ''
+if ($script:failed) { Write-Host "$($script:failed) FAILED" } else { Write-Host 'all checks passed' }
+exit $script:failed

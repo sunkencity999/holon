@@ -2,7 +2,10 @@
 # ─────────────────────────────────────────────────────────────────────
 # install-app.sh — put the deck's icon among this machine's apps.
 #
-#   macOS    ~/Applications/Holon.app         (Launchpad, Spotlight, the Dock)
+#   macOS    ~/Applications/Holon.app         (Launchpad, Spotlight, the Dock):
+#                                             the deck in a window of its own
+#                                             under its own Dock icon, when this
+#                                             Mac can compile it (see below)
 #   Linux    "Holon" in the app launcher      (~/.local/share/applications,
 #                                              ~/.local/share/icons/hicolor)
 #   Windows  Start menu and Desktop "Holon"   (from WSL, through PowerShell;
@@ -11,6 +14,12 @@
 # The icon does what `holon` does: brings the deck up if it is down, opens
 # it in a window of its own, and if that window is already open brings it
 # to the front.
+#
+# On a Mac that window is the app's own (app/macos/holon-window.swift, a
+# WebKit window): Holon is then a program in the Dock and the app switcher,
+# not a browser's window. It is compiled here, once per version of its
+# source, which needs the Xcode command line tools (xcode-select --install).
+# Without them the app is a script that opens the deck in a browser window.
 #
 #   install-app.sh               install or refresh
 #   install-app.sh --window      … and have the icon open the deck in a window
@@ -30,6 +39,7 @@
 #   XDG_DATA_HOME            Linux: default ~/.local/share
 #   HOLON_APP_OS             Darwin | Linux | WSL: write that system's files
 #   HOLON_APP_NO_REGISTER=1  macOS: do not tell the system about the app
+#   HOLON_APP_NATIVE=0       macOS: the script app, even where the window could be compiled
 #   HOLON_POWERSHELL         WSL: the Windows PowerShell to hand over to
 #   AMBIENT_PORT             the dashboard's port, when no deck is built yet
 #   HOLON_HOME               ~/.holon
@@ -111,8 +121,41 @@ register_app() {
 # A string as the text of an XML element.
 xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 
+# The app's own window is a small Swift program. Can this Mac compile it?
+# (xcode-select, not `command -v swiftc`: the swiftc in /usr/bin is a stand-in
+# that opens an install dialog.)
+NATIVE_SRC="$HERE/macos/holon-window.swift"
+NATIVE_DIR="$HOLON_HOME/app-build"
+NATIVE=""
+native_possible() {
+  [[ "${HOLON_APP_NATIVE:-1}" != "0" && "$(uname -s)" == "Darwin" && -f "$NATIVE_SRC" ]] || return 1
+  xcode-select -p >/dev/null 2>&1 && command -v swiftc >/dev/null 2>&1
+}
+# Compile it, or find it compiled: one build per version of the source, kept
+# in ~/.holon/app-build, so a refresh (the deck's installer does one) costs
+# nothing. Sets NATIVE to the program.
+native_build() {
+  local sum built old
+  sum="$( { cat "$NATIVE_SRC"; uname -m; sw_vers -productVersion 2>/dev/null | cut -d. -f1; } | shasum -a 256 | cut -c1-16)"
+  [[ -n "$sum" ]] || return 1
+  built="$NATIVE_DIR/holon-window-$sum"
+  if [[ ! -x "$built" ]]; then
+    mkdir -p "$NATIVE_DIR" || return 1
+    say "building the deck's own window (once; under a minute) ..."
+    if ! swiftc -swift-version 5 -O -o "$built.new" "$NATIVE_SRC" -framework Cocoa -framework WebKit > "$NATIVE_DIR/build.log" 2>&1; then
+      rm -f "$built.new"
+      return 1
+    fi
+    mv "$built.new" "$built" || return 1
+    for old in "$NATIVE_DIR"/holon-window-*; do
+      [[ "$old" == "$built" || ! -f "$old" ]] || rm -f "$old"
+    done
+  fi
+  NATIVE="$built"
+}
+
 install_macos() {
-  local apps="${HOLON_APPS_DIR:-$HOME/Applications}" app
+  local apps="${HOLON_APPS_DIR:-$HOME/Applications}" app kind="browser"
   app="$apps/Holon.app"
   # Only an app this script wrote carries this file; nothing else is touched.
   local mark="$app/Contents/Resources/holon-home"
@@ -122,7 +165,7 @@ install_macos() {
     [[ -f "$mark" ]] || fail "$app was not put there by holon; it is left alone."
     if [[ $DRY_RUN -eq 1 ]]; then echo "PLAN app=remove os=macos at=$app"; return 0; fi
     register_app "$app" -u
-    rm -rf "$app"
+    rm -rf "$app" "$NATIVE_DIR"
     say "Holon.app is gone from $apps. (The deck itself is untouched; its window's browser profile stays in ~/.holon.)"
     return 0
   fi
@@ -131,16 +174,38 @@ install_macos() {
   if [[ -e "$app" && ! -f "$mark" ]]; then
     fail "$app is already there and was not put there by holon. Move it away, or set HOLON_APPS_DIR."
   fi
-  if [[ $DRY_RUN -eq 1 ]]; then echo "PLAN app=install os=macos at=$app mode=$MODE holon=$ROOT/holon"; return 0; fi
+  native_possible && kind="native"
+  if [[ $DRY_RUN -eq 1 ]]; then echo "PLAN app=install os=macos at=$app mode=$MODE holon=$ROOT/holon window=$kind"; return 0; fi
 
   mkdir -p "$apps" || fail "cannot create $apps"
+  if [[ "$kind" == "native" ]] && ! native_build; then
+    kind="browser"
+    say "the deck's own window did not compile (see $NATIVE_DIR/build.log) — the app opens it in a browser window instead."
+  fi
   rm -rf "$app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" || fail "cannot write $app"
   cp "$ICONS/holon.icns" "$app/Contents/Resources/AppIcon.icns"
   printf '%s\n' "$ROOT" > "$mark"
+  # Which kind of app this is: `holon` opens a native one instead of a browser.
+  printf '%s\n' "$kind" > "$app/Contents/Resources/window"
 
-  # LSArchitecturePriority: the program is a script, and without this an
-  # Apple Silicon Mac may take it for an Intel one and ask for Rosetta.
+  # What only one of the two kinds needs. The window: the microphone (asked
+  # of the person once, in these words), plain http to the deck on this
+  # machine, and a system new enough for WebKit to hand a page the
+  # microphone. The script: LSArchitecturePriority, without which an Apple
+  # Silicon Mac may take a script for an Intel program and ask for Rosetta.
+  local more
+  if [[ "$kind" == "native" ]]; then
+    more='  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>NSMicrophoneUsageDescription</key><string>Holon listens while you hold the talk key, and sends what you said to your deck.</string>
+  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+  <key>NSSupportsAutomaticTermination</key><false/>
+  <key>NSPrincipalClass</key><string>NSApplication</string>'
+  else
+    more='  <key>LSMinimumSystemVersion</key><string>10.15</string>
+  <key>LSArchitecturePriority</key><array><string>arm64</string><string>x86_64</string></array>'
+  fi
+
   cat > "$app/Contents/Info.plist" <<PLISTEOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -155,14 +220,27 @@ install_macos() {
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>
-  <key>LSMinimumSystemVersion</key><string>10.15</string>
-  <key>LSArchitecturePriority</key><array><string>arm64</string><string>x86_64</string></array>
+$more
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSHumanReadableCopyright</key><string>$(xml "Opens the holon deck at $ROOT")</string>
 </dict>
 </plist>
 PLISTEOF
+
+  if [[ "$kind" == "native" ]]; then
+    # The app's program is the window itself. Signed as a whole (ad hoc: no
+    # identity is needed for a program built on the machine that runs it), so
+    # macOS knows the app the person allowed the microphone for.
+    cp "$NATIVE" "$app/Contents/MacOS/holon" || fail "cannot write $app"
+    chmod +x "$app/Contents/MacOS/holon"
+    if command -v codesign >/dev/null 2>&1; then codesign --force --sign - "$app" >/dev/null 2>&1 || true; fi
+    register_app "$app" -f
+    say "Holon.app → $apps  (the deck in a window of its own, opened $HOW)"
+    say "Find it in Launchpad or Spotlight; drag it to the Dock to keep it there."
+    say "The first time you hold the talk key, macOS asks whether Holon may use the microphone."
+    return 0
+  fi
 
   # The app's program: a few lines that hand over to holon-app.sh in the
   # checkout, so the app is current whenever the checkout is.
@@ -185,8 +263,11 @@ STUBEOF
   chmod +x "$app/Contents/MacOS/holon"
 
   register_app "$app" -f
-  say "Holon.app → $apps  (opens the deck $HOW)"
+  say "Holon.app → $apps  (opens the deck $HOW, in a browser window)"
   say "Find it in Launchpad or Spotlight; drag it to the Dock to keep it there."
+  if [[ "${HOLON_APP_NATIVE:-1}" != "0" && "$(uname -s)" == "Darwin" ]]; then
+    say "With the Xcode command line tools (xcode-select --install) Holon gets a window and a Dock icon of its own: run this again after installing them."
+  fi
 }
 
 # ── Linux ─────────────────────────────────────────────────────────────
