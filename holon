@@ -34,7 +34,7 @@
 # Any Chromium-family browser will do; HOLON_BROWSER names one. Without one,
 # the page opens in your usual browser.
 #
-# Env: HOLON_BROWSER  HOLON_HOME (~/.holon)  HOLON_APPS_DIR (~/Applications)
+# Env: HOLON_BROWSER  HOLON_HOME (~/.holon)  HOLON_APPS_DIR (/Applications, ~/Applications)
 #      HOLON_WAIT (90: seconds to wait for a deck that is starting)
 #      HOLON_OS (Darwin, Linux: act as on that system; for tests)
 #
@@ -166,11 +166,21 @@ find_browser() {
 APP=""
 find_app() {
   [[ "$OS" == "Darwin" && $IN_BROWSER -eq 0 && -z "${HOLON_BROWSER:-}" ]] || return 1
-  local app="${HOLON_APPS_DIR:-$HOME/Applications}/Holon.app"
-  [[ -x "$app/Contents/MacOS/holon" ]] || return 1
-  [[ "$(head -n 1 "$app/Contents/Resources/window" 2>/dev/null)" == "native" ]] || return 1
-  [[ "$(head -n 1 "$app/Contents/Resources/holon-home" 2>/dev/null)" == "$ROOT" ]] || return 1
-  APP="$app"
+  # Where the app's installer puts it: /Applications, or the home folder's
+  # own when that one is closed. HOLON_APPS_DIR names the only place to look.
+  local app place places
+  if [[ -n "${HOLON_APPS_DIR:-}" ]]; then places=("$HOLON_APPS_DIR")
+  else places=("${HOLON_SYSTEM_APPS_DIR:-/Applications}" "$HOME/Applications")
+  fi
+  for place in "${places[@]}"; do
+    app="$place/Holon.app"
+    [[ -x "$app/Contents/MacOS/holon" ]] || continue
+    [[ "$(head -n 1 "$app/Contents/Resources/window" 2>/dev/null)" == "native" ]] || continue
+    [[ "$(head -n 1 "$app/Contents/Resources/holon-home" 2>/dev/null)" == "$ROOT" ]] || continue
+    APP="$app"
+    return 0
+  done
+  return 1
 }
 
 # A running program whose command line holds these words, followed by a space

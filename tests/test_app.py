@@ -34,6 +34,8 @@ APP = os.path.join(ROOT, "app")
 ICONS = os.path.join(APP, "icons")
 BASH = "/bin/bash"
 PWSH = shutil.which("pwsh")
+LSREGISTER = ("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework"
+              "/Support/lsregister")
 # The Mac app's own window is a Swift program: compiled where a Mac can.
 SWIFT = (sys.platform == "darwin" and shutil.which("swiftc") is not None
          and subprocess.run(["xcode-select", "-p"], capture_output=True).returncode == 0)
@@ -234,6 +236,65 @@ class Installing(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn(self.repo, read(shown))                        # where it looked, as an argument
 
+    def test_on_a_mac_it_goes_where_finder_shows_applications(self):
+        # Nobody names a folder: /Applications is the one Finder's sidebar
+        # opens (found the hard way: the app was in ~/Applications, and its
+        # owner looked in Applications and saw no Holon).
+        system, own = os.path.join(self.tmp, "system-apps"), os.path.join(self.tmp, "Applications")
+        os.makedirs(system)
+        env = {"HOLON_APPS_DIR": "", "HOLON_SYSTEM_APPS_DIR": system}
+        marked = lambda folder: os.path.isfile(os.path.join(folder, "Holon.app", "Contents", "Resources", "holon-home"))
+        # An app from before the change, in the home folder's Applications.
+        self.assertEqual(self.install("Darwin", "--window").returncode, 0)
+        self.assertTrue(marked(own))
+        r = self.install("Darwin", "--dry-run", **env)
+        self.assertIn(f"PLAN app=install os=macos at={system}/Holon.app mode=window", r.stdout)
+        r = self.install("Darwin", **env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f"Holon.app → {system} ", r.stdout)
+        self.assertTrue(marked(system))
+        self.assertFalse(os.path.exists(os.path.join(own, "Holon.app")))     # one is enough
+        self.assertIn("one is enough", r.stdout)
+        subprocess.run([os.path.join(system, "Holon.app", "Contents", "MacOS", "holon")], capture_output=True, timeout=30, env=self.env)
+        self.assertEqual(self.was_asked()[-1], "holon --window")             # and it still opens the deck its way
+        # Taking it away looks in both folders.
+        self.assertEqual(self.install("Darwin").returncode, 0)                # one more in the home folder
+        self.assertTrue(marked(own))
+        r = self.install("Darwin", "--remove", **env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(system, "Holon.app")))
+        self.assertFalse(os.path.exists(os.path.join(own, "Holon.app")))
+        r = self.install("Darwin", "--remove", **env)
+        self.assertIn(f"there is no Holon.app in {system} or {own}.", r.stdout)
+
+    def test_where_applications_is_closed_it_goes_in_the_home_folder_and_says_where(self):
+        system, own = os.path.join(self.tmp, "system-apps"), os.path.join(self.tmp, "Applications")
+        env = {"HOLON_APPS_DIR": "", "HOLON_SYSTEM_APPS_DIR": system}
+        # Somebody else's Holon.app is in /Applications: it is not ours to replace.
+        os.makedirs(os.path.join(system, "Holon.app", "Contents"))
+        r = self.install("Darwin", **env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(own, "Holon.app", "Contents", "Info.plist")))
+        self.assertEqual(os.listdir(os.path.join(system, "Holon.app")), ["Contents"])
+        self.assertIn("your home folder's Applications", r.stdout)            # not where Finder's sidebar looks: say so
+        r = self.install("Darwin", "--remove", **env)                         # ours goes, theirs stays
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(own, "Holon.app")))
+        self.assertTrue(os.path.isdir(os.path.join(system, "Holon.app", "Contents")))
+        shutil.rmtree(os.path.join(system, "Holon.app"))
+        # A folder this account may not write to (root may write anywhere, so there is nothing to see as root).
+        if os.geteuid() != 0:
+            os.chmod(system, 0o555)
+            self.addCleanup(os.chmod, system, 0o755)
+            r = self.install("Darwin", **env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(os.path.isfile(os.path.join(own, "Holon.app", "Contents", "Info.plist")))
+            self.assertEqual(os.listdir(system), [])
+            self.assertIn("your home folder's Applications", r.stdout)
+        # No /Applications at all (not a Mac's disk): the home folder's.
+        r = self.install("Darwin", "--dry-run", HOLON_APPS_DIR="", HOLON_SYSTEM_APPS_DIR=os.path.join(self.tmp, "nowhere"))
+        self.assertIn(f"at={own}/Holon.app", r.stdout)
+
     def test_it_only_takes_away_what_it_put_there(self):
         app = os.path.join(self.apps, "Holon.app")
         # Somebody else's Holon.app: refused both ways, and left as it was.
@@ -265,6 +326,33 @@ class Installing(unittest.TestCase):
         self.assertIn("no app icon is made for Plan9", r.stderr)
 
     # ── Linux ──
+
+    def test_on_linux_the_icon_cache_is_kept_true_and_never_started(self):
+        # A desktop that finds an icon cache believes it. One made here would
+        # go stale: found on a real desktop's own icon lookup, which still
+        # named holon's icon after --remove had taken the pictures away.
+        hicolor = os.path.join(self.share, "icons", "hicolor")
+        cache, ran = os.path.join(hicolor, "icon-theme.cache"), os.path.join(self.tmp, "cache.ran")
+        tools = os.path.join(self.tmp, "tools")
+        script(os.path.join(tools, "gtk-update-icon-cache"),
+               "#!/bin/sh\n"
+               'for a in "$@"; do last="$a"; done\n'
+               f'printf "%s\\n" "$*" >> "{ran}"\n'
+               'ls "$last"/16x16/apps > "$last/icon-theme.cache" 2>/dev/null\n')
+        env = {"PATH": tools + os.pathsep + self.env["PATH"]}
+        # No cache there: none is made, on the way in or on the way out.
+        self.assertEqual(self.install("Linux", **env).returncode, 0)
+        self.assertEqual(self.install("Linux", "--remove", **env).returncode, 0)
+        self.assertFalse(os.path.exists(cache))
+        self.assertFalse(os.path.exists(ran))
+        # A cache somebody keeps there: brought up to date both times.
+        with open(cache, "w") as f:
+            f.write("")
+        self.assertEqual(self.install("Linux", **env).returncode, 0)
+        self.assertIn("holon.png", read(cache))
+        self.assertEqual(self.install("Linux", "--remove", **env).returncode, 0)
+        self.assertNotIn("holon.png", read(cache))
+        self.assertEqual(read(ran).splitlines(), [f"-f -t {hicolor}"] * 2)
 
     def test_on_linux_it_is_an_entry_in_the_app_launcher(self):
         r = self.install("Linux")
@@ -389,6 +477,17 @@ class OwnWindow(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        # macOS writes an app down the first time its program runs as one,
+        # wherever it is and whatever the installer was told. Left there, a
+        # scratch app is a second "Holon" for Spotlight to offer (nine of them
+        # were found on the Mac these tests were written on).
+        if os.path.exists(LSREGISTER):
+            for folder in os.listdir(cls.tmp):
+                app = os.path.join(cls.tmp, folder, "Holon.app")
+                if os.path.isdir(app):
+                    subprocess.run([LSREGISTER, "-u", app], capture_output=True, timeout=60)
+            record = subprocess.run([LSREGISTER, "-dump"], capture_output=True, text=True, timeout=180).stdout
+            assert cls.tmp not in record, "a scratch Holon.app is still on macOS's record of apps"
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def ask(self, *args, timeout=60, **env):

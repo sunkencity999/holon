@@ -265,6 +265,24 @@ class Launcher(unittest.TestCase):
         r = self.run_it("--dry-run", **{**mac, "HOLON_BROWSER": self.browser})   # a browser named is a browser wanted
         self.assertIn(f"browser={self.browser}", r.stdout)
 
+    def test_the_holon_app_is_found_in_either_applications_folder(self):
+        # Where the installer puts it: /Applications, or the home folder's own.
+        self.built()
+        self.deck()
+        app, mac = self.holon_app()                                   # in <home>/Applications
+        system = os.path.join(self.tmp, "system-apps")
+        os.makedirs(system)
+        anywhere = {**mac, "HOLON_APPS_DIR": "", "HOLON_SYSTEM_APPS_DIR": system, "HOME": self.tmp}
+        r = self.run_it("--dry-run", **anywhere)
+        self.assertIn(f"app={app}", r.stdout)
+        there = os.path.join(system, "Holon.app")
+        os.rename(app, there)
+        r = self.run_it("--dry-run", **anywhere)
+        self.assertIn(f"app={there}", r.stdout)
+        os.rename(there, os.path.join(self.tmp, "elsewhere.app"))     # in neither: a browser window, as before
+        r = self.run_it("--dry-run", **anywhere)
+        self.assertNotIn("app=", r.stdout)
+
     def test_the_holon_app_already_open_is_brought_forward_not_opened_twice(self):
         self.built()
         self.deck()

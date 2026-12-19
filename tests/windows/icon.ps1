@@ -8,8 +8,12 @@
 #
 #   1. starts the deck's dashboard (ambient/server.py) with nothing behind it
 #   2. runs app\windows\install-app.ps1, as `holon app` would from WSL
-#   3. reads the two shortcuts back, and has Windows load the icon they name
+#   3. reads the two shortcuts back, has Windows load the icon they name,
+#      asks Windows whether Holon is among the Start menu's apps, and
+#      compares the picture Windows draws for each shortcut with the deck's
 #   4. opens the Start menu shortcut, as a click does, and looks for the
+#      deck's window and the picture the taskbar draws for it
+#      (then, as before:)
 #      deck's window; opens it again and expects no second window
 #   5. asks a browser what the page calls the talk key on Windows
 #   6. removes the icon again
@@ -77,6 +81,25 @@ function Invoke-Installer {
     }
     foreach ($line in $said) { Note $line }
 }
+# Holon, as Windows itself lists its apps: the Start menu's list, or the
+# shell folder that list is drawn from.
+function Find-StartApp {
+    if (Get-Command Get-StartApps -ErrorAction SilentlyContinue) {
+        try {
+            $hit = @(Get-StartApps | Where-Object { $_.Name -eq 'Holon' })
+            if ($hit.Count -gt 0) { return ('Get-StartApps names it: ' + $hit[0].Name + '  [' + $hit[0].AppID + ']') }
+        } catch { }
+    }
+    try {
+        $folder = (New-Object -ComObject Shell.Application).NameSpace('shell:AppsFolder')
+        if ($folder) {
+            foreach ($item in $folder.Items()) {
+                if ($item.Name -eq 'Holon') { return ('the shell''s apps folder names it: ' + $item.Name + '  [' + $item.Path + ']') }
+            }
+        }
+    } catch { }
+    return $null
+}
 function Read-Log {
     if (Test-Path -LiteralPath $logFile) { return @(Get-Content -LiteralPath $logFile) }
     return @()
@@ -138,16 +161,83 @@ try {
     Add-Type -AssemblyName System.Drawing
     Add-Type @'
 using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 public static class HolonIconCheck {
   [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
   static extern IntPtr LoadImage(IntPtr inst, string name, uint type, int cx, int cy, uint load);
   [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+  [DllImport("user32.dll")]
+  static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr result);
+  [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")] static extern IntPtr GetClassLongPtr(IntPtr hwnd, int index);
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct SHFILEINFO {
+    public IntPtr hIcon; public int iIcon; public uint dwAttributes;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szDisplayName;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string szTypeName;
+  }
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+  static extern IntPtr SHGetFileInfo(string path, uint attrs, ref SHFILEINFO info, uint size, uint flags);
+
   public static int Width(string path, int size) {
     IntPtr h = LoadImage(IntPtr.Zero, path, 1, size, size, 0x10);
     if (h == IntPtr.Zero) return 0;
-    try { using (var icon = System.Drawing.Icon.FromHandle(h)) { return icon.Width; } }
+    try { using (var icon = Icon.FromHandle(h)) { return icon.Width; } }
     finally { DestroyIcon(h); }
+  }
+
+  // Any picture as 32 x 32 on mid grey: what the eye compares.
+  static byte[] Look(Image img) {
+    using (var bmp = new Bitmap(32, 32, PixelFormat.Format32bppArgb))
+    using (var g = Graphics.FromImage(bmp)) {
+      g.Clear(Color.FromArgb(128, 128, 128));
+      g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+      g.DrawImage(img, 0, 0, 32, 32);
+      var px = new byte[32 * 32 * 3];
+      for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+        Color c = bmp.GetPixel(x, y); int i = (y * 32 + x) * 3;
+        px[i] = c.R; px[i + 1] = c.G; px[i + 2] = c.B;
+      }
+      return px;
+    }
+  }
+  static byte[] OfHandle(IntPtr h) {
+    using (var icon = Icon.FromHandle(h)) using (var bmp = icon.ToBitmap()) { return Look(bmp); }
+  }
+  public static byte[] OfIconFile(string path) {
+    IntPtr h = LoadImage(IntPtr.Zero, path, 1, 32, 32, 0x10);
+    if (h == IntPtr.Zero) return null;
+    try { return OfHandle(h); } finally { DestroyIcon(h); }
+  }
+  public static byte[] OfProgram(string path) {
+    using (var icon = Icon.ExtractAssociatedIcon(path)) using (var bmp = icon.ToBitmap()) { return Look(bmp); }
+  }
+  // What Explorer and the Start menu draw for a file.
+  public static byte[] OfShellItem(string path) {
+    var info = new SHFILEINFO();
+    SHGetFileInfo(path, 0, ref info, (uint)Marshal.SizeOf(typeof(SHFILEINFO)), 0x100);
+    if (info.hIcon == IntPtr.Zero) return null;
+    try { return OfHandle(info.hIcon); } finally { DestroyIcon(info.hIcon); }
+  }
+  // What the taskbar and Alt+Tab draw for a window.
+  public static byte[] OfWindow(IntPtr hwnd) {
+    IntPtr h = IntPtr.Zero;
+    foreach (int which in new int[] { 1, 2, 0 }) {
+      IntPtr got;
+      if (SendMessageTimeout(hwnd, 0x7F, (IntPtr)which, IntPtr.Zero, 2, 2000, out got) != IntPtr.Zero && got != IntPtr.Zero) { h = got; break; }
+    }
+    if (h == IntPtr.Zero) { try { h = GetClassLongPtr(hwnd, -14); } catch (Exception) { } }
+    if (h == IntPtr.Zero) return null;
+    try { return OfHandle(h); } catch (Exception) { return null; }
+  }
+  // 0: the same picture. 255: as different as two pictures can be.
+  public static double Far(byte[] a, byte[] b) {
+    if (a == null || b == null || a.Length != b.Length) return 999;
+    long sum = 0;
+    for (int i = 0; i < a.Length; i++) sum += Math.Abs(a[i] - b[i]);
+    return Math.Round((double)sum / a.Length, 1);
   }
 }
 '@ -ReferencedAssemblies System.Drawing
@@ -157,6 +247,21 @@ public static class HolonIconCheck {
     $shown = $null
     try { $shown = [System.Drawing.Icon]::ExtractAssociatedIcon($ico) } catch { }
     Check 'and gives a picture for it' ($null -ne $shown) 'ExtractAssociatedIcon gave nothing'
+
+    # Where Windows lists its apps, and the picture it draws there.
+    $inStart = Wait-For -Seconds 60 -Test { Find-StartApp }
+    Check 'Windows lists Holon among the Start menu''s apps' ($null -ne $inStart) 'neither Get-StartApps nor the shell''s apps folder names it'
+    if ($inStart) { Note $inStart }
+    $deckLook = [HolonIconCheck]::OfIconFile($ico)
+    $ownLook = [HolonIconCheck]::OfProgram($powershellExe)       # what a shortcut with no icon of its own would show
+    foreach ($link in $links) {
+        if (-not (Test-Path -LiteralPath $link)) { continue }
+        $drawn = [HolonIconCheck]::OfShellItem($link)
+        $toDeck = [HolonIconCheck]::Far($drawn, $deckLook)
+        $toOwn = [HolonIconCheck]::Far($drawn, $ownLook)
+        Note ("the picture Windows draws for $link is $toDeck from the deck's icon, $toOwn from PowerShell's  (0 = the same)")
+        Check '  and it is the deck''s icon, not PowerShell''s' (($toDeck -lt $toOwn) -and ($toDeck -lt 40)) "$toDeck / $toOwn"
+    }
 
     # 4. the click
     Write-Host ''
@@ -186,6 +291,19 @@ public static class HolonIconCheck {
             if (-not $title) { $title = (Get-Process -Id $window.Id -ErrorAction SilentlyContinue).MainWindowTitle }
             Note ('window title: ' + ($title -replace '[^ -~]', '-'))
             Check '  showing the deck''s page, by its own title' ("$title" -match '^holon') "$title"
+
+            # The picture the taskbar and Alt+Tab draw for that window: the page's icon, not the browser's.
+            $handle = $window.MainWindowHandle
+            $browserLook = [HolonIconCheck]::OfProgram($first.ExecutablePath)
+            $isDecks = Wait-For -Seconds 40 -Test {
+                $w = [HolonIconCheck]::OfWindow($handle)
+                ([HolonIconCheck]::Far($w, $deckLook) -lt [HolonIconCheck]::Far($w, $browserLook))
+            }
+            $w = [HolonIconCheck]::OfWindow($handle)
+            $toDeck = [HolonIconCheck]::Far($w, $deckLook)
+            $toBrowser = [HolonIconCheck]::Far($w, $browserLook)
+            Note ("the window's picture is $toDeck from the deck's icon, $toBrowser from the browser's  (0 = the same, 999 = no picture)")
+            Check '  and the window carries the deck''s icon, not the browser''s' ([bool]$isDecks) "$toDeck / $toBrowser"
         }
         $opened = Wait-For -Seconds 20 -Test { @(Read-Log | Where-Object { $_ -match 'open window: ' }).Count -ge 1 }
         Check '  the click is in the log' ((@(Read-Log | Where-Object { $_ -match 'open: mode=window port=7750' }).Count -ge 1) -and [bool]$opened) ((Read-Log) -join ' | ')

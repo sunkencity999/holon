@@ -2,10 +2,13 @@
 # ─────────────────────────────────────────────────────────────────────
 # install-app.sh — put the deck's icon among this machine's apps.
 #
-#   macOS    ~/Applications/Holon.app         (Launchpad, Spotlight, the Dock):
-#                                             the deck in a window of its own
-#                                             under its own Dock icon, when this
-#                                             Mac can compile it (see below)
+#   macOS    /Applications/Holon.app          (Finder's Applications, Launchpad,
+#                                             Spotlight, the Dock): the deck in
+#                                             a window of its own under its own
+#                                             Dock icon, when this Mac can
+#                                             compile it (see below). Where you
+#                                             may not write to /Applications,
+#                                             ~/Applications/Holon.app instead
 #   Linux    "Holon" in the app launcher      (~/.local/share/applications,
 #                                              ~/.local/share/icons/hicolor)
 #   Windows  Start menu and Desktop "Holon"   (from WSL, through PowerShell;
@@ -35,7 +38,9 @@
 # same command. Exit: 0 done · 1 could not · 2 bad arguments.
 #
 # For tests and unusual machines:
-#   HOLON_APPS_DIR           macOS: where the app goes (default ~/Applications)
+#   HOLON_APPS_DIR           macOS: the one folder the app goes in (default:
+#                            /Applications, or ~/Applications if that is closed)
+#   HOLON_SYSTEM_APPS_DIR    macOS: a folder to stand in for /Applications
 #   XDG_DATA_HOME            Linux: default ~/.local/share
 #   HOLON_APP_OS             Darwin | Linux | WSL: write that system's files
 #   HOLON_APP_NO_REGISTER=1  macOS: do not tell the system about the app
@@ -154,25 +159,75 @@ native_build() {
   NATIVE="$built"
 }
 
+# An earlier install may have left the app in the other folder: two of them
+# would be two icons for one deck, and macOS would not know which to open.
+one_is_enough() {
+  local old="${1:+$1/Holon.app}"
+  [[ -n "$old" && -e "$old" ]] && ours "$old" || return 0
+  register_app "$old" -u
+  rm -rf "$old" 2>/dev/null || true
+  [[ -e "$old" ]] || say "(the Holon.app that was in $1 is gone: one is enough)"
+}
+
+# Where a Mac keeps its apps. /Applications is the folder Finder's sidebar
+# opens, and the one people mean by "Applications"; whoever administers the
+# Mac may write there. The home folder has an Applications of its own, which
+# Launchpad and Spotlight search too but Finder's sidebar does not show: the
+# app goes there only when /Applications is closed to you.
+MAC_SYSTEM_APPS="${HOLON_SYSTEM_APPS_DIR:-/Applications}"
+MAC_HOME_APPS="$HOME/Applications"
+# Only an app this script wrote carries this file; nothing else is touched.
+ours() { [[ -f "$1/Contents/Resources/holon-home" ]]; }
+
 install_macos() {
-  local apps="${HOLON_APPS_DIR:-$HOME/Applications}" app kind="browser"
+  local apps app kind="browser" other="" place found=0 foreign=""
+  local places
+  if [[ -n "${HOLON_APPS_DIR:-}" ]]; then
+    apps="$HOLON_APPS_DIR"; places=("$apps")
+  else
+    places=("$MAC_SYSTEM_APPS" "$MAC_HOME_APPS")
+    if [[ -d "$MAC_SYSTEM_APPS" && -w "$MAC_SYSTEM_APPS" ]] && { [[ ! -e "$MAC_SYSTEM_APPS/Holon.app" ]] || ours "$MAC_SYSTEM_APPS/Holon.app"; }; then
+      apps="$MAC_SYSTEM_APPS" other="$MAC_HOME_APPS"
+    else
+      apps="$MAC_HOME_APPS"
+    fi
+  fi
   app="$apps/Holon.app"
-  # Only an app this script wrote carries this file; nothing else is touched.
   local mark="$app/Contents/Resources/holon-home"
 
   if [[ $REMOVE -eq 1 ]]; then
-    if [[ ! -e "$app" ]]; then say "there is no Holon.app in $apps."; return 0; fi
-    [[ -f "$mark" ]] || fail "$app was not put there by holon; it is left alone."
-    if [[ $DRY_RUN -eq 1 ]]; then echo "PLAN app=remove os=macos at=$app"; return 0; fi
-    register_app "$app" -u
-    rm -rf "$app" "$NATIVE_DIR"
-    say "Holon.app is gone from $apps. (The deck itself is untouched; its window's browser profile stays in ~/.holon.)"
+    for place in "${places[@]}"; do
+      app="$place/Holon.app"
+      [[ -e "$app" ]] || continue
+      if ! ours "$app"; then foreign="$app"; continue; fi
+      found=1
+      if [[ $DRY_RUN -eq 1 ]]; then echo "PLAN app=remove os=macos at=$app"; continue; fi
+      register_app "$app" -u
+      rm -rf "$app" 2>/dev/null || true
+      [[ ! -e "$app" ]] || fail "$app could not be removed."
+      say "Holon.app is gone from $place. (The deck itself is untouched; its window's browser profile stays in ~/.holon.)"
+    done
+    if [[ $found -eq 0 ]]; then
+      [[ -z "$foreign" ]] || fail "$foreign was not put there by holon; it is left alone."
+      if [[ ${#places[@]} -gt 1 ]]; then say "there is no Holon.app in ${places[0]} or ${places[1]}."
+      else say "there is no Holon.app in ${places[0]}."
+      fi
+    elif [[ $DRY_RUN -eq 0 ]]; then
+      rm -rf "$NATIVE_DIR"
+    fi
     return 0
   fi
 
   [[ -f "$ICONS/holon.icns" ]] || fail "the macOS icon is missing: $ICONS/holon.icns"
   if [[ -e "$app" && ! -f "$mark" ]]; then
     fail "$app is already there and was not put there by holon. Move it away, or set HOLON_APPS_DIR."
+  fi
+  # Where to look for it, in the words of the place it went.
+  local find_it="Find it in Launchpad or Spotlight; drag it to the Dock to keep it there."
+  if [[ "$apps" == "/Applications" ]]; then
+    find_it="Find it in Finder's Applications, Launchpad or Spotlight; drag it to the Dock to keep it there."
+  elif [[ -z "${HOLON_APPS_DIR:-}" ]]; then
+    find_it="It is in your home folder's Applications (in Finder: Go > Home, then Applications) — not the Applications in Finder's sidebar, which this account may not write to. Launchpad and Spotlight find it; drag it to the Dock to keep it there."
   fi
   native_possible && kind="native"
   if [[ $DRY_RUN -eq 1 ]]; then echo "PLAN app=install os=macos at=$app mode=$MODE holon=$ROOT/holon window=$kind"; return 0; fi
@@ -236,8 +291,9 @@ PLISTEOF
     chmod +x "$app/Contents/MacOS/holon"
     if command -v codesign >/dev/null 2>&1; then codesign --force --sign - "$app" >/dev/null 2>&1 || true; fi
     register_app "$app" -f
+    one_is_enough "$other"
     say "Holon.app → $apps  (the deck in a window of its own, opened $HOW)"
-    say "Find it in Launchpad or Spotlight; drag it to the Dock to keep it there."
+    say "$find_it"
     say "The first time you hold the talk key, macOS asks whether Holon may use the microphone."
     return 0
   fi
@@ -263,8 +319,9 @@ STUBEOF
   chmod +x "$app/Contents/MacOS/holon"
 
   register_app "$app" -f
+  one_is_enough "$other"
   say "Holon.app → $apps  (opens the deck $HOW, in a browser window)"
-  say "Find it in Launchpad or Spotlight; drag it to the Dock to keep it there."
+  say "$find_it"
   if [[ "${HOLON_APP_NATIVE:-1}" != "0" && "$(uname -s)" == "Darwin" ]]; then
     say "With the Xcode command line tools (xcode-select --install) Holon gets a window and a Dock icon of its own: run this again after installing them."
   fi
@@ -280,6 +337,20 @@ exec_arg() {
   printf '%s' "$1" | sed -e 's/\\/\\\\\\\\/g' -e 's/`/\\\\`/g' -e 's/\$/\\\\$/g' -e 's/"/\\\\"/g' -e 's/%/%%/g' -e 's/^/"/' -e 's/$/"/'
 }
 
+# Let the desktop notice now (the tools are optional). The icon cache is only
+# refreshed where one already is: a desktop reads the folders themselves when
+# there is none, and a cache made here would go stale — hiding the icons other
+# programs put in this folder later, and still naming ours after --remove.
+linux_notice() {
+  local apps="$1" icons="$2"
+  if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database "$apps" >/dev/null 2>&1 || true; fi
+  [[ -d "$icons" ]] || return 0
+  touch "$icons" 2>/dev/null || true
+  if [[ -f "$icons/icon-theme.cache" ]] && command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -f -t "$icons" >/dev/null 2>&1 || true
+  fi
+}
+
 install_linux() {
   local data="${XDG_DATA_HOME:-$HOME/.local/share}" s
   local apps="$data/applications" icons="$data/icons/hicolor"
@@ -292,7 +363,7 @@ install_linux() {
     fi
     rm -f "$entry"
     for s in 16 24 32 48 64 128 256 512; do rm -f "$icons/${s}x${s}/apps/holon.png"; done
-    if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database "$apps" >/dev/null 2>&1 || true; fi
+    linux_notice "$apps" "$icons"
     say "Holon is gone from the app launcher. (The deck itself is untouched.)"
     return 0
   fi
@@ -346,9 +417,7 @@ Exec=$run stop
 DESKTOPEOF
   chmod 644 "$entry"
 
-  # Let the desktop notice now (both tools are optional).
-  if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database "$apps" >/dev/null 2>&1 || true; fi
-  if command -v gtk-update-icon-cache >/dev/null 2>&1; then gtk-update-icon-cache -f -t "$icons" >/dev/null 2>&1 || true; fi
+  linux_notice "$apps" "$icons"
 
   say "Holon → the app launcher ($entry; opens the deck $HOW)"
   say "Right-click the icon for a window instead of full-screen, or to stop the deck."

@@ -1,8 +1,8 @@
 // Holon — the deck in a window of its own, on a Mac.
 //
 // One window holding the deck's page (WebKit), under the deck's own icon in
-// the Dock and the app switcher. It is what ~/Applications/Holon.app runs
-// when app/install-app.sh could compile it (the Xcode command line tools are
+// the Dock and the app switcher. It is what Holon.app (in /Applications, or
+// the home folder's Applications) runs when app/install-app.sh could compile it (the Xcode command line tools are
 // installed); without them the app is a script that opens the page in a
 // browser window instead.
 //
@@ -48,8 +48,8 @@ func firstLine(of path: String) -> String? {
 let holonHome = env["HOLON_HOME"] ?? (NSHomeDirectory() + "/.holon")
 let logFile = holonHome + "/logs/app.log"
 
-// The app is copied to ~/Applications, so it cannot find holon from where it
-// is: the installer writes holon's folder into it (Resources/holon-home).
+// The app is copied into an Applications folder, so it cannot find holon from
+// where it is: the installer writes holon's folder into it (Resources/holon-home).
 let holonRoot: String = {
     if let given = env["HOLON_ROOT"], !given.isEmpty { return given }
     if let res = Bundle.main.resourcePath, let marked = firstLine(of: res + "/holon-home") { return marked }
