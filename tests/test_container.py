@@ -1595,12 +1595,15 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(self.call("POST", "/transcribe", self.wav(), {"Content-Type": "audio/wav"})[0], 502)
 
     def test_a_deep_link_can_fill_the_box_but_the_page_never_sends_it(self):
-        with open(os.path.join(CLASS, "ambient", "index.html")) as f:
+        with open(os.path.join(CLASS, "ambient", "index.html"), encoding="utf-8") as f:
             page = f.read()
         prefill = page[page.index("(function prefill()"):page.index("paint();\nhearCheck();\nconnect();")]
         self.assertIn("box.value = decodeURIComponent", prefill)
         self.assertNotIn("submit", prefill)
         self.assertNotIn("ws.send", prefill)
+        # An artifact the harness names is a link into PRE's page, never page content.
+        self.assertIn("View at: (\\/artifacts\\/", page)
+        self.assertIn("open in PRE's page", page)
 
 
 

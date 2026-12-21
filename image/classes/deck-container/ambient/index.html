@@ -66,6 +66,7 @@
   .meta { font-family: ui-monospace, monospace; font-size: .72rem; color: var(--dim);
           overflow-wrap: anywhere; white-space: pre-wrap; }
   .meta.tool { color: var(--act); }
+  .meta a { color: var(--accent); text-decoration: underline; text-underline-offset: .22em; }
   .meta button { font: inherit; background: none; border: none; color: inherit; cursor: pointer; padding: 0;
                  text-decoration: underline; text-underline-offset: .22em; }
   .meta button:hover { color: var(--accent); }
@@ -418,10 +419,36 @@ function onEvent(m) {
       break;
     case "tool_result": {
       closeAsk(m.id, m.status === "skipped" ? "denied" : "resolved elsewhere");
-      const first = String(m.output || "").split("\n").find((l) => l.trim()) || "";
+      const body = String(m.output || "");
+      const first = body.split("\n").find((l) => l.trim()) || "";
       // "done" only says the step finished; a harness that also says how it
-      // went (failed: true) is believed.
-      meta(clip("  ↳ " + (m.failed === true ? "failed" : (m.status || "done")) + (first ? ": " + first.trim() : ""), 300));
+      // went (failed: true) is believed. An artifact the harness names becomes a
+      // link into PRE's page — this page holds none of its content, so the table
+      // or report opens in PRE's own window, never in the deck's.
+      const link = body.match(/View at: (\/artifacts\/[^\s]+)/);
+      if (link && m.failed !== true) {
+        const pre = (HOLON && HOLON.pre && typeof HOLON.pre === "object") ? HOLON.pre : {};
+        const origin = (typeof pre.page === "string" && /^https?:\/\//.test(pre.page))
+          ? pre.page.replace(/[#?].*$/, "").replace(/\/$/, "")
+          : "";
+        const file = link[1].split("/").pop();
+        const row = el("div", "meta" + (m.status === "done" || !m.status ? "" : " tool"));
+        if (origin) {
+          const a = document.createElement("a");
+          a.href = origin + link[1];
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.textContent = file;
+          row.appendChild(document.createTextNode("✓ " + (m.status || "done") + " — open in PRE's page: "));
+          row.appendChild(a);
+        } else {
+          // A deck that names no harness page still shows where the file lives.
+          row.textContent = "✓ " + (m.status || "done") + " — " + link[1];
+        }
+        add(row);
+      } else {
+        meta(clip("  • " + (m.failed === true ? "failed" : (m.status || "done")) + (first ? ": " + first.trim() : ""), 300));
+      }
       break;
     }
     case "confirm_request": ask(m); break;
