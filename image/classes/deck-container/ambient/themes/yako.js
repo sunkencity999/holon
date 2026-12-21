@@ -157,6 +157,16 @@
   // made fully on or fully off, and scaled up without smoothing. The glyphs
   // are the machine's own; no font is shipped or fetched.
   const pad = document.createElement("canvas");
+  // A missing font can render every ideograph as the same empty box.
+  function sample(letter) {
+    const ctx = pad.getContext("2d", { willReadFrequently: true });
+    ctx.clearRect(0, 0, 48, 48);
+    ctx.font = "32px " + JP;
+    ctx.fillText(letter, 0, 36);
+    return ctx.getImageData(0, 0, 48, 48).data.join();
+  }
+  const fallback = HOLON.desktop && sample("待") === sample("光");
+  if (fallback) document.body.classList.add("latin");
   // Too small for dots to make a character, the text is drawn as it is.
   function plain(canvas, text, px, hex) {
     const r = Math.min(window.devicePixelRatio || 1, 2), c = canvas.getContext("2d"), font = `700 ${px * r}px ${JP}`;
@@ -214,8 +224,9 @@
     const p = K.st.presence, [px, cell] = wordSize(), key = [p, px, cell, window.devicePixelRatio].join();
     if (!force && key === K.drawn) return;
     K.drawn = key;
-    if (cell) dots(kanji, WORD[p] || p, px, cell, flat(HUE[p] || HUE.offline));
-    else plain(kanji, WORD[p] || p, px, HUE[p] || HUE.offline);
+    const word = fallback ? (p === "listening" ? "READY" : p.toUpperCase()) : WORD[p] || p;
+    if (cell) dots(kanji, word, px, cell, flat(HUE[p] || HUE.offline));
+    else plain(kanji, word, px, HUE[p] || HUE.offline);
   }
 
   // A screen with no keyboard in front of it has no talk key to name (the page marks its settings so).
@@ -224,7 +235,7 @@
     const st = K.st, p = st.presence, id = K.id || {};
     document.body.style.setProperty("--yk-p", HUE[p] || HUE.offline);
     paintWord(false);
-    en.textContent = p;
+    en.textContent = HOLON.desktop && p === "listening" ? "ready · mic closed" : p;
     for (const name in lamps) lamps[name].classList.toggle("on", name === p);
     const key = $("bind").textContent;
     sub.textContent = st.grabbing ? "キー選択 · press the key to talk with"
@@ -232,7 +243,7 @@
       : st.talk === "recording" ? "聴取中 · let go when you are done"
       : st.talk === "transcribing" ? "文字起こし中 · turning that into words"
       : !st.link ? "再接続中 · reconnecting"
-      : p === "asking" ? "承認か拒否か · approve or deny, in the log"
+      : p === "asking" ? "承認か拒否か · approve or deny"
       : !st.ears.available ? "入力のみ · type to talk"
       : p === "listening" ? (st.touch ? "押して話す · hold here to talk" : "押して話す · hold " + key + ", or hold here") : "";
     go.dataset.jp = go.textContent === "stop" ? "中止" : "送信";

@@ -1,0 +1,71 @@
+"""Install the optional Holon protocol into a disposable PRE build context only.
+
+All integration points must match. Older or changed PRE versions keep their
+original chat protocol and cannot be selected for restricted work.
+"""
+from pathlib import Path
+import shutil
+import sys
+
+HERE = Path(__file__).resolve().parent
+
+EDITS = {
+    "server.js": [
+        ("  const pendingConfirms = new Map();", """  const pendingConfirms = new Map();
+  const holonJob = require('./holon-jobs.cjs').attach(ws, () => sessionId, {
+    appendMessage, routeAndRespond, cwd: CWD, streamChat: require('./src/ollama').streamChat
+  });"""),
+        ("    if (msg.type === 'switch_session') {", """    if (!msg || typeof msg.type !== 'string' || holonJob(msg)) return;
+    if (msg.type === 'switch_session') {""")],
+    "src/tools.js": [
+        ("const steers = pendingSteers.get(sessionId);", "const steers = signal?.holon?.steers || pendingSteers.get(sessionId);"),
+        ("const joined = steers.join('\\n');", "const joined = steers.splice(0).join('\\n');"),
+        ("const canParallelize = resolvedCalls.length", "const canParallelize = signal?.holon?.mode !== 'step' && resolvedCalls.length"),
+        ("const needsConfirm = CONFIRM_TOOLS.has(toolName)", "const needsConfirm = signal?.holon?.mode === 'step' || CONFIRM_TOOLS.has(toolName)"),
+        ("async function executeTool(name, args, cwd, opts) {", """async function executeTool(name, args, cwd, opts) {
+  if (opts?.signal?.aborted || opts?.signal?.holon?.mode === 'guide') throw Error('Revoked');"""),
+        ("      // Run pre_tool hooks (can block)", """      if (signal?.aborted || signal?.holon?.mode === 'guide') return null;
+      // Run pre_tool hooks (can block)"""),
+        ("type: 'browser_screenshot', id: toolId,", "type: 'browser_screenshot', forModel: !!parsed.screenshot, id: toolId,"),
+        ("desktop.run('computer', args, { confirm:", "desktop.run('computer', args, { preview: opts?.signal?.holon?.preview, confirm:")],
+    "src/host-bridge-agent.js": [
+        ("    this.queue = [];\n    this.busy", "    this.holonWatch = require('../holon-gate.cjs').watch(this);\n    this.queue = [];\n    this.busy"),
+        ("      case 'reset':", "      case 'reset':\n        this.holonEpoch = require('../holon-gate.cjs').read();"),
+        ("    this.stopped = true;", "    clearInterval(this.holonWatch);\n    this.stopped = true;"),
+        ("        this.queue.push(msg);", "        msg.epoch = this.holonEpoch;\n        this.queue.push(msg);"),
+        ("    this.current = cur;", "    cur.epoch = msg.epoch;\n    this.current = cur;"),
+        ("    if (this.allow && !this.allow.includes(tool)) {", """    if ((!this.allow || this.allow.includes(tool)) && (!msg.epoch || msg.epoch !== require('../holon-gate.cjs').read())) {
+      output = 'Error: desktop paused locally or this request expired';
+    } else if (this.allow && !this.allow.includes(tool)) {""")],
+    "src/tools/computer.js": [
+        ("  if (!passive && await failsafeTripped()) return FAILSAFE_MESSAGE;", """  if (!passive && await failsafeTripped()) return FAILSAFE_MESSAGE;
+  if (ctx.signal?.aborted) return 'Error: Stopped by the user';""")],
+}
+
+
+def integrate(web):
+    changed = {}
+    for name, edits in EDITS.items():
+        path = web / name
+        if not path.is_file() or path.is_symlink() or web.resolve() not in path.resolve().parents:
+            return False
+        code = path.read_text()
+        for before, after in edits:
+            if code.count(before) != 1:
+                print("Unknown PRE integration point in", name, before[:45], file=sys.stderr)
+                return False
+            code = code.replace(before, after)
+        changed[path] = code
+    for name in ("holon-jobs.cjs", "holon-gate.cjs"):
+        if (web / name).exists() or (web / name).is_symlink():
+            return False
+    for name in ("holon-jobs.cjs", "holon-gate.cjs"):
+        shutil.copy2(HERE / name, web / name)
+    for path, code in changed.items():
+        path.write_text(code)
+    return True
+
+
+if __name__ == "__main__":
+    if not integrate(Path(sys.argv[1])):
+        print("Holon scoped jobs unavailable on this PRE revision. Original PRE chat only.", file=sys.stderr)

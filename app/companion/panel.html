@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Holon · Work</title><link rel="stylesheet" href="panel.css"></head>
+<body>
+<header><strong>HOLON</strong><span id="status">Local</span><button id="resume" hidden>Resume</button><button id="stop">■ Stop</button></header>
+<main>
+<div id="caption"></div>
+<p id="note" role="status"></p>
+<article id="previewBox" hidden><b id="diff"></b><p id="target"></p><button id="apply">Apply once</button></article>
+<div id="controls">
+<section id="look"><button id="observe">Observe a window · 15 s</button>
+<span id="age" role="status"></span>
+<canvas id="view" hidden aria-label="Selected window. Click to mark a point."></canvas></section>
+<button id="choose">Choose workbook</button><button id="show">Show me</button><button id="preview">Preview copy</button>
+<details><summary>Routine and recovery</summary>
+<p>Line ↔ Column · preserve cell ranges. F13 checks the workbook fingerprint before opening a new preview. A mismatch stops the routine.</p>
+<button id="pin">Save verified routine</button><button id="repeat">Run preview</button><button id="forget">Forget</button><button id="restore">Trash verified copy</button></details>
+<textarea id="text" placeholder="Ask a question or try “Make it columns”…" aria-label="Local question"></textarea>
+<button id="ask">Ask locally</button><button id="suggest">Plan change</button><button id="mirror">Second display</button>
+<p class="fine">Only the typed question goes to the loopback model. No workbook uploads. Stop pauses the local helper and discards previews. Check PRE for other running tools.</p>
+<div id="keys" class="fine"></div>
+</div>
+</main><script src="view.js"></script><script src="panel.js"></script></body></html>

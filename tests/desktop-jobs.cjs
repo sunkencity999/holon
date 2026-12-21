@@ -1,0 +1,86 @@
+'use strict';
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {EventEmitter} = require('node:events');
+const {randomBytes} = require('node:crypto');
+const {attach} = require('../image/classes/deck-container/holon-jobs.cjs');
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const id = () => randomBytes(16).toString('hex');
+function connect(api,session=id()) {
+  const socket = new EventEmitter(), events = [], history = [];
+  socket.readyState = 1;
+  socket.send = data => events.push(JSON.parse(data));
+  const dispatch = attach(socket, () => session, {appendMessage:(_,msg) => history.push(msg), ...api});
+  return {socket,events,history,dispatch};
+}
+test('guidance has no tool path, even with tool-like output', async () => {
+  const c = connect({routeAndRespond:() => assert.fail(), streamChat:async opts => {
+    assert.deepEqual(opts.tools,[]);
+    opts.onToken({type:'tool_calls',calls:[{}]});
+    return {response:'Use Chart Design'};
+  }});
+  c.dispatch({type:'holon_start',id:id(),mode:'guide',content:'Where?'});
+  await tick();
+  assert.equal(c.history.at(-1).content,'Use Chart Design');
+  assert.equal(c.events.at(-1).type,'done');
+  assert.equal(c.events.some(e => e.type === 'tool_calls'),false);
+});
+test('cancel aborts slow work and disconnect cannot transfer authority', async () => {
+  let late, signal;
+  const job = id(), session = id();
+  const c = connect({streamChat:opts => { signal = opts.signal; return new Promise(resolve => { late=resolve; }); }},session);
+  c.dispatch({type:'holon_start',mode:'guide',id:job,content:'Go'});
+  c.dispatch({type:'cancel',job:id()});
+  assert.ok(!signal.aborted);
+  c.dispatch({type:'cancel',job});
+  assert.ok(signal.aborted);
+  late({response:'delayed'}); await tick();
+  assert.equal(c.history.length,1);
+  const next = connect({},session);
+  next.dispatch({type:'holon_status',id:job});
+  assert.equal(next.events.at(-1).state,'revoked');
+  next.dispatch({type:'holon_start',id:job,mode:'guide',content:'duplicate'});
+  assert.equal(next.events.at(-1).type,'error');
+});
+test('approval is single-use and pending steps are denied on disconnect', async () => {
+  const results = [], job = id();
+  const c = connect({routeAndRespond:async ({onConfirmRequest,signal}) => {
+    assert.equal(signal.holon.mode,'step');
+    for (let i=0;i<2;i++) results.push(await onConfirmRequest('test','read_file',{name:'fixture'}));
+  }});
+  c.dispatch({type:'holon_start',mode:'step',id:job,content:'Show'});
+  const approval = {type:'confirm',approved:true,id:c.events.at(-1).id,job};
+  c.dispatch(approval); await tick();
+  c.dispatch(approval);
+  c.socket.emit('close'); await tick();
+  assert.deepEqual(results,[true,false]);
+});
+test('the native latch aborts current work and survives a quick resume', async t => {
+  const os = require('node:os'), fs = require('node:fs'), path = require('node:path');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(),'holon-gate-'));
+  t.after(() => fs.rmSync(tmp,{force:true,recursive:true}));
+  const previous = process.env.HOME;
+  let gate;
+  try {
+    process.env.HOME = tmp;
+    gate = require('../image/classes/deck-container/holon-gate.cjs');
+  } finally {
+    if (previous === undefined) delete process.env.HOME;
+    else process.env.HOME = previous;
+  }
+  const dir = path.join(tmp,'.holon'), file = path.join(dir,'desktop-gate.json');
+  fs.mkdirSync(dir);
+  const current = {epoch:gate.read()};
+  let stopped = false;
+  const agent = {current, _abortCurrent() { stopped=true; this.current=null; }};
+  const timer = gate.watch(agent);
+  t.after(() => clearInterval(timer));
+  fs.writeFileSync(file, JSON.stringify({paused:true,epoch:'pause'}));
+  assert.equal(gate.read(),null);
+  for (let i=0;i<50 && !stopped;i++) await new Promise(resolve => setTimeout(resolve,10));
+  assert.ok(stopped);
+  assert.equal(fs.readFileSync(file+'.ack','utf8'),'pause');
+  fs.writeFileSync(file, JSON.stringify({paused:false,epoch:'resume'}));
+  assert.notEqual(gate.read(),current.epoch);
+  assert.notEqual(gate.read(),agent.holonEpoch);
+});

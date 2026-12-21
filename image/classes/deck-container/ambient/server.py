@@ -221,6 +221,25 @@ def live_provider():
         return None
 
 
+def desktop_status():
+    """Expose capabilities only. PRE's full status contains unrelated private state."""
+    token = read_token()
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    try:
+        req = urllib.request.Request(HARNESS + "/api/status", headers=headers)
+        with urllib.request.urlopen(req, timeout=2) as resp:
+            status = json.loads(resp.read(1024 * 1024))["desktop"]
+        out = {k: status[k][:240] for k in ("where", "os", "label", "computer", "reason")
+               if isinstance(status.get(k), str)}
+        for key, fields in (("bridge", ("connected", "configured")),
+                            ("permissions", ("accessibility", "screenRecording"))):
+            group = status.get(key) or {}
+            out[key] = {k: group[k] for k in fields if isinstance(group.get(k), bool)}
+        return out
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
 class HarnessSaidNo(Exception):
     """The harness was asked for something and did not give it."""
 
@@ -436,6 +455,44 @@ def transcribe(wav):
     return heard(ask_ears(wav, "json"))
 
 
+def reflex_base():
+    """A fixed on-device destination. The page cannot supply a URL or headers."""
+    base = os.getenv("HOLON_REFLEX_URL", "").strip().rstrip("/")
+    try:
+        parsed = urllib.parse.urlsplit(base)
+        if (parsed.scheme != "http" or parsed.hostname not in
+                {"mind", "host.docker.internal", "localhost", "127.0.0.1", "::1"}
+                or parsed.username or parsed.password or parsed.query or parsed.fragment
+                or parsed.path not in ("", "/v1")):
+            return ""
+        return f"http://{parsed.netloc}/v1"
+    except ValueError:
+        return ""
+
+
+def reflex(text):
+    base = reflex_base()
+    if not base or not isinstance(text, str) or not text.strip() or len(text) > 6000:
+        raise ValueError("No local question or endpoint")
+    # A local server must not redirect a private draft to another host.
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+    client = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    model = os.getenv("HOLON_REFLEX_MODEL", "")
+    if not model:
+        with client.open(base + "/models", timeout=3) as r:
+            model = json.loads(r.read(262144))["data"][0]["id"]
+    body = {"model": model, "stream": False, "max_tokens": 512,
+            "messages": [{"role": "system", "content": "Answer briefly. You have no tools, live access or memory."},
+                         {"role": "user", "content": text}]}
+    req = urllib.request.Request(base + "/chat/completions", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with client.open(req, timeout=45) as r:
+        reply = json.loads(r.read(1024 * 1024))["choices"][0]["message"]["content"]
+    return {"model": model, "text": reply[:12000]}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "holon-ambient"
 
@@ -488,6 +545,8 @@ class Handler(BaseHTTPRequestHandler):
             identity = read_identity()
             self._json(200, {"deck": identity.get("deck"), "body": identity.get("body"),
                              "mind": identity.get("mind"), "live": live_provider()})
+        elif path == "/desktop":
+            self._json(200, desktop_status())
         elif path == "/voice":
             self._json(200, voice_status())
         elif path == "/settings":
@@ -538,6 +597,20 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self._host() is None:
             return
+        if self.path.split("?", 1)[0] == "/reflex":
+            if not self._from_this_page():
+                self._json(403, {"error": "Use the local dashboard."})
+                return
+            data = self._body(32768)
+            if data is None:
+                return
+            try:
+                result = reflex(json.loads(data)["text"])
+            except (OSError, ValueError, TypeError, KeyError, IndexError):
+                self._json(503, {"error": "Reflex unavailable. Your draft is unchanged."})
+                return
+            self._json(200, result)
+            return
         if self.path.split("?", 1)[0] != "/transcribe":
             self._send(404, "text/plain; charset=utf-8", b"not found\n")
             return
@@ -585,7 +658,15 @@ class Handler(BaseHTTPRequestHandler):
         # it over: a fragment is not sent to any server.
         pre = f"http://{host}:{PRE_PORT}/"
         key = ("#token=" + urllib.parse.quote(token, safe="")) if token else ""
-        config = {"ws": f"ws://{host}:{PRE_PORT}/" + (f"?token={token}" if token else ""),
+        def asset(name):
+            with open(os.path.join(HERE, "desktop." + name), encoding="utf-8") as f:
+                return f.read()
+
+        try:
+            audio = urllib.parse.urlsplit(STT_URL).hostname or "off"
+        except ValueError:
+            audio = "unknown"
+        config = {"desktop": True, "audio": audio, "reflex": reflex_base(), "ws": f"ws://{host}:{PRE_PORT}/" + (f"?token={token}" if token else ""),
                   "pre": {"page": pre + key, "connections": pre + "?open=connections" + key},
                   "session": settings["session"], "settings": settings, "theme": theme,
                   "themes": [{"name": name, "label": label} for name, label in looks.items()]}
@@ -595,6 +676,8 @@ class Handler(BaseHTTPRequestHandler):
             "/*HOLON_CONFIG*/null": json.dumps(config).replace("</", "<\\/"),
             "/*HOLON_THEME_CSS*/": css,
             "/*HOLON_THEME_JS*/": script,
+            "/*HOLON_DESKTOP_JS*/": asset("js"),
+            "/*HOLON_DESKTOP_CSS*/": asset("css"),
             "__NONCE__": nonce,
         }
         # One pass over the template: what is written in is never read again

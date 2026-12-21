@@ -85,6 +85,8 @@ services:
       AMBIENT_PRE_PORT: "${PRE_WEB_PORT:-7749}"
       AMBIENT_HARNESS: "http://harness:7749"
       # Where speech becomes text. Empty: the deck has no ears, and says so.
+      HOLON_REFLEX_URL: "${HOLON_REFLEX_URL:-${ENGINE_URL:-}}"
+      HOLON_REFLEX_MODEL: "${HOLON_REFLEX_MODEL:-}"
       HOLON_STT_URL: "${VOICE_URL:-}"
       HOLON_STT_NAME: "${VOICE_NAME:-}"
       # The look the dashboard wears until someone chooses one in the page.

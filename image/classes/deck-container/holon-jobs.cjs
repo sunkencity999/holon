@@ -1,0 +1,108 @@
+'use strict';
+// An opt-in WS protocol. A reconnect can inspect a receipt, never inherit
+// authority. Unmodified PRE clients still use their original handler.
+const crypto = require('node:crypto');
+const receipts = new Map();
+const running = new Map();
+
+function attach(ws, session, api) {
+  let active;
+  const send = event => { if (ws.readyState === 1) ws.send(JSON.stringify(event)); };
+  const receipt = (job, state) => {
+    const data = {type:'holon_receipt', id:job.id, state};
+    receipts.set(job.id, data);
+    if (receipts.size > 256) receipts.delete(receipts.keys().next().value);
+    send(data);
+  };
+  function finish(job, state) {
+    if (active !== job) return;
+    active = null;
+    running.delete(job.session);
+    clearInterval(job.timer);
+    for (const answer of job.pending.values()) answer(false);
+    receipt(job, state);
+  }
+  function revoke() {
+    if (!active) return;
+    const job = active;
+    job.controller.abort();
+    finish(job, 'revoked');
+    send({type:'done', aborted:true, job:job.id});
+  }
+  ws.once('close', revoke);
+  send({type:'holon_capabilities', version:1, policies:['guide','step','pre']});
+  async function start(msg) {
+    const id = msg.id, mode = msg.mode, sid = session();
+    if (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id) || receipts.has(id) ||
+        !['guide','step','pre'].includes(mode) || running.has(sid) ||
+        typeof msg.content !== 'string' || !msg.content.trim()) {
+      return send({type:'error', message:'Job refused. Check the session and current job.'});
+    }
+    const job = active = {id, session:sid, mode, pending:new Map(), controller:new AbortController(),
+      heartbeat:Date.now(), steers:[], started:Date.now()};
+    running.set(sid, job);
+    job.timer = setInterval(() => {
+      if (Date.now() - job.heartbeat > 15000 || Date.now() - job.started > 15*60000) revoke();
+    }, 1000);
+    const signal = job.controller.signal;
+    signal.holon = {mode, steers:job.steers, preview:msg.preview === true};
+    const emit = event => {
+      if (active !== job) return;
+      if (event.type === 'done' || event.type === 'error') finish(job, event.type);
+      send({...event, job:id});
+    };
+    receipt(job, 'running');
+    const confirm = (unused, tool, args) => new Promise(resolve => {
+      if (active !== job || signal.aborted) return resolve(false);
+      const step = crypto.randomUUID(), deadline = Date.now()+60000;
+      const timer = setTimeout(() => answer(false), 60000);
+      function answer(yes) {
+        clearTimeout(timer); job.pending.delete(step);
+        const approved = yes === true && active === job && !signal.aborted && Date.now() < deadline;
+        emit({type:'confirm_resolved', id:step, approved});
+        resolve(approved);
+      }
+      job.pending.set(step, answer);
+      emit({type:'confirm_request', id:step, tool, args, policy:mode});
+    });
+    confirm.interactive = true;
+    try {
+      api.appendMessage(sid, {role:'user', content:msg.content});
+      if (mode === 'guide') {
+        // No router, hooks, agent, connector, desktop commands or tool parser.
+        const result = await api.streamChat({signal, tools:[], think:false, maxTokens:1536,
+          messages:[{role:'system', content:'Give concise guidance in text. You cannot act or see any application.'},
+            {role:'user',content:msg.content}],
+          onToken:e => { if (e.type === 'token' || e.type === 'thinking') emit(e); }});
+        if (active !== job) return;
+        if (!result.response) throw Error('No text answer from the provider.');
+        api.appendMessage(sid, {role:'assistant', content:result.response});
+        emit({type:'done', stats:result.stats});
+      } else {
+        await api.routeAndRespond({sessionId:sid, cwd:api.cwd, signal, userMessage:msg.content,
+          needsTitle:false, send:emit, onConfirmRequest:confirm});
+        if (active === job) emit({type:'done'});
+      }
+    } catch (e) { emit({type:'error', message:e.message || 'Job failed'}); }
+  }
+  return msg => {
+    if (msg.type === 'holon_status') {
+      send(receipts.get(msg.id) || {type:'holon_receipt', id:msg.id, state:'unknown'});
+      return true;
+    }
+    if (!active) {
+      if (msg.type === 'holon_start') { start(msg); return true; }
+      return msg.type.startsWith('holon_');
+    }
+    if (msg.job !== active.id) return true;
+    if (msg.type === 'holon_heartbeat') active.heartbeat = Date.now();
+    if (msg.type === 'cancel') revoke();
+    if (msg.type === 'confirm') active.pending.get(msg.id)?.(msg.approved);
+    if (msg.type === 'steer' && typeof msg.content === 'string') {
+      if (active.mode === 'guide') send({type:'holon_note', text:'Stop and revise this guidance request.'});
+      else { active.steers.push(msg.content); send({type:'holon_note', text:'Steering queued for the next model step.'}); }
+    }
+    return true;
+  };
+}
+module.exports = {attach};

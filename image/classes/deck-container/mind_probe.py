@@ -189,11 +189,13 @@ def probe():
         return 0
     wait = float(os.environ.get("MIND_WAIT", "20"))
     mind = measure(url, os.environ.get("MODEL_NAME", "").strip(), wait)
-    mind["router"] = settle_router()
+    preserve = identity["deck"].get("preserve_config")
+    if not preserve:
+        mind["router"] = settle_router()
     identity["mind"] = mind
     write_identity(identity)
 
-    if mind["context"]:
+    if mind["context"] and not preserve:
         # The harness budgets its prompts against this number. Give it the
         # engine's real one, clamped to what PRE will accept.
         ctx = max(CTX_MIN, min(CTX_MAX, mind["context"]))
@@ -212,7 +214,7 @@ def probe():
     else:
         ctx = f", context {mind['context']}" if mind["context"] else ""
         print(f"[holon] this deck carries {mind['model']} via {mind['engine'] or 'an engine'} at {url}{ctx}")
-    if mind["router"] == "on":
+    if mind.get("router") == "on":
         print("[holon] WARNING: PRE's router is on (data/pre/router.json): short messages go to its "
               "fast tier — a fixed Ollama model — not to the mind above. If they come back empty, "
               "delete that file and restart; holon will switch the router off.", file=sys.stderr)
@@ -220,6 +222,9 @@ def probe():
 
 
 def wire():
+    if read_json(BUILD_STAMP).get("preserve_config"):
+        print("[holon] keeping the existing PRE provider")
+        return 0
     identity = read_json(IDENTITY)
     mind = identity.get("mind")
     if not isinstance(mind, dict) or not mind.get("url"):

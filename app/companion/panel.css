@@ -1,0 +1,15 @@
+:root {color-scheme:dark; font:14px/1.5 system-ui; background:#0c1420; color:#eaf1fa}
+body {margin:0} main {padding:14px} p {margin:.45em 0 .7em;overflow-wrap:anywhere}
+header {position:sticky;top:0;background:#101f2e;display:flex;align-items:center;gap:.6rem;padding:9px 14px;border-bottom:1px solid #263848}
+strong {letter-spacing:.19em;color:#74edda} #status {flex:1;color:#aeccdb;font-size:12px}
+button,textarea {padding:.55rem .68rem;margin:.24rem .1rem;border:1px solid #40546a;border-radius:5px;background:#172536;font:600 .91rem system-ui;color:inherit;cursor:pointer}
+button:hover {background:#213854;border-color:#84b1cd} button:disabled{opacity:.5;cursor:default}
+textarea {cursor:text; font-weight:400;width:100%;box-sizing:border-box;resize:vertical}
+#preview,#apply {background:#78edda;color:#081a29} #stop {border-color:#ff8c88;color:#ffaaa2}
+article {border-left:3px solid #78edda;background:#132839;padding:.8rem;margin-bottom:.6rem}
+#caption {color:#89d8ef;overflow-wrap:anywhere;font-weight:600}
+.fine, details p {color:#a4b6c8;font-size:.86rem} details {margin:.6rem 0} summary {cursor:pointer}
+.help main {padding:6px 14px} .help header, .mirror button, .help #controls, .mirror #controls {display:none}
+#view {width:100%;cursor:crosshair}
+#age {color:#ffcb73;font-size:.8rem}
+#look {border-top:1px solid #263848;padding-top:.4rem}

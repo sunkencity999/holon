@@ -1,0 +1,69 @@
+#desk, #review { width:100%; max-width:46rem; min-width:0; flex:none; font: .82rem/1.4 system-ui,sans-serif }
+#desk { display:flex; align-items:center; gap:.5rem; padding:.3rem .6rem; border-block:1px solid var(--line) }
+#desk button, #work button, #work select { background:var(--panel); color:var(--ink); border:1px solid var(--dim);
+  padding:.4rem .7rem; cursor:pointer; font:600 .8rem system-ui; border-radius:.28rem }
+#desk button:hover, #work button:hover { border-color:currentColor }
+#desk #stop { color:#ff8981; border-color:currentColor; min-width:4rem; }
+#desk #stop:disabled { color:var(--dim); cursor:default; border-color:var(--line) }
+#desk #openWork { color:var(--accent) }
+#hostState { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#review .ask { display:flex; flex-direction:column; max-height:min(45vh,23rem); max-width:none; padding:.65rem; margin:0 }
+#review .ask:not(:first-child) { display:none }
+#review .ask h2, #review .ask .what { line-height:1.25; letter-spacing:.04em; margin:.15rem 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:none }
+#review .ask dl { min-height:0; overflow:auto; grid-template-columns:minmax(3rem,24%) 1fr; margin:.15rem 0 }
+#review .ask dd { max-height:none; overflow:visible; min-width:0 }
+#review .ask dt { overflow-wrap:anywhere }
+#review .ask .ttl { flex:none; margin:.25rem 0 }
+#review .choices { display:flex; gap:.6rem; flex:none }
+#review .choices button { margin:0; flex:1; padding:.5rem }
+body:has(#review .ask) #box { max-height:10vh }
+body:has(#review .ask) #log { padding-block:0 }
+body:has(#review .ask) #settings { display:none }
+body:has(#yk)::before { display:none }
+body #yk .yk-comm .turn { font-family: system-ui,sans-serif; line-height:1.55 }
+body.latin #yk #go::before, body.latin #yk .yk-ann b, body.latin #yk .ask button::before, body.latin #yk form::before, body.latin #yk .ask h2::before { display:none }
+#work { color:var(--ink); background:var(--bg); margin:auto; width:min(42rem,96vw); max-height:90vh;
+  padding:0 1.25rem 1rem; font: .92rem/1.55 system-ui,sans-serif; border:1px solid var(--dim); border-radius:.5rem; overflow-wrap:anywhere }
+#work::backdrop { background:#030713bc }
+#work h2 { font-size:1.25rem; color:var(--accent); margin-right:auto }
+#work h3 { font-size:.9rem; margin-top:1rem }
+#work section { margin-top:.8rem; padding-top:.6rem; border-top:1px solid var(--line) }
+
+#work button { margin:.3rem .4rem .3rem 0 }
+#work button[aria-pressed=true] { color:var(--accent); border-color:currentColor }
+@media (max-height:400px) {
+  body:has(#review .ask) #yk { grid-template-areas:"comm"; grid-template-columns:1fr; grid-template-rows:1fr }
+  body:has(#review .ask) :is(header,.yk-top,.yk-side,.yk-core,.yk-foot,.yk-comm .yk-head,#talkbar) { display:none }
+  #review .ask { padding:.25rem }
+}
+#work canvas { display:block; max-width:100%; max-height:45vh; margin:.6rem auto; object-fit:contain }
+#work [hidden] { display:none }
+#work summary { cursor:pointer; font-weight:600; padding:.4rem 0 }
+#work label { display:block; margin:.5rem 0 }
+#work .trace { font:.8rem/1.6 ui-monospace,monospace; white-space:pre-wrap }
+#work #helpStep { color:var(--accent) }
+#work #demoType.marked { outline:3px solid var(--accent); outline-offset:3px }
+#work .primary { color:var(--bg); background:var(--accent) }
+#work #panic { color:#ff8981; border-color:currentColor }
+#work #drafts { max-height:12rem; overflow:auto }
+#work textarea { display:block; min-height:4rem; width:100%; font:inherit }
+#work input { accent-color:var(--accent) }
+#partial { max-width:46rem; padding:.25rem; font:.86rem system-ui; color:var(--accent); overflow-wrap:anywhere; max-height:3rem; overflow:auto }
+#partial:empty, #desk [hidden] { display:none }
+#policy { font:700 .7rem ui-monospace,monospace; letter-spacing:.04em; color:var(--dim) }
+
+#workBar { display:flex; align-items:center; gap:.3rem; position:sticky; top:0; padding:.8rem 0;
+  background:var(--bg); z-index:2; border-bottom:1px solid var(--line) }
+#routing { padding:1rem 0; font-weight:600 }
+#routes, #protocol { font-size:.84rem; color:var(--ink); opacity:.8; font-weight:400 }
+#controls { background:var(--panel); padding:.85rem; margin-bottom:.8rem; border-left:3px solid var(--accent) }
+#protocol { margin-top:.45rem }
+#work details { border-bottom:1px solid var(--line) }
+#work summary { padding:.65rem .15rem }
+#work summary::marker { color:var(--accent) }
+#work details[open] { padding-bottom:.7rem }
+#work #jobMode { max-width:100%; border-color:var(--line); font-size:.92rem; padding:.35rem 0 }
+#work :focus-visible, #review :focus-visible, #desk :focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+@media (forced-colors:active) {
+  #work *:focus-visible, #review *:focus-visible, #desk *:focus-visible { outline-color:Highlight }
+}

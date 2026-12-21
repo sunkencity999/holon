@@ -106,9 +106,15 @@ What the machine itself still has to allow differs by system, and the installer 
 |---|---|
 | macOS | **Accessibility** and **Screen Recording** for Node (System Settings → Privacy & Security). The helper starts at login as a LaunchAgent, and macOS grants these per program. The Xcode Command Line Tools, for pressing buttons by name rather than by pixel. |
 | Linux desktop | `xdotool scrot wmctrl xclip libnotify-bin`, and `python3-gi gir1.2-atspi-2.0 at-spi2-core` for an app's own buttons and menus. The helper starts with your desktop session; installed over ssh it waits for your next login. A machine with no screen has no desktop to share. |
-| Windows (WSL) | The screen is Windows' own, so the helper runs on the Windows side with Node.js for Windows; the installer prints the command. Nobody has run this yet. |
+| Windows (WSL) | The screen is Windows' own, so the helper runs on the Windows side with Node.js for Windows; the installer starts it when WSL interop is available and prints manual instructions if needed. Test on a Windows session before relying on it. |
 
-Risky steps — delete, send, pay, a password field — are asked about in the conversation first, and the machine's own rules (`~/.pre/computer.json`: apps never to touch, ask before every step; `~/.pre/host-bridge.json`: which desktop tools are offered at all) sit on your side of the bridge, where the container cannot change them. **Do not combine `--desktop` with `--lan` or `--bind` on a wire that is not wholly yours:** PRE has no login, so whoever reaches the harness can have the agent work your keyboard and pointer, and can answer its questions themselves. The installer says so, loudly.
+Risky steps — delete, send, pay, a password field — are asked about in the conversation first, and the machine's own rules (`~/.pre/computer.json`: apps never to touch, ask before every step; `~/.pre/host-bridge.json`: which desktop tools are offered at all) sit on your side of the bridge, where the container cannot change them. Desktop sharing requires loopback. The installer refuses to publish an unauthenticated harness with desktop control.
+
+### Desktop work and upgrades
+
+Open **Work** above the composer for desktop status, text-only guidance, step review, visual evidence, voice options and local drafts. Run `./holon companion` at the repository root for the optional floating workbook panel and physical Stop key.
+
+Use `./holon update --dry-run` to check the upstream revisions, then `./holon update` to upgrade both Holon and PRE. Windows users can run `update.ps1` through PowerShell. The [desktop guide](docs/DESKTOP.md) covers installation, backup locations, recovery and capability limits.
 
 ### Opening it, and the look
 

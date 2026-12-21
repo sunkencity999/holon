@@ -781,7 +781,8 @@ if [[ ( "$DESKTOP" == "on" || "$DESKTOP" == "windows" ) && "$REACH" != "127.0.0.
   warn "  whoever can reach that port can have the agent look at this computer's screen"
   warn "  and work its keyboard and pointer — and can answer the agent's \"allow this"
   warn "  step?\" questions themselves. That is this machine's own desktop, not a"
-  warn "  container. Keep the two together only where every device on the wire is yours."
+  warn "  container. Desktop sharing requires loopback. Remove --lan, --tailnet or --bind."
+  [[ $DRY_RUN -eq 1 ]] || die "refusing to expose this desktop without client authentication"
   warn ""
 fi
 
@@ -901,7 +902,9 @@ say "PRE: $PRE_FROM @ $PRE_REV"
 # A desktop helper from an earlier install runs out of the staged copy that
 # is about to be replaced. Ask it to leave first; it is started again, on the
 # new code, once the harness is up.
-if [[ "$DESKTOP_WAS" == "yes" && -n "$NODE_BIN" && -f "$HELPER" ]]; then
+if [[ "$BODY_OS" == wsl && "$DESKTOP_WAS" == yes && -f "$HELPER" ]] && command -v node.exe >/dev/null && command -v wslpath >/dev/null; then
+  node.exe "$(wslpath -w "$HELPER")" --stop >/dev/null 2>&1 || die "Windows helper did not stop"
+elif [[ "$DESKTOP_WAS" == "yes" && -n "$NODE_BIN" && -f "$HELPER" ]]; then
   "$NODE_BIN" "$HELPER" --stop >/dev/null 2>&1 || true
 fi
 rm -rf "$BUILD/web" "$BUILD/ambient"
@@ -909,6 +912,11 @@ mkdir -p "$BUILD/web"
 # The host's node_modules must never enter the image: they were built for
 # this OS, not the container's. The image installs its own from the lockfile.
 tar -C "$PRE_DIR/web" --exclude node_modules --exclude .git -cf - . | tar -C "$BUILD/web" -xf -
+if command -v python3 >/dev/null; then
+  python3 "$HERE/integrate.py" "$BUILD/web"
+else
+  warn "Install Python 3 to enable Holon scoped jobs. Using PRE's original chat protocol."
+fi
 cp -R "$HERE/ambient" "$BUILD/ambient"
 cp "$REPO_ROOT/deck/holon_deck.py" "$BUILD/holon_deck.py"
 cp "$HERE/Dockerfile" "$HERE/.dockerignore" "$HERE/entrypoint.sh" "$HERE/mind_probe.py" "$BUILD/"
@@ -934,7 +942,9 @@ if [[ "$DESKTOP" == "on" || "$DESKTOP" == "windows" ]]; then
   [[ "$DESKTOP" == "blocked" ]] || chmod 600 "$DESKTOP_TOKEN" 2>/dev/null || true
 elif [[ $DESKTOP_REMOVE -eq 1 ]]; then
   say "no longer sharing this computer's desktop ..."
-  if [[ -n "$NODE_BIN" && -f "$HELPER" ]]; then
+  if [[ "$BODY_OS" == wsl ]] && command -v node.exe >/dev/null && command -v wslpath >/dev/null; then
+    node.exe "$(wslpath -w "$HELPER")" --uninstall >/dev/null 2>&1 || warn "Windows login item removal failed"
+  elif [[ -n "$NODE_BIN" && -f "$HELPER" ]]; then
     "$NODE_BIN" "$HELPER" --uninstall >/dev/null 2>&1 || warn "the desktop helper's login item could not be removed; without its token it can do nothing"
   else
     warn "no Node.js here to remove the desktop helper's login item with; without its token it can do nothing"
@@ -1029,6 +1039,11 @@ fi
 # still needs differs by system (two permissions on a Mac, a few programs on
 # a Linux desktop), and PRE's helper is the one that knows.
 desktop_attached="" desktop_ready="" desktop_label="" desktop_said=""
+if [[ "$DESKTOP" == windows ]] && command -v node.exe >/dev/null && command -v wslpath >/dev/null; then
+  if node.exe "$(wslpath -w "$HELPER")" --install --url "http://127.0.0.1:$PORT" --token-file "$(wslpath -w "$DESKTOP_TOKEN")" > "$BUILD/desktop-install.log" 2>&1; then
+    desktop_attached=1
+  fi
+fi
 if [[ "$DESKTOP" == "on" ]]; then
   say "sharing this computer's desktop with the deck ..."
   if ! "$NODE_BIN" "$HELPER" --install --url "http://127.0.0.1:$PORT" --token-file "$DESKTOP_TOKEN" > "$BUILD/desktop-install.log" 2>&1; then
@@ -1151,7 +1166,8 @@ case "$DESKTOP" in
     else
       echo "│ desktop:  ✗ the helper on this machine is not attached yet — see below"
     fi ;;
-  windows) echo "│ desktop:  Windows' — one step is yours, on the Windows side: see below" ;;
+  windows) if [[ -n "$desktop_attached" ]]; then echo "│ desktop:  Windows helper installed · check with holon desktop"
+           else echo "│ desktop:  Windows helper needs setup · see below"; fi ;;
   blocked) echo "│ desktop:  not shared — $DESKTOP_WHY" ;;
   *)       echo "│ desktop:  not shared (re-run with --desktop: the agent can then see and operate this computer)" ;;
 esac
@@ -1187,7 +1203,7 @@ if [[ "$DESKTOP" == "on" && ( -z "$desktop_attached" || -z "$desktop_ready" ) ]]
   fi
   printf '%s\n' "$desktop_said" | sed 's/^/    /' >&2
   warn "  Check again any time:  $REPO_ROOT/holon desktop"
-elif [[ "$DESKTOP" == "windows" ]]; then
+elif [[ "$DESKTOP" == "windows" && -z "$desktop_attached" ]]; then
   win_helper=$(wslpath -w "$HELPER" 2>/dev/null || echo "$HELPER")
   win_token=$(wslpath -w "$DESKTOP_TOKEN" 2>/dev/null || echo "$DESKTOP_TOKEN")
   say "the desktop: under WSL the screen you look at is Windows' own, so the helper has to"

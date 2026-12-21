@@ -106,13 +106,13 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
     check("no <img> or <script> element was created", await page.$$eval("#log img, #log script", (n) => n.length) === 0);
     check("no javascript: link was created", await page.$$eval("#log a", (n) => n.map((a) => a.getAttribute("href"))).then((h) => h.every((x) => /^https?:/.test(x))));
 
-    // 5. typing while the mind works steers; an empty send stops
+    // 5. typing while the mind works steers; Stop remains independent
     await say("!slow " + Array.from({ length: 60 }, (_, i) => "w" + i).join(" "));
     await until("speaking");
     await say("be brief");
     check("a second line mid-turn is a steer", (await sent("steer")).some((m) => m.content === "be brief"));
-    check("button offers stop while busy", await page.$eval("#go", (b) => b.textContent) === "stop");
-    await page.click("#go");
+    check("button offers stop while busy", await page.$eval("#stop", (b) => !b.disabled));
+    await page.click("#stop");
     await until("listening");
     const last = await page.$$eval("#log .turn:not(.you)", (n) => n[n.length - 1].innerText.trim());
     const tail = (await page.$eval("#log", (n) => n.innerText)).slice(-60);
@@ -353,7 +353,7 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
     await pause(400);
     check("while the mind works the conversation is not left, and the page says why",
       (await inSession()) === "web:general" && /let this turn finish/.test(await page.$eval("#log", (n) => n.innerText)), await inSession());
-    await page.click("#go");
+    await page.click("#stop");
     await until("listening");
     await page.click("#fresh");
     await page.waitForFunction(() => window.holon.state().session !== "web:general", { timeout: 5000 }).catch(() => {});

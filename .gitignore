@@ -1,3 +1,6 @@
 # Python bytecode — generated, never source.
 __pycache__/
 *.pyc
+
+# Optional native desktop companion
+app/companion/node_modules/

@@ -482,6 +482,16 @@ class Launcher(unittest.TestCase):
                       f'--check) echo "what this computer can offer"; exit {0 if ready else 1} ;; esac\nexit 0\n')
         return helper, log, {"HOLON_HOST_NODE": node}
 
+    def test_desktop_under_wsl_checks_windows_node(self):
+        helper, log, env = self.helper(desktop="windows")
+        os.rename(env["HOLON_HOST_NODE"], os.path.join(self.tmp, "node.exe"))
+        script(os.path.join(self.tmp, "wslpath"), '#!/bin/sh\necho "$2"\n')
+        r = self.run_it("desktop", PATH=self.tmp + os.pathsep + self.env["PATH"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Windows desktop", r.stdout)
+        with open(log) as f:
+            self.assertEqual(f.read().splitlines(), [f"{helper} --status", f"{helper} --check"])
+
     def test_desktop_asks_the_helper_how_it_stands_and_what_is_missing(self):
         helper, log, env = self.helper()
         r = self.run_it("desktop", **env)

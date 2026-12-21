@@ -6,8 +6,10 @@
 #                          if its window is already open, bring that to the front
 #   holon talk [words…]    talk to it in this terminal instead
 #   holon doctor           check it, end to end
+#   holon doctor --desktop   calibrate text guidance on synthetic tasks
 #   holon look [name]      say which look it wears, or change it (yako, plain)
 #   holon status           is it up, and where
+#   holon companion        summon the local workbook panel and Stop switch
 #   holon desktop          can the deck see and operate this computer's desktop,
 #                          and what this machine still needs for that
 #   holon start            bring the deck up and open nothing
@@ -15,6 +17,7 @@
 #   holon app […]          put the deck's icon among this machine's apps, or take it
 #                          away (--remove); --window, --kiosk, --tab choose how the
 #                          icon opens it
+#   holon update [--dry-run]   refresh Holon and PRE, keeping deck data
 #   holon install […]      build or rebuild it (the class installer; see its --help)
 #
 # Opening:
@@ -79,7 +82,7 @@ while [[ $# -gt 0 ]]; do
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help|help) usage; exit 0 ;;
     open)      [[ -z "$CMD" ]] || die "unknown argument: $1 (try --help)"; CMD="open"; shift ;;
-    talk|doctor|look|status|start|stop|install|desktop|app)
+    talk|doctor|look|status|start|stop|install|update|companion|desktop|app)
                [[ -z "$CMD" ]] || die "unknown argument: $1 (try --help)"; CMD="$1"; shift; break ;;
     *) die "unknown argument: $1 (try --help)" ;;
   esac
@@ -354,7 +357,7 @@ status() {
   else
     not_installed
   fi
-  if installed && [[ "$(env_of HOLON_DESKTOP off)" == "on" ]]; then
+  if installed && [[ "$(env_of HOLON_DESKTOP off)" =~ ^(on|windows)$ ]]; then
     say "desktop: shared with the deck (holon desktop says how it stands)"
   fi
   if installed && command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
@@ -369,7 +372,16 @@ desktop() {
   installed || not_installed
   local helper="$BUILD/web/pre-host-bridge.js" node="${HOLON_HOST_NODE-$(command -v node 2>/dev/null || true)}"
   [[ -f "$helper" ]] || die "this deck was built before it could share a desktop. Rebuild it:  $ROOT/holon install --desktop"
-  if [[ "$(env_of HOLON_DESKTOP off)" != "on" ]]; then
+  if [[ "$(env_of HOLON_DESKTOP off)" == windows ]]; then
+    [[ $# -gt 0 ]] || say "Windows desktop via WSL — checking the Windows helper."
+    if command -v node.exe >/dev/null && command -v wslpath >/dev/null; then
+      node=node.exe
+      helper=$(wslpath -w "$helper")
+    else
+      curl -fsS --max-time 4 "$BASE/desktop" || true
+      die "Windows helper unavailable from WSL. Install Node.js for Windows and enable WSL interop."
+    fi
+  elif [[ "$(env_of HOLON_DESKTOP off)" != "on" ]]; then
     say "this deck does not share this computer's desktop: its agent works inside its container."
     say "To share it:  $ROOT/holon install --desktop"
     return 0
@@ -387,7 +399,19 @@ desktop() {
 case "$CMD" in
   open)    open_deck ;;
   talk)    exec python3 "$ROOT/deck/holon_deck.py" "$@" ;;
-  doctor)  exec python3 "$ROOT/deck/holon_deck.py" --doctor "$@" ;;
+  companion)
+           if [[ -n "${WSL_DISTRO_NAME:-}" ]]; then
+             exec powershell.exe -NoProfile -File "$(wslpath -w "$ROOT/app/windows/companion.ps1")"
+           fi
+           command -v npm >/dev/null || die "Install Node.js and npm for the optional companion."
+           cd "$ROOT/app/companion"
+           if [[ ! -x node_modules/.bin/electron || ! -f node_modules/.holon-lock ]] || ! cmp -s package-lock.json node_modules/.holon-lock; then
+             npm ci --no-audit --no-fund
+             cp package-lock.json node_modules/.holon-lock
+           fi
+           exec node_modules/.bin/electron . "$@" ;;
+  doctor)  if [[ "${1:-}" == --desktop ]]; then shift; exec python3 "$ROOT/deck/calibrate.py" "$@"; fi
+           exec python3 "$ROOT/deck/holon_deck.py" --doctor "$@" ;;
   look)    look "$@" ;;
   status)  [[ $# -eq 0 ]] || die "holon status takes no arguments"; status ;;
   desktop) desktop "$@" ;;
@@ -401,5 +425,7 @@ case "$CMD" in
            docker_ready
            (cd "$BUILD" && docker compose stop)
            say "the deck is stopped. (holon starts it again.)" ;;
+  update) if [[ $DRY_RUN -eq 1 ]]; then set -- --dry-run "$@"; fi
+          exec "$ROOT/update.sh" "$@" ;;
   install) exec "$CLASS_DIR/install.sh" "$@" ;;
 esac
