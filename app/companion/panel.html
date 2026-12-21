@@ -9,6 +9,25 @@
 <p id="note" role="status"></p>
 <article id="previewBox" hidden><b id="diff"></b><p id="target"></p><button id="apply">Apply once</button></article>
 <div id="controls">
+<details id="windowTools" open>
+<summary>Control a window</summary>
+<p id="takeover">Move the pointer outside this panel to take over. One action per approval.</p>
+<button id="listWindows">List windows</button><button id="releaseWindow" hidden>Release</button>
+<div id="picker" hidden>
+<label>Window<select id="windows"></select></label>
+<button id="inspectWindow">Inspect controls</button></div>
+<div id="selection" hidden>
+<b id="windowName"></b>
+<label>Control<select id="elements"></select></label>
+<label>Replacement text for editable fields<textarea id="replacement" maxlength="2000" rows="2"></textarea></label>
+<button id="reviewWindow">Preview action</button>
+<details><summary>Choose by instruction</summary>
+<p>The local model receives this instruction and control labels. Field values stay with the native helper.</p>
+<textarea id="instruction" maxlength="1000" placeholder="Turn on captions" aria-label="Window instruction"></textarea>
+<button id="matchWindow">Suggest a control</button></details>
+<article id="windowReview" hidden><b>Apply to this window once?</b><p id="effect"></p>
+<button id="applyWindow">Apply once</button><button id="decline">Discard</button></article>
+</div></details>
 <section id="look"><button id="observe">Observe a window · 15 s</button>
 <span id="age" role="status"></span>
 <canvas id="view" hidden aria-label="Selected window. Click to mark a point."></canvas></section>
@@ -18,7 +37,7 @@
 <button id="pin">Save verified routine</button><button id="repeat">Run preview</button><button id="forget">Forget</button><button id="restore">Trash verified copy</button></details>
 <textarea id="text" placeholder="Ask a question or try “Make it columns”…" aria-label="Local question"></textarea>
 <button id="ask">Ask locally</button><button id="suggest">Plan change</button><button id="mirror">Second display</button>
-<p class="fine">Only the typed question goes to the loopback model. No workbook uploads. Stop pauses the local helper and discards previews. Check PRE for other running tools.</p>
+<p class="fine">Chart questions use a loopback model. No workbook uploads. Stop pauses the local helper and discards previews. Check PRE for other running tools.</p>
 <div id="keys" class="fine"></div>
 </div>
 </main><script src="view.js"></script><script src="panel.js"></script></body></html>

@@ -68,3 +68,57 @@ test('model output can only name the supported target and cannot approve a write
   assert.equal(w.preview(undefined,'COLUMN').target,'Column');
   assert.equal(fs.readdirSync(path.dirname(file)).length,1);
 });
+
+const {Scope,moved} = require('./scope.cjs');
+const origin = {x:10,y:20}, bounds = {x:0,y:0,width:300,height:300};
+async function selected() {
+  const sent = [];
+  let now = 0;
+  const scope = new Scope(() => ({
+    close() {},
+    async send(req) {
+      if (req.op === 'list') return {windows:[{label:'Editor'}]};
+      if (req.op === 'select') return {controls:[{label:'Name',action:'replace'},{label:'OK',action:'press'}]};
+      sent.push(req);
+      return {verified:true};
+    }
+  }),() => now);
+  await scope.list();
+  await scope.select(0,origin);
+  return {scope,sent,expire() { now += 60001; }};
+}
+test('one selected window, one exact edit, one approval', async () => {
+  const {scope,sent} = await selected();
+  assert.throws(() => scope.preview(9,''));
+  assert.throws(() => scope.preview(0,''));
+  scope.preview(0,'Alice');
+  const first = scope.view.review;
+  scope.preview(0,'Bob');
+  await assert.rejects(scope.apply(first.id,origin,bounds));
+  const {id} = scope.view.review;
+  assert.deepEqual(await scope.apply(id,origin,bounds),{verified:true});
+  await assert.rejects(scope.apply(id,origin,bounds));
+  assert.deepEqual(sent,[{op:'apply',index:0,text:'Bob',expires:60000}]);
+});
+test('takeover, Stop and expiry leave no dispatched command', async () => {
+  const {scope,sent,expire} = await selected();
+  scope.preview(1,'ignored');
+  const {id,text} = scope.view.review;
+  assert.equal(text,'');
+  assert.equal(moved(origin,{x:295,y:298},bounds),false);
+  await assert.rejects(scope.apply(id,{x:320,y:298},bounds));
+  expire();
+  await assert.rejects(scope.apply(id,origin,bounds));
+  scope.clear();
+  await assert.rejects(scope.apply(id,origin,bounds));
+  assert.deepEqual(sent,[]);
+});
+test('late native replies cannot provide a new session with access', async () => {
+  let finish;
+  const scope = new Scope(() => ({close() {},send() { return new Promise(resolve => { finish = resolve; }); }}));
+  const pending = scope.list();
+  scope.clear();
+  finish({windows:[{label:'wrong session'}]});
+  await assert.rejects(pending);
+  assert.deepEqual(scope.view,{});
+});

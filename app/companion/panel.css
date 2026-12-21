@@ -13,3 +13,12 @@ article {border-left:3px solid #78edda;background:#132839;padding:.8rem;margin-b
 #view {width:100%;cursor:crosshair}
 #age {color:#ffcb73;font-size:.8rem}
 #look {border-top:1px solid #263848;padding-top:.4rem}
+#windowTools {margin:.6rem 0 1rem}
+#windowTools>summary {color:#78edda;font-weight:650}
+#windowName, #effect {white-space:pre-wrap;overflow-wrap:anywhere}
+#windowName {display:block;margin:.6rem 0;color:#89d8ef}
+#windowTools label {display:block;margin:.5rem 0;font-size:.86rem;color:#aeccdb}
+select {display:block;width:100%;margin-top:.2rem;padding:.65rem .4rem;background:#172536;color:#eaf1fa;border:1px solid #40546a;border-radius:5px}
+#applyWindow {background:#78edda;color:#081a29}
+#windowReview {scroll-margin:60px 0 1rem}
+header {z-index:2}

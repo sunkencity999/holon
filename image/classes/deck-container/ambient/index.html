@@ -428,6 +428,7 @@ function onEvent(m) {
       settle(); S.activity = "acting";
       meta(clip("⚙ " + (m.name || "tool") + "  " + brief(m.args), 400), "tool").dataset.call = m.id || "";
       break;
+    case "confirm_resolved": closeAsk(m.id, m.approved ? "approved" : "denied"); break;
     case "tool_result": {
       closeAsk(m.id, m.status === "skipped" ? "denied" : "resolved elsewhere");
       const body = String(m.output || "");
@@ -458,7 +459,7 @@ function onEvent(m) {
         }
         add(row);
       } else {
-        meta(clip("  • " + (m.failed === true ? "failed" : (m.status || "done")) + (first ? ": " + first.trim() : ""), 300));
+        meta(clip("↳ " + (m.failed === true ? "failed" : (m.status || "done")) + (first ? ": " + first.trim() : ""), 300));
       }
       break;
     }

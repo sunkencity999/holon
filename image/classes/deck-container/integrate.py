@@ -30,14 +30,30 @@ EDITS = {
         ("desktop.run('computer', args, { confirm:", "desktop.run('computer', args, { preview: opts?.signal?.holon?.preview, confirm:")],
     "src/host-bridge-agent.js": [
         ("    this.queue = [];\n    this.busy", "    this.holonWatch = require('../holon-gate.cjs').watch(this);\n    this.queue = [];\n    this.busy"),
-        ("      case 'reset':", "      case 'reset':\n        this.holonEpoch = require('../holon-gate.cjs').read();"),
+        ("      case 'reset':", "      case 'reset':\n        this.holonEpoch = require('../holon-gate.cjs').read();\n        this.holonPointer = new (require('../holon-gate.cjs').Pointer)();"),
         ("    this.stopped = true;", "    clearInterval(this.holonWatch);\n    this.stopped = true;"),
         ("        this.queue.push(msg);", "        msg.epoch = this.holonEpoch;\n        this.queue.push(msg);"),
-        ("    this.current = cur;", "    cur.epoch = msg.epoch;\n    this.current = cur;"),
+        ("    this.current = cur;", "    cur.epoch = msg.epoch;\n    abort.signal.holonPointer = this.holonPointer ||= new (require('../holon-gate.cjs').Pointer)();\n    this.current = cur;"),
         ("    if (this.allow && !this.allow.includes(tool)) {", """    if ((!this.allow || this.allow.includes(tool)) && (!msg.epoch || msg.epoch !== require('../holon-gate.cjs').read())) {
       output = 'Error: desktop paused locally or this request expired';
     } else if (this.allow && !this.allow.includes(tool)) {""")],
     "src/tools/computer.js": [
+        ("async function computerUse(input, ctx = {}) {", """async function computerUse(input, ctx = {}) {
+  const guard = ctx.signal?.holonPointer;
+  if (!guard) return holonComputer(input, ctx);
+  if (!await guard.check(readCursor, ctx.signal)) return 'Error: desktop takeover. Resume in Holon Companion.';
+  try { return await holonComputer(input, ctx); }
+  finally { await guard.settle(readCursor, ctx.signal); }
+}
+async function holonComputer(input, ctx) {"""),
+        ("    const step = normalizeArgs(steps[i]);", """    const guard = ctx.signal?.holonPointer;
+    if (guard && !await guard.check(readCursor, ctx.signal)) {
+      lines.push('Desktop takeover. Resume in Holon Companion.');
+      failedAt = i; break;
+    }
+    const step = normalizeArgs(steps[i]);"""),
+        ("    if (r.frame) frame = r.frame;", """    if (guard) await guard.settle(readCursor, ctx.signal);
+    if (r.frame) frame = r.frame;"""),
         ("  if (!passive && await failsafeTripped()) return FAILSAFE_MESSAGE;", """  if (!passive && await failsafeTripped()) return FAILSAFE_MESSAGE;
   if (ctx.signal?.aborted) return 'Error: Stopped by the user';""")],
 }

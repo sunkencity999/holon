@@ -31,3 +31,31 @@ function watch(agent) {
   return timer;
 }
 module.exports = {read,watch};
+
+// Compare settled positions at host input boundaries. PRE itself moves the
+// pointer, so sampling continuously during injected moves would trip on them.
+class Pointer {
+  constructor() { this.position = null; this.stopped = false; }
+  async check(cursor, signal) {
+    if (signal.aborted || this.stopped) return false;
+    const point = await cursor();
+    if (signal.aborted) return false;
+    const start = this.position;
+    if (start && (!point || Math.hypot(point.x-start.x,point.y-start.y) >= 5)) {
+      this.stopped = true;
+      const epoch = require('node:crypto').randomUUID();
+      const tmp = file+'.'+epoch;
+      try {
+        fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
+        fs.writeFileSync(tmp,JSON.stringify({epoch,paused:true,reason:'pointer'}),{flag:'wx',mode:0o600});
+        fs.renameSync(tmp,file);
+      } catch { /* this turn stays revoked even on a read-only home */ }
+      return false;
+    }
+    return !signal.aborted;
+  }
+  async settle(cursor, signal) {
+    if (!signal.aborted && !this.stopped) this.position = await cursor();
+  }
+}
+module.exports.Pointer = Pointer;

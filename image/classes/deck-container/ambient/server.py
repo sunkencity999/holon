@@ -54,7 +54,9 @@ Env:
   HOLON_IDENTITY_FILE  the deck's self-description (default ~/.pre/holon-deck.json)
 """
 
+import io
 import json
+import wave
 import os
 import re
 import secrets
@@ -420,6 +422,29 @@ def heard(data):
     raise ValueError("the voice service answered, but not with text")
 
 
+def whisper_options(wav):
+    """Avoid padding a short command to 30 seconds on bundled whisper.cpp."""
+    url = urllib.parse.urlsplit(STT_URL)
+    if (os.getenv("HOLON_STT_FAST", "1") != "1" or not STT_NAME.startswith("whisper.cpp · ")
+            or url.hostname not in ("voice", "localhost", "127.0.0.1", "::1") or url.path != "/inference"):
+        return {}
+    try:
+        with wave.open(io.BytesIO(wav)) as audio:
+            frames = audio.getnframes()
+            if (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (16000, 1, 2):
+                return {}
+            if not frames or frames * 2 > len(wav):
+                return {}
+    except (wave.Error, EOFError, ValueError, OverflowError):
+        return {}
+    # 50 encoder positions per second plus trailing context. Leave long
+    # dictation to Whisper's default windowing and decoding strategy.
+    context = max(192, (frames + 319) // 320 + 64)
+    if context >= 1500:
+        return {}
+    return {"audio_ctx": str(context), "best_of": "1", "temperature_inc": "0"}
+
+
 def ask_ears(wav, form):
     boundary = "holon" + secrets.token_hex(16)
 
@@ -431,6 +456,7 @@ def ask_ears(wav, form):
         field("response_format", form),
         field("temperature", "0"),
         field("model", STT_MODEL),
+        *(field(k, v) for k, v in whisper_options(wav).items()),
         (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="speech.wav"\r\n'
          "Content-Type: audio/wav\r\n\r\n").encode(),
         wav, b"\r\n", f"--{boundary}--\r\n".encode(),
@@ -718,8 +744,6 @@ def check_ears():
     """Send half a second of silence the way the page sends speech. Used by
     the installer, from inside this container: an answer means the ears are
     up and their model is loaded."""
-    import io
-    import wave
     if not STT_URL:
         print("no voice service is configured", file=sys.stderr)
         return 1

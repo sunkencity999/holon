@@ -83,4 +83,12 @@ test('the native latch aborts current work and survives a quick resume', async t
   fs.writeFileSync(file, JSON.stringify({paused:false,epoch:'resume'}));
   assert.notEqual(gate.read(),current.epoch);
   assert.notEqual(gate.read(),agent.holonEpoch);
+  const pointer = new gate.Pointer();
+  const {signal} = new AbortController();
+  await pointer.settle(async () => ({x:200,y:100}),signal);
+  assert.equal(await pointer.check(async () => ({x:202,y:99}),signal),true);
+  assert.equal(await pointer.check(async () => ({x:212,y:99}),signal),false);
+  assert.equal(gate.read(),null);
+  assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).reason,'pointer');
+  assert.equal(await pointer.check(async () => ({x:200,y:100}),signal),false);
 });

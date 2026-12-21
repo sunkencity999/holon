@@ -1,0 +1,42 @@
+name: desktop
+on:
+  push:
+    branches: [main, codex/desktop-release]
+    paths:
+      - "app/companion/**"
+      - "image/classes/deck-container/**"
+      - "deck/update.py"
+      - "tests/windows/window-controls.*"
+      - "tests/browser/window-gtk.py"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  companion:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix app/companion --ignore-scripts
+      - run: npm test --prefix app/companion
+      - if: runner.os == 'Windows'
+        run: node tests/windows/window-controls.cjs
+      - if: runner.os == 'macOS'
+        run: swiftc -typecheck app/companion/scope.swift
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 xvfb xauth at-spi2-core dbus-x11
+          NO_AT_BRIDGE=0 dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/browser/window-gtk.py app/companion/scope.py
+          node --test tests/desktop-jobs.cjs
+          python3 -m unittest tests.test_update

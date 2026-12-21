@@ -20,6 +20,11 @@ os.environ.update(AMBIENT_PRE_PORT=str(pre.port), AMBIENT_HARNESS=f"http://127.0
 os.environ.pop("HOLON_THEME", None)             # a deck nobody dressed: it starts in the look it ships
 if os.environ.get("HOLON_DASH_THEME"):          # or the whole run in the look that was asked for
     os.environ["HOLON_THEME"] = os.environ["HOLON_DASH_THEME"]
+if os.getenv("HOLON_TEST_STT_URL"):
+    url = urllib.parse.urlsplit(os.environ["HOLON_TEST_STT_URL"])
+    if url.hostname != "127.0.0.1" or url.path != "/inference":
+        raise ValueError("Use the local whisper.cpp server")
+    os.environ.update(HOLON_STT_URL=url.geturl(), HOLON_STT_NAME="whisper.cpp · test")
 import server
 httpd = server.serve(0, "127.0.0.1")
 threading.Thread(target=httpd.serve_forever, daemon=True).start()

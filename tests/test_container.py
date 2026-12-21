@@ -1531,6 +1531,30 @@ class Dashboard(unittest.TestCase):
         status, err = self.call("POST", "/transcribe", self.wav(), {"Content-Type": "audio/wav"})
         self.assertEqual(status, 503)
 
+    def test_short_local_commands_keep_the_entire_recording(self):
+        import server
+        import wave
+
+        def recording(seconds, rate=16000):
+            buf = io.BytesIO()
+            with wave.open(buf, "wb") as w:
+                w.setparams((1, 2, rate, 0, "NONE", "PCM"))
+                w.writeframes(bytes(2 * rate * seconds))
+            return buf.getvalue()
+
+        self.with_ears(text="open")
+        server.STT_URL = "http://voice:8080/inference"
+        with unittest.mock.patch.dict(os.environ, HOLON_STT_FAST="1"):
+            self.assertEqual(server.whisper_options(recording(1))["audio_ctx"], "192")
+            self.assertEqual(server.whisper_options(recording(8))["audio_ctx"], "464")
+            for audio in (recording(30), recording(1, 8000), b"RIFF"):
+                self.assertEqual(server.whisper_options(audio), {})
+            server.STT_URL = "https://example.org/inference"
+            self.assertEqual(server.whisper_options(recording(1)), {})
+            server.STT_URL = "http://voice:8080/inference"
+            os.environ["HOLON_STT_FAST"] = "0"
+            self.assertEqual(server.whisper_options(recording(1)), {})
+
     def test_speech_is_carried_to_the_ears_and_comes_back_as_words(self):
         ears = self.with_ears(text=" What is using the disk?\n")
         self.assertEqual(self.call("GET", "/voice")[1], {"available": True, "name": "whisper.cpp · test"})
