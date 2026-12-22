@@ -610,7 +610,7 @@ class DesktopInstall(unittest.TestCase):
         # A PRE checkout with just enough in it to be staged.
         web = os.path.join(self.tmp, "pre", "web")
         os.makedirs(web)
-        for name in ("server.js", "pre-host-bridge.js"):
+        for name in ("server.js", "pre-host-bridge.js", "package.json"):
             with open(os.path.join(web, name), "w") as f:
                 f.write("// stand-in\n")
         self.bin = os.path.join(self.tmp, "bin")
@@ -679,6 +679,45 @@ exit 0
     def env_file(self):
         with open(os.path.join(self.cls, ".build", ".env")) as f:
             return f.read()
+
+    def test_default_pre_is_pinned_even_beside_a_private_checkout(self):
+        from pathlib import Path
+        # Redirect Git in this process only. The sibling ~/pre is intentionally
+        # present, but only PRE_SRC should select it.
+        remote = Path(self.tmp) / "official PRE"
+        web = remote / "web"
+        web.mkdir(parents=True)
+        (web / "server.js").write_text("// public")
+        (web / "package.json").write_text("{}")
+        (web / "node_modules").mkdir()
+        (web / "node_modules/private").write_text("must stay out")
+        def git(*args):
+            return subprocess.check_output(["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
+                                            "-c", "commit.gpgsign=false", *args], cwd=remote, text=True).strip()
+        git("init", "-q")
+        git("add", ".")
+        git("commit", "-qm", "tested")
+        revision = git("rev-parse", "HEAD")
+        (Path(self.cls) / "PRE_REVISION").write_text(revision + "\n")
+        (web / "server.js").write_text("// untested future commit")
+        git("commit", "-qam", "newer")
+        url = "https://github.com/sunkencity999/pre.git"
+        options = dict(PRE_SRC="", GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=f"url.{remote.as_uri()}.insteadOf",
+                       GIT_CONFIG_VALUE_0=url, GIT_TERMINAL_PROMPT="0")
+        code, out = self.install("--engine", "none", **options)
+        self.assertEqual(code, 0, out)
+        build = Path(self.cls) / ".build"
+        stamp = json.loads((build / "holon-build.json").read_text())
+        self.assertEqual((stamp["pre_source"], stamp["pre_rev"]), ("git:" + url, revision))
+        self.assertEqual((build / "web/server.js").read_text(), "// public")
+        self.assertFalse((build / "web/node_modules").exists())
+        self.assertFalse(list(build.glob("pre-src.*")))
+        self.assertEqual((Path(self.tmp) / "pre/web/server.js").read_text(), "// stand-in\n")
+        code, out = self.install("--engine", "none", PRE_REF="bad-ref", **options)
+        self.assertNotEqual(code, 0)
+        self.assertIn("Could not fetch PRE", out)
+        self.assertEqual((build / "web/server.js").read_text(), "// public")
+        self.assertFalse(list(build.glob("pre-src.*")))
 
     def test_desktop_makes_a_token_starts_the_helper_and_says_what_the_deck_now_has(self):
         code, out = self.install("--desktop")

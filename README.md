@@ -45,7 +45,23 @@ Early. Philosophy first, hardware second. See:
 - [`docs/STATUS.md`](docs/STATUS.md) — where things stand, and how to check each claim yourself
 - [`docs/REVIEW.md`](docs/REVIEW.md) — an outside review: what was broken, what changed, and answers to the open questions
 
-## Install — the container is the default deck
+## Install Holon and PRE
+
+Download the launcher for your desktop, then open it to start setup. **PRE is installed automatically.** A fresh installation downloads the [tested PRE revision](image/classes/deck-container/PRE_REVISION), builds its web server and dependencies in Docker, and starts it with Holon. Both repositories are public.
+
+| System | Download | Start setup |
+|---|---|---|
+| macOS | [Holon for Mac](https://github.com/sunkencity999/holon/releases/download/desktop-v1.0.3/Holon-macOS.zip) | Extract the ZIP and open **Install Holon.command**. |
+| Windows | [Holon for Windows](https://github.com/sunkencity999/holon/releases/download/desktop-v1.0.3/Holon-Windows.zip) | Extract both files together and open **Install-Holon.cmd**. The deck runs inside your default WSL 2 Linux distribution. |
+| Linux | [Holon for Linux](https://github.com/sunkencity999/holon/releases/download/desktop-v1.0.3/Holon-Linux.sh) | Run `bash ~/Downloads/Holon-Linux.sh` in a terminal. |
+
+Start Docker with Compose and make sure Git, Python 3, curl and tar are available. Windows needs these tools inside WSL and Docker integration enabled for that distribution. Choose whether to enable desktop control during setup. Host control requires Node.js 18+ and separate OS permissions. To get answers, start a local model server or configure a provider in **Connections**.
+
+[Setup details and developer options](docs/DESKTOP.md#install-the-desktop-deck) · [Checksums](https://github.com/sunkencity999/holon/releases/download/desktop-v1.0.3/SHA256SUMS) · [Android app](android/README.md)
+
+Already installed? Use `./holon update` from your checkout to preserve your settings and history.
+
+### Install from a checkout
 
 **Any hardware strata can provide the infra for a holondeck.** The fastest path is the `deck-container` class: one installer measures the machine it stands on, ensures Docker, finds a mind, gives the deck ears, and brings up PRE and the ambient dashboard as containers built for that body. With no mind in reach it still comes up — and says so plainly, rather than pretending.
 
@@ -61,7 +77,7 @@ What it measures, and what follows from it:
 
 | The body | The deck |
 |---|---|
-| OS and kind of Docker | With Docker Desktop (macOS; Windows through WSL, which nobody has run yet) the containers reach an engine on the host over a bridge. On a plain Linux engine they share the host's network instead — the only way to reach an engine listening on loopback, which is how every local engine listens by default — and bind to `127.0.0.1` themselves. |
+| OS and kind of Docker | With Docker Desktop (macOS; Windows through WSL 2) the containers reach an engine on the host over a bridge. On a plain Linux engine they share the host's network instead — the only way to reach an engine listening on loopback, which is how every local engine listens by default — and bind to `127.0.0.1` themselves. |
 | CPU architecture | Images are built for it. The ears are compiled on the machine, tuned to its CPU where the compiler can manage it. |
 | Memory | A class — `thin` (under 24 GB), `mid`, `full` (96 GB and up) — which picks the voice model and how much context a containerized mind is given. |
 | GPU | An NVIDIA GPU that Docker can hand to a container gives the mind tier its CUDA image. One it cannot yet is said out loud, with the fix. On macOS a container has no GPU: keep the engine on the host. |

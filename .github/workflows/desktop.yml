@@ -1,8 +1,11 @@
 name: desktop
 on:
   push:
-    branches: [main, codex/desktop-release]
+    branches: [main, codex/desktop-release, codex/desktop-install-links]
     paths:
+      - "install/**"
+      - "tests/test_downloads.py"
+      - "tests/test_container.py"
       - "app/companion/**"
       - "app/macos/**"
       - "app/install-app.sh"
@@ -30,6 +33,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: python -m unittest discover -s tests -p test_downloads.py
       - run: npm ci --prefix app/companion --ignore-scripts
       - run: npm test --prefix app/companion
       - if: runner.os == 'Windows'
@@ -45,4 +49,4 @@ jobs:
           sudo apt-get install -y python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 xvfb xauth at-spi2-core dbus-x11
           NO_AT_BRIDGE=0 dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/browser/window-gtk.py app/companion/scope.py
           node --test tests/desktop-jobs.cjs
-          python3 -m unittest tests.test_update
+          python3 -m unittest tests.test_update tests.test_container.DesktopInstall.test_default_pre_is_pinned_even_beside_a_private_checkout

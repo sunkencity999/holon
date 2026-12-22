@@ -53,7 +53,8 @@
 # Env: PRE_WEB_PORT (7749)  AMBIENT_PORT (7750)  VOICE_PORT (7751)
 #      MIND_PORT (7752)  MODEL_DIR  MODEL_FILE  MIND_CTX  MIND_IMAGE
 #      VOICE_DIR  VOICE_LANG  HOLON_VOICE_MIRROR  PRE_SRC (a PRE checkout)
-#      PRE_REF  HOLON_EXTRA_ORIGINS (browser origins allowed at the harness)
+#      PRE_REPO (Git URL)  PRE_REF (commit, branch or tag)
+#      HOLON_EXTRA_ORIGINS (browser origins allowed at the harness)
 #      HOLON_TURN_WAIT (180: seconds the closing check waits for a first answer)
 #      HOLON_THEME (the same as --theme)  HOLON_TAILSCALE (the tailscale binary)
 #      HOLON_HOST_NODE (the node the desktop helper runs on, when not the first on PATH)
@@ -144,7 +145,8 @@ VOICE_DIR="${VOICE_DIR:-$HERE/models/voice}"
 VOICE_MIRROR="${HOLON_VOICE_MIRROR:-https://huggingface.co/ggerganov/whisper.cpp/resolve/main}"
 MODEL_DIR="${MODEL_DIR:-$HERE/models}"
 MODEL_FILE="${MODEL_FILE:-}"
-PRE_REPO="${PRE_REPO:-https://github.com/sunkencity999/pre}"
+DEFAULT_PRE=https://github.com/sunkencity999/pre.git
+PRE_REPO="${PRE_REPO:-$DEFAULT_PRE}"
 PROBE_TIMEOUT="${HOLON_PROBE_TIMEOUT:-3}"
 BUILD="$HERE/.build"
 
@@ -787,13 +789,26 @@ if [[ ( "$DESKTOP" == "on" || "$DESKTOP" == "windows" ) && "$REACH" != "127.0.0.
 fi
 
 # ── Where PRE comes from ─────────────────────────────────────────────
+# A neighboring checkout can contain private or uncommitted work. Only use
+# local source when explicitly requested. The release pins a tested commit.
 PRE_DIR="${PRE_SRC:-}"
-if [[ -z "$PRE_DIR" && -f "$HOME/pre/web/server.js" ]]; then PRE_DIR="$HOME/pre"; fi
+PRE_TMP=""
 if [[ -n "$PRE_DIR" ]]; then
-  [[ -f "$PRE_DIR/web/server.js" ]] || die "PRE_SRC=$PRE_DIR has no web/server.js"
+  [[ -f "$PRE_DIR/web/server.js" && -f "$PRE_DIR/web/package.json" ]] ||
+    die "PRE_SRC must contain web/server.js and web/package.json."
   PRE_FROM="local:$PRE_DIR"
 else
-  PRE_FROM="git:$PRE_REPO${PRE_REF:+@$PRE_REF}"
+  if [[ "$PRE_REPO" == "$DEFAULT_PRE" && -z "${PRE_REF:-}" ]]; then
+    PRE_REF=$(cat "$HERE/PRE_REVISION")
+    [[ "$PRE_REF" =~ ^[0-9a-f]{40}$ ]] || die "Invalid PRE_REVISION."
+  fi
+  PRE_REF="${PRE_REF:-HEAD}"
+  [[ "$PRE_REF" != -* && "$PRE_REPO" != -* ]] || die "Invalid PRE source or revision."
+  # A URL with credentials must never appear in a plan, log or build stamp.
+  case "$PRE_REPO" in
+    *@*|*\?*|*\#*) die "Use a credential manager and a PRE_REPO URL without credentials or query parameters." ;;
+  esac
+  PRE_FROM="git:$PRE_REPO"
 fi
 
 PROFILES="ambient"
@@ -838,6 +853,7 @@ if [[ $DRY_RUN -eq 1 ]]; then
   echo "  profiles:  $PROFILES"
   echo "  compose:   $COMPOSE_FILES"
   echo "  PRE from:  $PRE_FROM"
+  [[ -n "$PRE_DIR" ]] || echo "  PRE ref:   $PRE_REF"
   echo "PLAN engine=${ENGINE_NAME:-none} url=${ENGINE_URL:-} model=${ENGINE_MODEL:-} bind=$REACH profiles=${PROFILES// /,} os=$BODY_OS arch=$BODY_ARCH class=$BODY_CLASS net=$NET accel=$ACCEL voice=$voice_plan voice_url=${VOICE_URL:-} mind_image=$MIND_IMAGE mind_ctx=$MIND_CTX compose=$COMPOSE_FILES theme=$THEME desktop=$DESKTOP app=$APP"
   exit 0
 fi
@@ -888,12 +904,22 @@ fi
 say "staging build context ..."
 mkdir -p "$BUILD" "$DATA_DIR" "$STATE_DIR" "$MODEL_DIR"
 if [[ -z "$PRE_DIR" ]]; then
-  rm -rf "$BUILD/pre-src"
-  # shellcheck disable=SC2086
-  git clone --quiet --depth 1 ${PRE_REF:+--branch "$PRE_REF"} "$PRE_REPO" "$BUILD/pre-src"
-  PRE_DIR="$BUILD/pre-src"
+  command -v git >/dev/null || die "Install Git to fetch PRE, then run the installer again."
+  say "fetching PRE ($PRE_REF) from $PRE_REPO ..."
+  PRE_TMP=$(mktemp -d "$BUILD/pre-src.XXXXXX")
+  trap 'rm -rf -- "$PRE_TMP"' EXIT
+  git init --quiet "$PRE_TMP"
+  git -C "$PRE_TMP" fetch --quiet --depth=1 --no-tags -- "$PRE_REPO" "$PRE_REF" ||
+    die "Could not fetch PRE. Check Git access, your connection and the requested PRE revision."
+  git -C "$PRE_TMP" checkout --quiet --detach 'FETCH_HEAD^{commit}'
+  PRE_DIR="$PRE_TMP"
+  [[ -f "$PRE_DIR/web/server.js" && -f "$PRE_DIR/web/package.json" ]] ||
+    die "The requested PRE revision is missing the web server or package manifest."
 fi
-PRE_REV=$(git -C "$PRE_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)
+PRE_REV=$(git -C "$PRE_DIR" rev-parse HEAD 2>/dev/null || echo unknown)
+if [[ "${PRE_REF:-}" =~ ^[0-9a-f]{40}$ && -z "${PRE_SRC:-}" && "$PRE_REV" != "$PRE_REF" ]]; then
+  die "PRE did not match the requested revision."
+fi
 if [[ -n "$(git -C "$PRE_DIR" status --porcelain -- web 2>/dev/null | head -1)" ]]; then PRE_REV="$PRE_REV+dirty"; fi
 HOLON_REV=$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
 if [[ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null | head -1)" ]]; then HOLON_REV="$HOLON_REV+dirty"; fi
@@ -912,6 +938,10 @@ mkdir -p "$BUILD/web"
 # The host's node_modules must never enter the image: they were built for
 # this OS, not the container's. The image installs its own from the lockfile.
 tar -C "$PRE_DIR/web" --exclude node_modules --exclude .git -cf - . | tar -C "$BUILD/web" -xf -
+if [[ -n "${PRE_TMP:-}" ]]; then
+  rm -rf -- "$PRE_TMP"
+  trap - EXIT
+fi
 if command -v python3 >/dev/null; then
   python3 "$HERE/integrate.py" "$BUILD/web"
 else

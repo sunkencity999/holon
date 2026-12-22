@@ -2,6 +2,20 @@
 
 The dashboard, terminal and optional desktop companion can run independently. These features target Windows with WSL, Linux and macOS. The Android app keeps its own runtime.
 
+## Install the desktop deck
+
+1. Install Docker with Compose, Git, Python 3, curl and tar. On Windows, [set up WSL 2](https://learn.microsoft.com/en-us/windows/wsl/install) and [enable Docker Desktop integration](https://docs.docker.com/desktop/features/wsl/) for your default Linux distribution. Use the Linux tools inside WSL. On Mac, the Xcode Command Line Tools allow the installer to build the native window.
+2. Choose a [desktop download](../README.md#install-holon-and-pre). The browser saves a file. Open the launcher yourself, under your normal account. Review the [shell script](../install/start.sh) and [Windows wrapper](../install/Install-Holon.cmd) or compare the file with the release’s SHA256SUMS. OS security prompts may appear. If policy blocks downloaded scripts, use the checkout instructions instead.
+3. The launcher creates `~/holon` (inside WSL on Windows), checks out the release commit, and calls `./holon install`. It stops if the destination or an existing Holon Compose project is present. To preview the install, run the downloaded Bash file with `--dry-run`. This uses a temporary Git checkout, removed on exit. To finish an interrupted installation, check the checkout and run `./holon install` there.
+4. Enable desktop control only on a computer you want the agent to operate. It needs Node.js 18 or newer on the host, including Windows Node.js for WSL. Without it you can still use PRE inside the container. The installer can set up local voice recognition independently.
+5. Open the Holon icon or visit [the local deck](http://127.0.0.1:7750). If you have no model running, open **Connections** to configure one.
+
+### How PRE is installed
+
+The [installer](../image/classes/deck-container/install.sh) fetches the public [PRE repository](https://github.com/sunkencity999/pre) at [PRE_REVISION](../image/classes/deck-container/PRE_REVISION). It verifies the commit, stages the server from `web/`, and applies the Holon integration to the staged copy. Docker installs the runtime packages from PRE’s lockfile. The required `harness` service runs PRE and setup checks its health. Models and provider credentials are separate.
+
+For PRE development, run `PRE_SRC="$HOME/pre" ./holon install` from a fresh Holon checkout to include local edits. The installer never searches neighboring folders for code. For an installed deck use `./holon update --pre-repo "$HOME/pre"` to deploy the last local PRE commit and remember that Git source. To return to published updates, run `./holon update --pre-repo https://github.com/sunkencity999/pre.git`. Updates refresh staged code. Restart clients that already loaded a module. For a different first-install Git source use `PRE_REPO` and optionally `PRE_REF` (branch, tag or commit).
+
 ## Start with the dashboard
 
 Open **Work** above the composer. Check which machine answers, which permissions are missing, where words and audio go, and whether the installed PRE supports scoped jobs. A configured model endpoint may itself be a proxy. A connected bridge alone cannot prove an app will accept input.
