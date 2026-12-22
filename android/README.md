@@ -120,7 +120,7 @@ careful it is, and the conversations.
 | The web | `web_search` (Brave with a key, otherwise DuckDuckGo) and `web_fetch`, which loads a page built by scripts in a hidden browser. Cloud-metadata addresses and the deck's own port are always refused. |
 | Files | read, write, edit, list, delete: inside the deck's own folder only. |
 | The device | see below: its own tools, the other apps through the deck's hands, notifications, texts and calls. |
-| Voice | Hold the ring or controller L1 to ask. [Voice loop](V1.md#talking-without-the-screen) adds spoken replies, screen-off conversations and optional on-device “Hey Holon” recognition. |
+| Voice | Hold the ring or controller L1 to ask. [Voice loop](V1.md#talking-without-the-screen) adds spoken replies, screen-off conversations and optional “Hey Holon” filtering with local or system speech recognition. |
 | Camera | Ask a vision model to look at a physical object. [Review and send one still](V1.md#seeing-with-the-camera) from the full dashboard. |
 | Itself | the `deck` tool: what it is and how it is set up on this device, its settings, its tools and why one is missing, and the source it was built from, which the app carries. See *It can look at itself*, below. |
 

@@ -234,7 +234,7 @@ class MainActivity : Activity() {
                 when {
                     said["ask"].str() == "window" -> tellWindow()
                     said["do"].str() == "stop" -> { stopReadback(); Guide.cancel(); Holon.stopTurns() }
-                    said["do"].str() == "loop" && Holon.visible -> startLoop(said["mode"].str() == "wake")
+                    said["do"].str() == "loop" && Holon.visible -> startLoop(said["mode"].str())
                     said["do"].str() == "readback" && Holon.visible -> readback(said["text"].str().orEmpty())
                     said["do"].str() == "voiceState" -> VoiceService.report(this@MainActivity)
                     said["do"].str() == "work" && Holon.visible -> sheet(said["sheet"].str().orEmpty())
@@ -266,11 +266,14 @@ class MainActivity : Activity() {
         web?.evaluateJavascript("window.holonLoop && holonLoop($args)",null)
     }
 
-    private fun startLoop(wake: Boolean) {
+    private fun startLoop(mode: String?) {
+        if (mode !in listOf("open","wake","system-wake")) return
         if (web?.url?.let(Uri::parse)?.path !in listOf("/", "/index.html")) return
         if (!hasWindowFocus() || !Holon.platform.unlocked() || Holon.busy() || reading != null) return
         if (!Holon.engine.config.mind.configured) return loopState("","Choose a model in Connections first.")
-        if (wake && !Holon.platform.listener().hasOnDevice) return loopState("","Hey Holon requires on-device speech.")
+        val listener = Holon.platform.listener()
+        if (mode == "wake" && !listener.hasOnDevice) return loopState("","On-device speech is unavailable.")
+        if (mode == "system-wake" && listener.strictOffline) return loopState("","On-device only is enabled.")
         for (permission in listOf("microphone","notifications")) {
             if (!Holon.platform.granted(permission)) {
                 Holon.platform.askPermission(permission)
@@ -278,8 +281,21 @@ class MainActivity : Activity() {
             }
         }
         if (!VoiceService.canNotify(this)) return loopState("","Enable Holon notifications so Stop is always available.")
-        Holon.platform.listener().cancel()
-        VoiceService.start(this,wake)
+        if (mode == "system-wake") {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Use Android speech for Hey Holon?")
+                .setMessage("Android’s speech service may send audio online, including speech before “Hey Holon”. Holon filters the transcript on this phone and sends only accepted questions to your model. This choice lasts one session.")
+                .setNegativeButton("Cancel",null)
+                .setPositiveButton("Start once") { _,_ ->
+                    if (Holon.activity === this && !listener.strictOffline && reading == null) {
+                        listener.cancel()
+                        VoiceService.start(this,wake=true,systemWake=true)
+                    }
+                }.show()
+            return
+        }
+        listener.cancel()
+        VoiceService.start(this,wake=mode=="wake")
     }
 
     private var reading: holon.engine.Abort? = null

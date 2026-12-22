@@ -57,6 +57,34 @@ const {adb,quiet}=dev;
       assert.equal(quiet("settings get secure "+key),value);
     }
     const logs=()=>quiet("logcat -d -s HolonVoiceFixture:I").split("\n").filter(line=>line.includes("expected reply")).length;
+    const accept = async label => {
+      await sleep(450);
+      const xml=quiet("uiautomator dump /sdcard/holon-voice.xml >/dev/null 2>&1; cat /sdcard/holon-voice.xml");
+      const m=new RegExp('text="'+label+'"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"',"i").exec(xml);
+      assert(m,"Voice confirmation · "+label);
+      quiet("input tap "+Math.floor((+m[1]+ +m[3])/2)+" "+Math.floor((+m[2]+ +m[4])/2));
+    };
+    const openWake=async()=>{
+      await click("Work");
+      await click("Voice loop");
+      await wait('document.getElementById("mBody").textContent.includes("Hey Holon with Android speech")');
+    };
+    const gated=logs();
+    let questions=0;
+    mind.on("request",req=>{if(req.method==="POST" && /\/chat\/completions$/.test(req.url)) questions++;});
+    await click("Hey Holon with Android speech");
+    await accept("Cancel");
+    await sleep(500);
+    assert.doesNotMatch(quiet("dumpsys activity services "+PKG),/ServiceRecord.*VoiceService/);
+    await openWake();
+    await click("Hey Holon with Android speech");
+    await accept("Start once");
+    await wait('S.voiceLoop==="hearing"');
+    await wait('!S.voiceLoop');
+    assert.equal(questions,1);
+    assert.equal(logs()-gated,1);
+    console.log("Wake phrase consent, ignored background speech, one matching question and voice stop passed.");
+    await openWake();
     const prior=logs();
     await click("Start conversation");
     await wait('!!S.voiceLoop');

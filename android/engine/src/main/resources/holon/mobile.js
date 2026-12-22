@@ -194,10 +194,15 @@
       if(d.ears.device && !d.ears.device.unavailable) button(group(),"Start conversation",()=>start("open"),"primary");
       else text(d.ears.device && d.ears.device.unavailable || "Open Holon for Android to start voice.");
       heading("Wake phrase");
+      text("Say “Hey Holon” before each question. Only matching requests reach the model.");
       if (d.ears.onDevice) {
-        text("Say “Hey Holon” before each question. Only matching requests reach the model. Uses the installed on-device recognizer during this session.");
+        text("Use on-device recognition with an installed language.");
         button(group(),"Start with Hey Holon",()=>start("wake"));
-      } else text("Hey Holon needs the dedicated on-device speech service and an installed language.");
+      }
+      if (!local && d.ears.device && !d.ears.device.unavailable) {
+        text("Android’s system recognizer may send audio online even before the wake phrase. Requires confirmation each session.");
+        button(group(),"Hey Holon with Android speech",()=>start("system-wake"));
+      } else if (!d.ears.onDevice) text("On-device recognition is unavailable.");
     } catch(err) { description.textContent=err.message; }
   }
   window.holonVoice=(id,kind,value)=>{

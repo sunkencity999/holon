@@ -61,7 +61,9 @@ class VoiceService : Service() {
             return START_NOT_STICKY
         }
         wake = intent.getBooleanExtra("wake",false)
-        local = wake || Holon.platform.listener().strictOffline
+        // No automatic fallback. Only the one-session native confirmation
+        // may enable the system recognizer for a gated conversation.
+        local = Holon.platform.listener().strictOffline || (wake && !intent.getBooleanExtra("systemWake",false))
         if (local && !Holon.platform.listener().hasOnDevice) {
             end("On-device recognition is unavailable. Install a language pack and try again.")
             return START_NOT_STICKY
@@ -223,9 +225,10 @@ class VoiceService : Service() {
             }
             return true
         }
-        fun start(activity: MainActivity, wake: Boolean) {
+        fun start(activity: MainActivity, wake: Boolean, systemWake: Boolean = false) {
             if (Holon.busy() || !Holon.visible || !Holon.platform.unlocked()) return
             val intent = Intent(activity,VoiceService::class.java).setAction(START).putExtra("wake",wake)
+                .putExtra("systemWake",systemWake)
             try {
                 if (Build.VERSION.SDK_INT >= 26) activity.startForegroundService(intent) else activity.startService(intent)
             } catch (_: RuntimeException) { activity.loopState("","Android declined the microphone service.") }
