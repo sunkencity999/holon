@@ -864,7 +864,7 @@ async function talkStart() {
   V.state = "arming"; paint();
   let stream;
   try {
-    const raw = HOLON.desktop && $("rawMic")?.checked;
+    const raw = HOLON.desktop && ($("rawMic") || {}).checked;
     stream = await navigator.mediaDevices.getUserMedia({ audio: raw
       ? { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
       : { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
@@ -893,7 +893,7 @@ async function talkStart() {
       micWarning("Recording interrupted. Check the microphone and hold again.");
     };
     rec.start();
-  } catch {
+  } catch (ignored) {
     stream.getTracks().forEach(t => t.stop());
     V.state = "idle"; V.held = false;
     micWarning("Recording could not start. Check microphone access."); paint(); return;
