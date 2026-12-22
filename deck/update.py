@@ -166,7 +166,8 @@ def activate(root, build, folder, target):
                 tags[image] = tag
     (folder / "images.json").write_text(json.dumps(tags))
     running = compose(build, "ps", "--status", "running", "--services").splitlines()
-    active = [s for s in running if s in services and services[s].get("build")]
+    # A single build can supply multiple running services (PRE and dashboard).
+    active = [s for s in running if s in services and services[s].get("image") in tags]
     swapped, stopped, attempted, detached = [], False, False, False
     try:
         compose(new, "build", stdout=None)

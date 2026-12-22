@@ -65,14 +65,10 @@ services:
       start_period: 30s
 
   ambient:
-    # Conversation, approvals, presence and the talk key on one page. Same
-    # image as the harness (same build, so the layers are shared), different
-    # command. It reads the deck's data and writes only its own settings.
+    # The harness builds this image once. Two concurrent exports of the
+    # same tag can fail on a clean machine. Only the command differs here.
     image: holon-deck:local
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: deck
+    pull_policy: never
     profiles: ["ambient"]
     restart: unless-stopped
     init: true

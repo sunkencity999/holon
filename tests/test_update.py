@@ -29,7 +29,7 @@ if "config" in a:
         return dict(type="bind", source=str(d/name), target=target)
     print(json.dumps(dict(name="test", services={
       "harness":dict(image="deck:local", build={"target":"deck"}, volumes=[mount("pre","/root/.pre")]),
-      "ambient":dict(image="deck:local", build={"target":"deck"}, volumes=[mount("holon","/var/lib/holon")])})))
+      "ambient":dict(image="deck:local", volumes=[mount("holon","/var/lib/holon")])})))
 if "ps" in a:
     print("harness", "ambient", sep=chr(10))
 if "run" in a:
@@ -90,6 +90,9 @@ class Upgrade(unittest.TestCase):
         self.update("--dry-run")
         self.assertFalse((self.d / "calls").exists())
         self.update()
+        calls = (self.d / "calls").read_text().splitlines()
+        self.assertIn("compose stop harness ambient", calls)
+        self.assertTrue(any(c.startswith("compose up ") and c.endswith(" harness ambient") for c in calls))
         self.assertEqual(git(self.root, "rev-parse", "HEAD"), git(self.src, "rev-parse", "HEAD"))
         self.assertEqual((self.build / "web/server.js").read_text(), "new PRE")
         self.assertEqual((self.build / ".env").read_bytes(), before)

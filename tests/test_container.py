@@ -877,6 +877,8 @@ class Compose(unittest.TestCase):
         self.assertNotIn("ports", svc["voice"])        # the ears are reachable only from the deck
         self.assertNotIn("ports", svc["mind"])
         self.assertEqual(svc["harness"]["build"]["target"], "deck")
+        self.assertEqual(svc["harness"]["image"], svc["ambient"]["image"])
+        self.assertNotIn("build", svc["ambient"])
         self.assertEqual(svc["voice"]["build"]["target"], "ears")
         self.assertEqual(svc["ambient"]["environment"]["HOLON_STT_URL"], "")   # no ears unless installed
 
