@@ -32,6 +32,18 @@ A server without the Holon protocol can run only the original PRE chat. A restri
 
 For a one-minute practice run, open **Practice**, choose **Show me**, change Line to Column, preview, apply once and restore. The simulated chart stays in the page. **Last observation** opts in to displaying PRE images during a turn. A marker shows a reported element or click. Images are transient on this surface. PRE may store explicit screenshots and chat artifacts. **Response times** shows measured browser intervals.
 
+## While Holon operates the desktop
+
+When a turn starts using this computer's desktop (the `computer` tool, a screenshot, opening or focusing an app), a thin violet border appears on every screen with a small **HOLON · WORKING** badge at the top of the main one. It stays until the reply is finished. Then the border turns green, the badge reads **HOLON · DONE** for a moment, and Holon's own window comes to the front, where the answer is. The Android app does the same with its strip.
+
+- The indicator never takes the keyboard and lets every click through, so the agent's own clicks land where it aimed. It cannot be clicked to stop a turn: use **Stop** in Holon, or the companion's Stop key.
+- On Windows 10 2004 and later it is left out of screen captures, so the model does not see it. macOS is asked for the same and recent versions do not always honour it. Linux has no such switch: the model can see a four-pixel border in its pictures.
+- Holon's window is found by what opened it: the Holon app on a Mac, otherwise the browser window `holon` opens with the deck's own profile. A deck open as a tab in your usual browser cannot be brought forward; the badge still says DONE. On Linux bringing it forward needs `wmctrl` or `xdotool` and an X session.
+- Linux draws it with `python3-gi`, `gir1.2-gtk-3.0` and `python3-gi-cairo`, on X or XWayland. Without them there is no indicator, and Holon is still brought forward.
+- A turn that ends without saying so (a crash, a lost connection) is taken to be over after two minutes without a desktop call, and the indicator leaves by itself ten seconds after its file stops being rewritten.
+
+It runs where the desktop is: in PRE itself when PRE runs on this computer, in the host helper when PRE is in a container. Set `HOLON_PRESENCE=off` in that program's environment for neither the indicator nor the return, or `HOLON_PRESENCE=no-return` for the indicator alone. The state is one small file, `~/.holon/desktop-presence.json` (`working`, `done` or `idle`, and when). [holon-presence.cjs](../image/classes/deck-container/holon-presence.cjs) writes it and starts the helper for this system, which is beside it.
+
 ## Look through the camera
 
 Use the Holon dashboard on macOS, Windows or Linux with a vision-capable
@@ -135,6 +147,7 @@ Each upgrade prints a private directory under `image/classes/deck-container/data
 ```sh
 python3 -m unittest tests.test_update tests.test_app tests.test_container tests.test_deck tests.test_launcher tests.test_miniws
 node tests/desktop-jobs.cjs
+node --test tests/presence.cjs
 node docs/desktop-review/probe.cjs
 (cd app/companion && npm ci && npm test)
 ```

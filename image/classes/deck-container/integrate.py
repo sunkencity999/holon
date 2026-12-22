@@ -9,6 +9,11 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 
+# Holon's own files, placed beside PRE's server.js. The presence helpers are
+# one per system; each machine runs the one that is its own.
+ADDED = ("holon-jobs.cjs", "holon-gate.cjs", "holon-presence.cjs",
+         "holon-presence.ps1", "holon-presence.jxa", "holon-presence.py")
+
 EDITS = {
     "server.js": [
         # Allow the dashboard's Compose service address on HTTP only. Adding
@@ -17,7 +22,8 @@ EDITS = {
 for (const o of ALLOWED_WS_ORIGINS) {"""),
         ("  const pendingConfirms = new Map();", """  const pendingConfirms = new Map();
   const holonJob = require('./holon-jobs.cjs').attach(ws, () => sessionId, {
-    appendMessage, routeAndRespond, cwd: CWD, streamChat: require('./src/ollama').streamChat
+    appendMessage, routeAndRespond, cwd: CWD, streamChat: require('./src/ollama').streamChat,
+    turnDone: () => require('./src/desktop').turnDone()
   });"""),
         ("    if (msg.type === 'switch_session') {", """    if (!msg || typeof msg.type !== 'string' || holonJob(msg)) return;
     if (msg.type === 'switch_session') {""")],
@@ -71,6 +77,16 @@ for (const o of ALLOWED_WS_ORIGINS) {"""),
         ("    if (this.allow && !this.allow.includes(tool)) {", """    if ((!this.allow || this.allow.includes(tool)) && (!msg.epoch || msg.epoch !== require('../holon-gate.cjs').read())) {
       output = 'Error: desktop paused locally or this request expired';
     } else if (this.allow && !this.allow.includes(tool)) {""")],
+    # Where the desktop is (this server, or the host helper): say on the
+    # screen that it is being operated, and when the reply is finished bring
+    # the person back to Holon. See holon-presence.cjs.
+    "src/tools/desktop-local.js": [
+        ("  if (!session.ok) return `Error: ${name} needs the user's screen: ${session.reason}`;",
+         """  if (!session.ok) return `Error: ${name} needs the user's screen: ${session.reason}`;
+  try { require('../../holon-presence.cjs').working(name, a); } catch { /* no indicator */ }"""),
+        ("  try { computer().restoreFocus(); } catch { /* nothing to restore */ }",
+         """  try { computer().restoreFocus(); } catch { /* nothing to restore */ }
+  try { require('../../holon-presence.cjs').done(); } catch { /* no indicator */ }""")],
     "src/tools/computer.js": [
         ("async function computerUse(input, ctx = {}) {", """async function computerUse(input, ctx = {}) {
   const guard = ctx.signal?.holonPointer;
@@ -106,10 +122,10 @@ def integrate(web):
                 return False
             code = code.replace(before, after)
         changed[path] = code
-    for name in ("holon-jobs.cjs", "holon-gate.cjs"):
+    for name in ADDED:
         if (web / name).exists() or (web / name).is_symlink():
             return False
-    for name in ("holon-jobs.cjs", "holon-gate.cjs"):
+    for name in ADDED:
         shutil.copy2(HERE / name, web / name)
     for path, code in changed.items():
         path.write_text(code)

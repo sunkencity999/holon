@@ -63,6 +63,9 @@ function attach(ws, session, api) {
     job.camera?.close();
     clearInterval(job.timer);
     for (const answer of job.pending.values()) answer(false);
+    // However the job ended, the desktop is no longer being operated. PRE says
+    // so itself after an ordinary reply; a stopped or failed job says it here.
+    if (job.mode !== 'guide') { try { api.turnDone?.(); } catch { /* no desktop */ } }
     receipt(job, state);
   }
   function revoke() {

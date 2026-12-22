@@ -590,7 +590,7 @@ function Invoke-Doctor {
         if ($pin -and "$($stamp.pre_ref)" -ne $pin) { return "the staged PRE is at $("$($stamp.pre_ref)".Substring(0,7)) but holon pins $($pin.Substring(0,7))" }
         # Holon's own part of the staged PRE: integrated from an older checkout?
         if ($haveRepo -and $haveGit -and "$($stamp.holon_ref)") {
-            $moved = @(Invoke-Git @('-C', $Repo, 'diff', '--name-only', "$($stamp.holon_ref)", 'HEAD', '--', 'image/classes/deck-container/integrate.py', 'image/classes/deck-container/holon-jobs.cjs', 'image/classes/deck-container/holon-gate.cjs'))
+            $moved = @(Invoke-Git @('-C', $Repo, 'diff', '--name-only', "$($stamp.holon_ref)", 'HEAD', '--', 'image/classes/deck-container/integrate.py', 'image/classes/deck-container/holon-*'))
             if ($moved.Count -gt 0) { return "the staged PRE carries an older Holon protocol than this checkout ($("$($stamp.holon_ref)".Substring(0,7)))" }
         }
         if ($havePreSrc -and $haveGit) {
@@ -863,7 +863,7 @@ switch ($Command) {
         $stamp = Get-Stamp
         if ((Test-Path -LiteralPath $StagePre) -and $stamp) {
             $pin = Get-Pin
-            $moved = @(Invoke-Git @('-C', $Repo, 'diff', '--name-only', "$($stamp.holon_ref)", 'HEAD', '--', 'image/classes/deck-container/integrate.py', 'image/classes/deck-container/holon-jobs.cjs', 'image/classes/deck-container/holon-gate.cjs'))
+            $moved = @(Invoke-Git @('-C', $Repo, 'diff', '--name-only', "$($stamp.holon_ref)", 'HEAD', '--', 'image/classes/deck-container/integrate.py', 'image/classes/deck-container/holon-*'))
             if ($pin -ne "$($stamp.pre_ref)" -or $moved.Count -gt 0) {
                 if (Test-InsidePre) { Stop-With 'PRE has to be staged again, which restarts it, and this was started from inside a PRE turn. Run holon update from a terminal.' }
                 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $StagePre

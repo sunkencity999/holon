@@ -1,0 +1,168 @@
+// holon-presence.jxa - "Holon is working" on a Mac's screen.
+//
+// Started by holon-presence.cjs while PRE operates this desktop:
+//
+//   osascript -l JavaScript holon-presence.jxa <file> [no-return]
+//   osascript -l JavaScript holon-presence.jxa --selftest
+//
+// It draws a thin border on every screen and a small badge under the menu bar
+// of the first one, and reads one file to know what to show:
+//
+//   {"state":"working","at":<ms>}   the border and HOLON . WORKING
+//   {"state":"done","at":<ms>}      HOLON . DONE for a moment, Holon is brought
+//                                   to the front, and this leaves
+//   anything else, or a "working" that is ten seconds old: this leaves
+//
+// The windows ignore the mouse and are never key: a click goes to the app
+// under them, so the agent's own clicks land where it aimed. They ask to be
+// left out of screen captures (sharingType none); recent versions of macOS do
+// not always honour that, and the model may then see the border in a picture.
+//
+// JavaScript for Automation with AppKit: nothing to build, no permission asked.
+ObjC.import('AppKit');
+ObjC.import('Foundation');
+
+var WORKING = [0.706, 0.549, 1.0], FINISHED = [0.365, 1.0, 0.62], GROUND = [0.071, 0.078, 0.122];
+var EDGE = 4;
+
+function colour(c, alpha) {
+  return $.NSColor.colorWithSRGBRedGreenBlueAlpha(c[0], c[1], c[2], alpha === undefined ? 1 : alpha);
+}
+
+function makeWindow(x, y, w, h, c) {
+  // Borderless (0), buffered (2).
+  var win = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer($.NSMakeRect(x, y, w, h), 0, 2, false);
+  win.setReleasedWhenClosed(false);
+  win.setOpaque(false);
+  win.setHasShadow(false);
+  win.setBackgroundColor(colour(c));
+  win.setIgnoresMouseEvents(true);
+  win.setLevel(1000);                          // above full-screen apps and the menu bar
+  win.setCollectionBehavior(1 | 16 | 64 | 256);  // every Space, stays put, not in the window cycle, beside full-screen
+  win.setSharingType(0);                       // not in screen captures, where macOS honours it
+  win.orderFrontRegardless;
+  return win;
+}
+
+function build() {
+  var made = { strips: [], badge: null, label: null, screens: 0 };
+  var screens = $.NSScreen.screens;
+  made.screens = Number(screens.count);
+  for (var i = 0; i < made.screens; i++) {
+    var f = screens.objectAtIndex(i).frame;
+    var x = f.origin.x, y = f.origin.y, w = f.size.width, h = f.size.height;
+    made.strips.push(makeWindow(x, y + h - EDGE, w, EDGE, WORKING));   // top (y grows upwards)
+    made.strips.push(makeWindow(x, y, w, EDGE, WORKING));
+    made.strips.push(makeWindow(x, y, EDGE, h, WORKING));
+    made.strips.push(makeWindow(x + w - EDGE, y, EDGE, h, WORKING));
+  }
+  if (made.screens > 0) {
+    var v = screens.objectAtIndex(0).visibleFrame;   // without the menu bar and the Dock
+    var bw = 230, bh = 28;
+    made.badge = makeWindow(v.origin.x + (v.size.width - bw) / 2, v.origin.y + v.size.height - bh - 2, bw, bh, GROUND);
+    made.label = $.NSTextField.labelWithString($('HOLON'));
+    made.label.setFont($.NSFont.boldSystemFontOfSize(11));
+    made.badge.contentView.addSubview(made.label);
+    say(made, 'WORKING', WORKING);
+  }
+  return made;
+}
+
+function say(made, word, c) {
+  if (!made.label) return;
+  made.label.setStringValue($('HOLON  \u00b7  ' + word));
+  made.label.setTextColor(colour(c));
+  made.label.sizeToFit;
+  var size = made.label.frame.size, box = made.badge.frame.size;
+  made.label.setFrameOrigin($.NSMakePoint((box.width - size.width) / 2, (box.height - size.height) / 2));
+}
+
+function tint(made, c) {
+  for (var i = 0; i < made.strips.length; i++) made.strips[i].setBackgroundColor(colour(c));
+}
+
+function closeAll(made) {
+  var all = made.strips.concat(made.badge ? [made.badge] : []);
+  for (var i = 0; i < all.length; i++) all[i].close;
+}
+
+function read(path) {
+  var text = $.NSString.stringWithContentsOfFileEncodingError(path, $.NSUTF8StringEncoding, null);
+  if (text.isNil()) return null;
+  try {
+    var data = JSON.parse(ObjC.unwrap(text));
+    return { state: String(data.state || ''), age: Date.now() - Number(data.at || 0) };
+  } catch (e) { return null; }      // caught between two writes
+}
+
+// Holon's own window: the Holon app, or else the browser started with the deck's profile.
+function showHolon() {
+  try {
+    var apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier($('org.holon.deck'));
+    if (Number(apps.count) > 0) { apps.objectAtIndex(0).activateWithOptions(3); return true; }
+    var me = Application.currentApplication();
+    me.includeStandardAdditions = true;
+    var home = ObjC.unwrap($.NSHomeDirectory());
+    var pid = parseInt(me.doShellScript("ps -A -ww -o pid=,args= | grep -F -- \"--user-data-dir=" + home +
+      "/.holon/browser\" | grep -v -- '--type=' | grep -v grep | head -n 1 | awk '{print $1}'"), 10);
+    if (!pid) return false;
+    var app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
+    return !app.isNil() && app.activateWithOptions(3);
+  } catch (e) { return false; }
+}
+
+function spin(seconds) {
+  $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(seconds));
+}
+
+function run(argv) {
+  var app = $.NSApplication.sharedApplication;
+  app.setActivationPolicy(1);                  // accessory: no Dock icon, never the active app
+  if (argv[0] === '--selftest') {
+    var shown = build();
+    spin(0.3);
+    var all = shown.strips.concat(shown.badge ? [shown.badge] : []), visible = 0, mouse = 0;
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].isVisible) visible++;
+      if (all[i].ignoresMouseEvents) mouse++;
+    }
+    var out = JSON.stringify({ windows: all.length, visible: visible, screens: shown.screens, ignore_mouse: mouse,
+      took_focus: !!app.isActive, text: shown.label ? ObjC.unwrap(shown.label.stringValue).replace('\u00b7', '.') : '' });
+    closeAll(shown);
+    return out;
+  }
+  var path = argv[0], back = argv[1] !== 'no-return';
+  if (!path) return 'usage: holon-presence.jxa <file> [no-return]';
+  var made = build(), doneAt = null, tick = 0;
+  for (;;) {
+    spin(0.25);
+    tick++;
+    var seen = read(path);
+    if (!seen) continue;
+    if (seen.state === 'working' && seen.age < 10000) {
+      if (doneAt !== null) {                   // another turn began while this was saying goodbye
+        doneAt = null;
+        tint(made, WORKING);
+        say(made, 'WORKING', WORKING);
+      }
+      // A slow breath, so that it reads as something going on.
+      var alpha = 0.72 + 0.2 * Math.abs(Math.sin(tick / 6));
+      for (var i = 0; i < made.strips.length; i++) made.strips[i].setAlphaValue(alpha);
+      continue;
+    }
+    if (seen.state === 'done') {
+      if (doneAt === null) {
+        doneAt = Date.now();
+        tint(made, FINISHED);
+        for (var j = 0; j < made.strips.length; j++) made.strips[j].setAlphaValue(0.9);
+        say(made, 'DONE', FINISHED);
+        if (back) showHolon();
+        continue;
+      }
+      if (Date.now() - doneAt < 2500) continue;
+    }
+    break;
+  }
+  closeAll(made);
+  return '';
+}
