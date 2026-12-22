@@ -253,10 +253,16 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
     await hold(["KeyV"]);
     check("silence sends nothing and says so", /heard nothing/.test(await hint()) && (await page.$eval("#box", (b) => b.value)) === "" && (await sent("message")).length === before, await hint());
 
+    // The fake microphone carries a loud tone. A blank initial result
+    // triggers a second decode of exactly the same audio, never a prompt.
+    const passes = await ears();
+    check("a blank local result with signal gets one recheck",
+          passes.length === 9 && JSON.stringify(passes[7]) === JSON.stringify(passes[8]), passes.slice(7));
+
     // a deck without ears
     await get(spy + "/ears/off");
     await hold(["KeyV"], 600);
-    check("ears that vanish are reported, not hidden", /no voice model/.test(await hint()) && (await ears()).length === 8, [await hint(), (await ears()).length]);
+    check("ears that vanish are reported, not hidden", /no voice model/.test(await hint()) && (await ears()).length === passes.length, [await hint(), (await ears()).length]);
     await page.waitForFunction(() => document.getElementById("mic").classList.contains("deaf"), { timeout: 5000 }).catch(() => {});
     check("the button shows the deck is deaf", await page.$eval("#mic", (n) => n.classList.contains("deaf")));
     const again = await hold(["KeyV"], 300);
