@@ -648,8 +648,16 @@ class OwnWindow(unittest.TestCase):
             with wave.open(fixture, "wb") as f:
                 f.setparams((1, 2, 48000, 0, "NONE", ""))
                 f.writeframes(struct.pack("<48000h", *(round(amplitude * math.sin(i * math.pi / 48)) for i in range(48000))))
-            extra = ["--eval", "setTimeout(() => window.dispatchEvent(new Event('blur')), 700)"] if interrupt else []
-            result = self.ask("--probe", out, "--url", base + "/", "--native-fixture", fixture, "--talk", "--hold", "1", *extra)
+            # A cold WebKit process on a hosted Mac can take over 650 ms to
+            # arm. Leave room for the modifier delay and the 350 ms minimum
+            # recording. Trigger focus loss only after recording starts.
+            blur = """document.addEventListener("holon:paint", function started() {
+                if (window.holon.state().talk !== "recording") return;
+                document.removeEventListener("holon:paint", started);
+                setTimeout(() => window.dispatchEvent(new Event("blur")), 500);
+            }); true"""
+            extra = ["--eval", blur] if interrupt else []
+            result = self.ask("--probe", out, "--url", base + "/", "--native-fixture", fixture, "--talk", "--hold", "3", *extra)
             self.assertEqual(result.returncode, 0, result.stderr)
             report = json.loads(read(out))
             self.assertNotIn("failure", report)
