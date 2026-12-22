@@ -8,14 +8,22 @@
 //
 //   {"state":"working","at":<ms>}   rewritten every two seconds while a turn
 //                                   is using the desktop
+//   {"state":"paused","at":<ms>}    the turn asked for the desktop while the
+//                                   Stop latch was set, and was refused
 //   {"state":"done","at":<ms>}      the turn is over
 //   {"state":"idle","at":<ms>}      nothing was heard for two minutes: the turn
 //                                   ended without saying so
 //
+//   "hide":"<id>" beside working    take the indicator off the screen for a
+//                                   picture; the helper answers by writing the
+//                                   id to desktop-presence.json.hidden
+//
 // A helper beside this file (PowerShell on Windows, osascript on macOS, Python
 // with GTK on Linux) draws the indicator from that file and leaves when the
 // file says done, or stops being rewritten. It is never given the keyboard or
-// the mouse: a click meant for the app underneath must land there.
+// the mouse: a click meant for the app underneath must land there. It watches
+// one key, Esc: held for a second, the helper sets the Stop latch
+// (desktop-gate.json, beside the file), which this module then honours.
 //
 // HOLON_PRESENCE=off          no indicator, and no return to Holon
 // HOLON_PRESENCE=no-return    the indicator only
@@ -26,25 +34,40 @@ const { spawn } = require('node:child_process');
 // windows and a notification do neither.
 const ACTS = new Set(['computer', 'screenshot', 'open_app', 'window_focus']);
 const PASSIVE = new Set(['screen_size', 'cursor_position']);
+const REFUSED = 'Error: desktop actions are paused on this computer (Stop was used). ' +
+  'Only the person at it can arm them again: `holon resume`, or Resume in the Holon companion. Tell them so.';
 
 const conf = {
   file: path.join(os.homedir(), '.holon', 'desktop-presence.json'),
-  beat: 2000,          // how often "working" is rewritten
+  beat: 2000,          // how often the state is rewritten
   idle: 120000,        // no desktop call for this long: the turn is taken to be over
   helper: null,        // [command, ...args] in place of this system's helper (tests)
+  // Windows leaves the indicator out of screen captures and macOS is asked to.
+  // Linux has no such switch: there it is taken down while a call runs.
+  hide: process.platform === 'linux',
+  hideWait: 400,       // how long the helper is given to take it down
 };
-let state = 'idle', timer = null, last = 0, child = null;
+let state = 'idle', timer = null, last = 0, child = null, calls = 0, hide = '', hides = 0;
 
 function setting() { return String(process.env.HOLON_PRESENCE || '').trim().toLowerCase(); }
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function write(next) {
   try {
     fs.mkdirSync(path.dirname(conf.file), {recursive:true, mode:0o700});
     const tmp = conf.file + '.' + process.pid;
-    fs.writeFileSync(tmp, JSON.stringify({state:next, at:Date.now()}), {mode:0o600});
+    fs.writeFileSync(tmp, JSON.stringify(hide ? {state:next, at:Date.now(), hide} : {state:next, at:Date.now()}), {mode:0o600});
     fs.renameSync(tmp, conf.file);
     return true;
   } catch { return false; }   // a home that cannot be written: no indicator, and the work goes on
+}
+
+/** Whether the Stop latch is set. As holon-gate.cjs reads it: no file is armed, a file that cannot be read is not. */
+function paused() {
+  try {
+    const data = JSON.parse(fs.readFileSync(path.join(path.dirname(conf.file), 'desktop-gate.json'), 'utf8'));
+    return !(typeof data.epoch === 'string' && data.paused === false);
+  } catch (e) { return e.code !== 'ENOENT'; }
 }
 
 function command() {
@@ -61,8 +84,10 @@ function command() {
   return ['python3', path.join(__dirname, 'holon-presence.py'), conf.file].concat(stay ? ['--no-return'] : []);
 }
 
+function alive() { return !!child && child.exitCode === null && child.signalCode === null; }
+
 function show() {
-  if (child && child.exitCode === null && child.signalCode === null) return;
+  if (alive()) return;
   try {
     const [cmd, ...args] = command();
     // Its own session on macOS and Linux, so that it is not ended with this
@@ -79,19 +104,19 @@ function end(next) {
   clearInterval(timer);
   timer = null;
   state = 'idle';
+  hide = '';
   write(next);
 }
 
-/** A desktop tool is about to run here. */
-function working(tool, args) {
-  if (setting() === 'off' || !ACTS.has(tool)) return false;
-  if (tool === 'computer' && args && PASSIVE.has(String(args.action))) return false;
+// working and paused are both kept fresh until the turn ends.
+function hold(next) {
   last = Date.now();
-  if (state !== 'working') {
-    if (!write('working')) return false;
-    state = 'working';
+  if (state !== next) {
+    if (!write(next)) return false;
+    state = next;
+    clearInterval(timer);
     timer = setInterval(() => {
-      if (Date.now() - last > conf.idle) end('idle'); else write('working');
+      if (Date.now() - last > conf.idle) end('idle'); else write(state);
     }, conf.beat);
     timer.unref();
   }
@@ -99,16 +124,65 @@ function working(tool, args) {
   return true;
 }
 
-/** The reply is finished. True when the desktop was used in this turn. */
+/** A desktop tool is about to run here. */
+function working(tool, args) {
+  if (setting() === 'off' || !ACTS.has(tool)) return false;
+  if (tool === 'computer' && args && PASSIVE.has(String(args.action))) return false;
+  return hold('working');
+}
+
+/** A desktop call was refused because the Stop latch is set: say so on the screen. */
+function blocked() {
+  if (setting() === 'off' || !paused()) return false;
+  hide = '';
+  return hold('paused');
+}
+
+/**
+ * Before a desktop tool runs here. Resolves to '' to go ahead, or to the
+ * words that refuse it: the Stop latch is set.
+ */
+async function before(tool, args) {
+  try {
+    if (paused()) { blocked(); return REFUSED; }
+    calls++;
+    if (!working(tool, args) || !conf.hide) return '';
+    // Take the indicator down for the picture this call may take, and wait
+    // until the helper says it has: a helper still starting comes up hidden.
+    const id = hide = process.pid + '-' + (++hides);
+    write('working');
+    const ack = conf.file + '.hidden', until = Date.now() + conf.hideWait;
+    while (alive() && Date.now() < until) {
+      let got = '';
+      try { got = fs.readFileSync(ack, 'utf8'); } catch { /* not yet */ }
+      if (got === id) { await sleep(40); break; }   // one more frame for a compositor
+      await sleep(15);
+    }
+  } catch { /* the indicator is never a reason for a desktop call to fail */ }
+  return '';
+}
+
+/** The desktop tool has returned. */
+function after() {
+  calls = Math.max(0, calls - 1);
+  if (calls === 0 && hide) {
+    hide = '';
+    if (state === 'working') write('working');
+  }
+}
+
+/** The reply is finished. True when the desktop was used, or asked for, in this turn. */
 function done() {
-  if (state !== 'working') return false;
+  if (state !== 'working' && state !== 'paused') return false;
+  calls = 0;
   end('done');
+  show();              // a helper that has left comes back for the goodbye and the way home
   return true;
 }
 
 module.exports = {
-  working, done, ACTS,
-  _configure(over) { Object.assign(conf, over); },
+  working, done, before, after, blocked, paused, ACTS, REFUSED,
+  _configure(over) { Object.assign(conf, over); if ('helper' in over) child = null; },   // another helper: start it afresh
   _state() { return state; },
   _child() { return child; },
 };

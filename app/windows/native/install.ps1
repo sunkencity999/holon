@@ -9,6 +9,10 @@
 #                               stages PRE with Holon's protocol and starts it all
 #   install.ps1 -NoDoctor       only the command, the icons and the login entry
 #   install.ps1 -NoLogin        do not start PRE at login
+#   install.ps1 -Ears [-EarsModel small.en]
+#                               also give the deck ears: local speech
+#                               recognition (holon ears; about 350 MB with the
+#                               default model, base.en)
 #   install.ps1 -Remove         take the command, the icons and the login entry
 #                               away (the staged PRE and its data are left)
 #   install.ps1 -Plan           say what would be written, and write nothing
@@ -32,6 +36,8 @@ param(
     [switch]$NoLogin,
     [switch]$Remove,
     [switch]$Plan,
+    [switch]$Ears,
+    [string]$EarsModel = '',
     [string]$BinDir = '',
     [string]$StartMenuDir = '',
     [string]$StartupDir = ''
@@ -92,6 +98,7 @@ if ($Plan) {
     else { Write-Host "PLAN login=$Login starts=$StageWeb\pre-server.ps1" }
     Write-Host ('PLAN missing=' + $(if ($missing.Count) { $missing -join ',' } else { 'nothing' }) + ' pre=' + $(if ($havePre) { $PreSrc } else { 'none' }))
     Write-Host ('PLAN doctor=' + $(if ($NoDoctor) { 'no' } else { 'yes' }))
+    Write-Host ('PLAN ears=' + $(if ($Ears -and -not $NoDoctor) { $(if ($EarsModel) { $EarsModel } else { 'base.en' }) } else { 'no' }))
     exit 0
 }
 
@@ -151,6 +158,11 @@ if ($NoDoctor) { Say 'done. holon doctor --fix stages PRE and starts the deck.';
 # ---- the rest is the doctor's: stage PRE, tell it the dashboard's origin, start everything ----
 & $PowerShellExe -NoProfile -ExecutionPolicy Bypass -File $Launcher doctor --fix
 $code = $LASTEXITCODE
+if ($code -eq 0 -and $Ears) {
+    $words = @('ears'); if ($EarsModel) { $words += $EarsModel }
+    & $PowerShellExe -NoProfile -ExecutionPolicy Bypass -File $Launcher @words
+    if ($LASTEXITCODE -ne 0) { Say 'the ears could not be set up (above). The deck works without them; holon ears tries again.' }
+}
 if ($code -eq 0) { Say 'holon is installed. Open it from the Start menu, or type holon in a new window.' }
 else { Say 'holon is in place, and the doctor found something it could not repair (above).' }
 exit $code

@@ -32,7 +32,7 @@ It writes the `holon` command (`%USERPROFILE%\.local\bin\holon.cmd`, added to yo
 
 The PRE checkout is only read. Its `web\` folder at the pinned revision is taken from Git history, so the checkout may stand at any revision. Uncommitted edits under `web\` come along when the checkout stands at the pinned revision; the doctor says when the running copy and the checkout disagree.
 
-**Ears.** The dashboard hears through an OpenAI-compatible transcription endpoint. If there is a `voice\start_stt.ps1` beside the checkout's top level that starts one (naming its port and model in `$env:HOLON_VOICE_PORT` and `$env:HOLON_VOICE_MODEL`), the launcher starts it and points the dashboard at it. Without one, the deck is one you type to.
+**Ears.** `holon ears` gives the deck local speech recognition: a small server (`app\windows\native\voice\stt_server.py`, [faster-whisper](https://github.com/SYSTRAN/faster-whisper) on the CPU) that listens on `127.0.0.1:8870` only, so what is said stays on the machine. The first run makes a Python environment in `%LOCALAPPDATA%\Holon\voice`, installs faster-whisper into it (about 200 MB) and fetches the model; after that the launcher starts the ears with the deck and the doctor has a line for them. `holon ears small.en` chooses a more accurate model (about 500 MB; the default `base.en` is about 150 MB), `holon ears off` goes back to a deck you type to, and `install.ps1 -Ears` does the first run as part of installing. A machine that keeps a speech server of its own in `voice\start_stt.ps1` beside the checkout's top level (naming its port and model in `$env:HOLON_VOICE_PORT` and `$env:HOLON_VOICE_MODEL`) keeps using it until `holon ears` is run.
 
 ## Every day
 

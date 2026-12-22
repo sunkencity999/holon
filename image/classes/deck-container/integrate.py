@@ -76,14 +76,23 @@ for (const o of ALLOWED_WS_ORIGINS) {"""),
         ("    this.current = cur;", "    cur.epoch = msg.epoch;\n    abort.signal.holonPointer = this.holonPointer ||= new (require('../holon-gate.cjs').Pointer)();\n    this.current = cur;"),
         ("    if (this.allow && !this.allow.includes(tool)) {", """    if ((!this.allow || this.allow.includes(tool)) && (!msg.epoch || msg.epoch !== require('../holon-gate.cjs').read())) {
       output = 'Error: desktop paused locally or this request expired';
+      try { require('../holon-presence.cjs').blocked(); } catch { /* no indicator */ }
     } else if (this.allow && !this.allow.includes(tool)) {""")],
     # Where the desktop is (this server, or the host helper): say on the
-    # screen that it is being operated, and when the reply is finished bring
-    # the person back to Holon. See holon-presence.cjs.
+    # screen that it is being operated, refuse the call while the Stop latch
+    # is set, and when the reply is finished bring the person back to Holon.
+    # See holon-presence.cjs.
     "src/tools/desktop-local.js": [
-        ("  if (!session.ok) return `Error: ${name} needs the user's screen: ${session.reason}`;",
-         """  if (!session.ok) return `Error: ${name} needs the user's screen: ${session.reason}`;
-  try { require('../../holon-presence.cjs').working(name, a); } catch { /* no indicator */ }"""),
+        ("async function run(name, args, ctx = {}) {", """async function run(name, args, ctx = {}) {
+  let presence = null;
+  try { presence = require('../../holon-presence.cjs'); } catch { /* no indicator */ }
+  if (!presence) return holonRun(name, args, ctx);
+  const refused = await presence.before(name, args && typeof args === 'object' ? args : {});
+  if (refused) return refused;
+  try { return await holonRun(name, args, ctx); }
+  finally { presence.after(); }
+}
+async function holonRun(name, args, ctx = {}) {"""),
         ("  try { computer().restoreFocus(); } catch { /* nothing to restore */ }",
          """  try { computer().restoreFocus(); } catch { /* nothing to restore */ }
   try { require('../../holon-presence.cjs').done(); } catch { /* no indicator */ }""")],

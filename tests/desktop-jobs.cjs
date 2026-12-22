@@ -59,14 +59,17 @@ test('the native latch aborts current work and survives a quick resume', async t
   const os = require('node:os'), fs = require('node:fs'), path = require('node:path');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(),'holon-gate-'));
   t.after(() => fs.rmSync(tmp,{force:true,recursive:true}));
-  const previous = process.env.HOME;
+  // The home folder is HOME on macOS and Linux, USERPROFILE on Windows.
+  const names = ['HOME','USERPROFILE'], previous = names.map(name => process.env[name]);
   let gate;
   try {
-    process.env.HOME = tmp;
+    for (const name of names) process.env[name] = tmp;
     gate = require('../image/classes/deck-container/holon-gate.cjs');
   } finally {
-    if (previous === undefined) delete process.env.HOME;
-    else process.env.HOME = previous;
+    names.forEach((name,i) => {
+      if (previous[i] === undefined) delete process.env[name];
+      else process.env[name] = previous[i];
+    });
   }
   const dir = path.join(tmp,'.holon'), file = path.join(dir,'desktop-gate.json');
   fs.mkdirSync(dir);

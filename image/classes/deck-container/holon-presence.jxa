@@ -9,9 +9,21 @@
 // of the first one, and reads one file to know what to show:
 //
 //   {"state":"working","at":<ms>}   the border and HOLON . WORKING
+//   {"state":"paused","at":<ms>}    amber, HOLON . PAUSED: the Stop latch is set
+//                                   (also shown while working, once it is set)
 //   {"state":"done","at":<ms>}      HOLON . DONE for a moment, Holon is brought
 //                                   to the front, and this leaves
-//   anything else, or a "working" that is ten seconds old: this leaves
+//   anything else, or a state that is ten seconds old: this leaves
+//
+// One key is watched, where macOS lets this process ask: Esc held for a second
+// sets the Stop latch (desktop-gate.json beside the file), as the companion's
+// Stop does. When Holon cannot be brought forward (a deck open as a tab), a
+// notification says the turn is done instead.
+//
+// For the tests: HOLON_PRESENCE_LOG names a file that is told what happens,
+// HOLON_PRESENCE_DECK a bundle identifier to look for in place of Holon's (and
+// no browser is looked for), HOLON_PRESENCE_CAPTURABLE=1 leaves the windows
+// in screen captures.
 //
 // The windows ignore the mouse and are never key: a click goes to the app
 // under them, so the agent's own clicks land where it aimed. They ask to be
@@ -22,8 +34,54 @@
 ObjC.import('AppKit');
 ObjC.import('Foundation');
 
-var WORKING = [0.706, 0.549, 1.0], FINISHED = [0.365, 1.0, 0.62], GROUND = [0.071, 0.078, 0.122];
+var WORKING = [0.706, 0.549, 1.0], FINISHED = [0.365, 1.0, 0.62], HELD = [1.0, 0.706, 0.329], GROUND = [0.071, 0.078, 0.122];
 var EDGE = 4;
+
+function env(name) {
+  var v = $.NSProcessInfo.processInfo.environment.objectForKey($(name));
+  return v.isNil() ? '' : ObjC.unwrap(v);
+}
+
+function log(word) {
+  var path = env('HOLON_PRESENCE_LOG');
+  if (!path) return;
+  try {
+    var old = $.NSString.stringWithContentsOfFileEncodingError(path, $.NSUTF8StringEncoding, null);
+    $((old.isNil() ? '' : ObjC.unwrap(old)) + word + '\n').writeToFileAtomicallyEncodingError(path, true, $.NSUTF8StringEncoding, null);
+  } catch (e) { }
+}
+
+// Whether Esc is down, asked of the hardware state (so a key the agent types
+// does not count). null where this process cannot ask.
+function escKey() {
+  try {
+    ObjC.import('CoreGraphics');
+    if (typeof $.CGEventSourceKeyState !== 'function') {
+      ObjC.bindFunction('CGEventSourceKeyState', ['bool', ['int', 'unsigned short']]);
+    }
+    $.CGEventSourceKeyState(1, 53);            // 1: the HID system state; 53: Esc
+    return function () { return !!$.CGEventSourceKeyState(1, 53); };
+  } catch (e) { return null; }
+}
+
+// The Stop latch: no file is armed; a file that cannot be read is not.
+function latched(gate) {
+  if (!$.NSFileManager.defaultManager.fileExistsAtPath($(gate))) return false;
+  try {
+    var text = $.NSString.stringWithContentsOfFileEncodingError(gate, $.NSUTF8StringEncoding, null);
+    var data = JSON.parse(ObjC.unwrap(text));
+    return !(typeof data.epoch === 'string' && data.paused === false);
+  } catch (e) { return true; }
+}
+
+// Set it the way the companion does: a new epoch, in one move.
+function latch(gate) {
+  try {
+    var epoch = ObjC.unwrap($.NSUUID.UUID.UUIDString).toLowerCase();
+    return !!$(JSON.stringify({ epoch: epoch, paused: true, reason: 'key' }))
+      .writeToFileAtomicallyEncodingError(gate, true, $.NSUTF8StringEncoding, null);
+  } catch (e) { return false; }
+}
 
 function colour(c, alpha) {
   return $.NSColor.colorWithSRGBRedGreenBlueAlpha(c[0], c[1], c[2], alpha === undefined ? 1 : alpha);
@@ -39,13 +97,13 @@ function makeWindow(x, y, w, h, c) {
   win.setIgnoresMouseEvents(true);
   win.setLevel(1000);                          // above full-screen apps and the menu bar
   win.setCollectionBehavior(1 | 16 | 64 | 256);  // every Space, stays put, not in the window cycle, beside full-screen
-  win.setSharingType(0);                       // not in screen captures, where macOS honours it
+  if (env('HOLON_PRESENCE_CAPTURABLE') !== '1') win.setSharingType(0);   // not in screen captures, where macOS honours it
   win.orderFrontRegardless;
   return win;
 }
 
-function build() {
-  var made = { strips: [], badge: null, label: null, screens: 0 };
+function build(hint) {
+  var made = { strips: [], badge: null, label: null, screens: 0, word: '', hint: hint ? '  \u00b7  hold Esc to stop' : '' };
   var screens = $.NSScreen.screens;
   made.screens = Number(screens.count);
   for (var i = 0; i < made.screens; i++) {
@@ -58,7 +116,7 @@ function build() {
   }
   if (made.screens > 0) {
     var v = screens.objectAtIndex(0).visibleFrame;   // without the menu bar and the Dock
-    var bw = 230, bh = 28;
+    var bw = 360, bh = 28;
     made.badge = makeWindow(v.origin.x + (v.size.width - bw) / 2, v.origin.y + v.size.height - bh - 2, bw, bh, GROUND);
     made.label = $.NSTextField.labelWithString($('HOLON'));
     made.label.setFont($.NSFont.boldSystemFontOfSize(11));
@@ -68,18 +126,19 @@ function build() {
   return made;
 }
 
-function say(made, word, c) {
+// One look for the whole indicator: the border's colour and the badge's words.
+function say(made, word, c, more) {
+  if (made.word === word) return;
+  made.word = word;
+  for (var i = 0; i < made.strips.length; i++) made.strips[i].setBackgroundColor(colour(c));
   if (!made.label) return;
-  made.label.setStringValue($('HOLON  \u00b7  ' + word));
+  made.label.setStringValue($('HOLON  \u00b7  ' + word + (more === undefined ? made.hint : more)));
   made.label.setTextColor(colour(c));
   made.label.sizeToFit;
   var size = made.label.frame.size, box = made.badge.frame.size;
   made.label.setFrameOrigin($.NSMakePoint((box.width - size.width) / 2, (box.height - size.height) / 2));
 }
 
-function tint(made, c) {
-  for (var i = 0; i < made.strips.length; i++) made.strips[i].setBackgroundColor(colour(c));
-}
 
 function closeAll(made) {
   var all = made.strips.concat(made.badge ? [made.badge] : []);
@@ -98,8 +157,10 @@ function read(path) {
 // Holon's own window: the Holon app, or else the browser started with the deck's profile.
 function showHolon() {
   try {
-    var apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier($('org.holon.deck'));
+    var other = env('HOLON_PRESENCE_DECK');
+    var apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier($(other || 'org.holon.deck'));
     if (Number(apps.count) > 0) { apps.objectAtIndex(0).activateWithOptions(3); return true; }
+    if (other) return false;
     var me = Application.currentApplication();
     me.includeStandardAdditions = true;
     var home = ObjC.unwrap($.NSHomeDirectory());
@@ -111,6 +172,18 @@ function showHolon() {
   } catch (e) { return false; }
 }
 
+// The turn is done: Holon to the front, or word that it is done.
+function comeBack() {
+  if (showHolon()) { log('raised'); return; }
+  log('not raised');
+  try {
+    var me = Application.currentApplication();
+    me.includeStandardAdditions = true;
+    me.displayNotification('The answer is waiting in Holon.', { withTitle: 'Holon is done' });
+    log('notified');
+  } catch (e) { log('not notified'); }
+}
+
 function spin(seconds) {
   $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(seconds));
 }
@@ -119,7 +192,7 @@ function run(argv) {
   var app = $.NSApplication.sharedApplication;
   app.setActivationPolicy(1);                  // accessory: no Dock icon, never the active app
   if (argv[0] === '--selftest') {
-    var shown = build();
+    var shown = build(!!escKey());
     spin(0.3);
     var all = shown.strips.concat(shown.badge ? [shown.badge] : []), visible = 0, mouse = 0;
     for (var i = 0; i < all.length; i++) {
@@ -127,36 +200,52 @@ function run(argv) {
       if (all[i].ignoresMouseEvents) mouse++;
     }
     var out = JSON.stringify({ windows: all.length, visible: visible, screens: shown.screens, ignore_mouse: mouse,
-      took_focus: !!app.isActive, text: shown.label ? ObjC.unwrap(shown.label.stringValue).replace('\u00b7', '.') : '' });
+      took_focus: !!app.isActive, stop_key: !!escKey(),
+      text: shown.label ? ObjC.unwrap(shown.label.stringValue).replace(/\u00b7/g, '.') : '' });
     closeAll(shown);
     return out;
   }
   var path = argv[0], back = argv[1] !== 'no-return';
   if (!path) return 'usage: holon-presence.jxa <file> [no-return]';
-  var made = build(), doneAt = null, tick = 0;
+  var esc = escKey(), made = build(!!esc), doneAt = null, tick = 0, heldAt = null, was = '';
+  var gate = ObjC.unwrap($(path).stringByDeletingLastPathComponent) + '/desktop-gate.json';
+  function told(word) { if (was !== word) { was = word; log(word); } }
   for (;;) {
-    spin(0.25);
+    spin(0.1);
     tick++;
     var seen = read(path);
     if (!seen) continue;
-    if (seen.state === 'working' && seen.age < 10000) {
-      if (doneAt !== null) {                   // another turn began while this was saying goodbye
-        doneAt = null;
-        tint(made, WORKING);
-        say(made, 'WORKING', WORKING);
+    if ((seen.state === 'working' || seen.state === 'paused') && seen.age < 10000) {
+      doneAt = null;
+      var stopped = seen.state === 'paused' || latched(gate);
+      if (!stopped && esc && esc()) {
+        if (heldAt === null) heldAt = Date.now();
+        if (Date.now() - heldAt >= 1000) {
+          heldAt = null;
+          stopped = latch(gate);
+          if (stopped) log('stopped');
+        }
+      } else heldAt = null;
+      if (stopped) {
+        say(made, 'PAUSED', HELD, '  \u00b7  holon resume');
+        for (var k = 0; k < made.strips.length; k++) made.strips[k].setAlphaValue(0.9);
+        told('paused');
+        continue;
       }
+      say(made, 'WORKING', WORKING);
+      told('working');
       // A slow breath, so that it reads as something going on.
-      var alpha = 0.72 + 0.2 * Math.abs(Math.sin(tick / 6));
+      var alpha = 0.72 + 0.2 * Math.abs(Math.sin(tick / 15));
       for (var i = 0; i < made.strips.length; i++) made.strips[i].setAlphaValue(alpha);
       continue;
     }
     if (seen.state === 'done') {
       if (doneAt === null) {
         doneAt = Date.now();
-        tint(made, FINISHED);
+        say(made, 'DONE', FINISHED, '');
         for (var j = 0; j < made.strips.length; j++) made.strips[j].setAlphaValue(0.9);
-        say(made, 'DONE', FINISHED);
-        if (back) showHolon();
+        told('done');
+        if (back) comeBack();
         continue;
       }
       if (Date.now() - doneAt < 2500) continue;

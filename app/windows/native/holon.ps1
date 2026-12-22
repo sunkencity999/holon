@@ -79,7 +79,7 @@ if ($origins) { $env:PRE_ALLOWED_ORIGINS = $origins }
 
 # ---- help -------------------------------------------------------------------
 
-$HelpOrder = @('open', 'start', 'stop', 'restart', 'status', 'talk', 'doctor', 'resume', 'update', 'stage-pre', 'companion', 'help')
+$HelpOrder = @('open', 'start', 'stop', 'restart', 'status', 'talk', 'doctor', 'resume', 'ears', 'update', 'stage-pre', 'companion', 'help')
 $Help = @{
     'open' = @('holon [--window | --tab | --kiosk | --fullscreen]',
         'Open the deck. Starts PRE, the ears and the dashboard first if they are down,',
@@ -140,9 +140,24 @@ $Help = @{
         'Exit code: 0 when nothing is left wrong, 1 otherwise. Warnings do not count.',
         'Run from inside a PRE turn, --fix will not restart PRE: that would end the turn.')
     'resume' = @('holon resume',
-        'Re-arm desktop actions after a pause. The companion''s Stop (F14, or',
-        'Ctrl+Shift+Escape) and a pointer takeover both pause the agent''s desktop',
+        'Re-arm desktop actions after a pause. Esc held for a second while the',
+        'HOLON WORKING indicator is on the screen, the companion''s Stop (F14, or',
+        'Ctrl+Shift+Escape) and a pointer takeover all pause the agent''s desktop',
         'tools; this is the same as Resume in the companion. Start a fresh turn after.')
+    'ears' = @('holon ears [model | off]',
+        'Give the deck ears: a speech recogniser that runs on this machine only',
+        '(faster-whisper, on 127.0.0.1:8870). The first time, this makes a Python',
+        'environment in %LOCALAPPDATA%\Holon\voice, installs faster-whisper into it',
+        '(about 200 MB) and fetches the model. After that the launcher starts the',
+        'ears with the deck.',
+        '',
+        '  (nothing)      set up with base.en, or keep the model already chosen',
+        '  <model>        base.en (about 150 MB, quick), small.en (about 500 MB,',
+        '                 more accurate), medium.en, large-v3 ...',
+        '  off            a deck you type to; the environment is kept',
+        '',
+        'A machine with a speech server of its own beside the checkout',
+        '(voice\start_stt.ps1) keeps using it until holon ears is run.')
     'update' = @('holon update',
         'Pull the holon checkout (fast-forward only). If the pinned PRE revision or',
         'Holon''s integration moved, PRE is staged again and restarted. The dashboard',
@@ -205,6 +220,7 @@ function Show-Help {
     Write-Host '  Keeping it current'
     Write-Host '    holon update           pull holon; re-stage PRE if its pin moved'
     Write-Host '    holon stage-pre        rebuild the copy of PRE that runs (-Ref <commit>)'
+    Write-Host '    holon ears [model]     give the deck ears: local speech recognition (off removes them)'
     Write-Host ''
     Write-Host '  Also'
     Write-Host '    holon start | stop     the dashboard, without opening a window'
@@ -340,10 +356,20 @@ function Update-Identity {
     }
 }
 
-# The deck's ears on this machine: a local speech server kept beside the
-# checkout (voice\stt_server.py, started by voice\start_stt.ps1, which names its
-# model and port). When it is there, the dashboard is told where it listens;
-# when it is not running, it is started. No voice folder: a deck you type to.
+# The deck's ears on this machine: a local speech server (faster-whisper).
+# `holon ears` sets one up from the server this checkout carries
+# (voice\stt_server.py beside this file); its Python environment and its
+# settings live in %LOCALAPPDATA%\Holon\voice. A machine may instead keep a
+# server of its own beside the checkout (voice\start_stt.ps1, which names its
+# model and port in $env:HOLON_VOICE_MODEL and $env:HOLON_VOICE_PORT); that one
+# is used where `holon ears` was never run. With ears, the dashboard is told
+# where they listen, and they are started when they are down. Without: a deck
+# you type to.
+$VoiceHome = Join-Path $DeckHome 'voice'
+$VoiceConf = Join-Path $VoiceHome 'ears.json'
+$VoicePython = Join-Path $VoiceHome 'venv\Scripts\python.exe'
+$VoiceServer = Join-Path $PSScriptRoot 'voice\stt_server.py'
+$VoiceNeeds = Join-Path $PSScriptRoot 'voice\requirements.txt'
 $VoiceStart = Join-Path $Repo 'voice\start_stt.ps1'
 function Get-VoiceSetting {
     param([string]$Name, [string]$Default)
@@ -353,16 +379,100 @@ function Get-VoiceSetting {
     } catch { }
     return $Default
 }
-function Get-VoicePort { return [int](Get-VoiceSetting -Name 'HOLON_VOICE_PORT' -Default '8870') }
+# The ears this machine has: @{ Kind = 'holon' | 'own'; Port; Model }, or nothing.
+function Get-Ears {
+    if ((Test-Path -LiteralPath $VoiceConf) -and (Test-Path -LiteralPath $VoicePython) -and (Test-Path -LiteralPath $VoiceServer)) {
+        try {
+            $c = Get-Content -LiteralPath $VoiceConf -Raw | ConvertFrom-Json
+            if ("$($c.model)" -match '^[A-Za-z0-9._-]+$' -and [int]$c.port -gt 0) {
+                return @{ Kind = 'holon'; Port = [int]$c.port; Model = "$($c.model)" }
+            }
+        } catch { }
+    }
+    if (Test-Path -LiteralPath $VoiceStart) {
+        return @{ Kind = 'own'; Port = [int](Get-VoiceSetting -Name 'HOLON_VOICE_PORT' -Default '8870')
+                  Model = (Get-VoiceSetting -Name 'HOLON_VOICE_MODEL' -Default 'whisper') }
+    }
+    return $null
+}
 function Start-Voice {
-    if (-not (Test-Path -LiteralPath $VoiceStart)) { return }
-    $voicePort = Get-VoicePort
-    $env:HOLON_STT_URL = "http://127.0.0.1:$voicePort/v1/audio/transcriptions"
-    $env:HOLON_STT_NAME = Get-VoiceSetting -Name 'HOLON_VOICE_MODEL' -Default 'whisper'
-    if ((Get-Listener $voicePort).Count -gt 0) { return }
+    $ears = Get-Ears
+    if (-not $ears) { return }
+    $env:HOLON_STT_URL = "http://127.0.0.1:$($ears.Port)/v1/audio/transcriptions"
+    $env:HOLON_STT_NAME = $ears.Model
+    if ((Get-Listener $ears.Port).Count -gt 0) { return }
     Say 'the ears are down - starting them (the model takes about 20 seconds to load) ...'
-    Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $VoiceStart) `
-        -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $VoiceStart + '"')) | Out-Null
+    if ($ears.Kind -eq 'own') {
+        Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $VoiceStart) `
+            -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $VoiceStart + '"')) | Out-Null
+        return
+    }
+    if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
+    $env:HOLON_VOICE_MODEL = $ears.Model
+    $env:HOLON_VOICE_PORT = "$($ears.Port)"
+    $env:PYTHONUTF8 = '1'
+    $env:PYTHONUNBUFFERED = '1'
+    # Through cmd, as the dashboard is: nothing of this command's output pipe goes with it.
+    $line = '/c ""' + $VoicePython + '" "' + $VoiceServer + '" >> "' + (Join-Path $LogDir 'ears.log') + '" 2>&1"'
+    Start-Process -FilePath $env:ComSpec -ArgumentList $line -WindowStyle Hidden -WorkingDirectory $VoiceHome | Out-Null
+}
+# The speech server listening on a port, when it is one: never some other program that has the port.
+function Stop-Voice {
+    param([int]$VoicePort)
+    foreach ($l in @(Get-Listener $VoicePort)) {
+        $p = Get-CimInstance Win32_Process -Filter "ProcessId = $($l.OwningProcess)" -ErrorAction SilentlyContinue
+        if ($p -and "$($p.CommandLine)" -match 'stt_server\.py') { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+    }
+}
+# holon ears [model] | off
+function Set-Ears {
+    param([string]$Word)
+    $voicePort = 8870
+    $was = Get-Ears
+    if ($was) { $voicePort = $was.Port }
+    if ($Word -eq 'off') {
+        if (Test-Path -LiteralPath $VoiceConf) { Remove-Item -LiteralPath $VoiceConf -Force }
+        if ($was -and $was.Kind -eq 'holon') { Stop-Voice $voicePort }
+        $now = Get-Ears
+        if ($now) { Say 'the ears holon set up are off. This machine''s own speech server (voice\start_stt.ps1) is used again.' }
+        else { Say 'the ears are off: a deck you type to. (Their Python environment is kept; holon ears brings them back.)' }
+        if (Find-DeckProcess) { Stop-Deck; Start-Deck }
+        return
+    }
+    $model = $Word
+    if (-not $model) { if ($was) { $model = $was.Model } else { $model = 'base.en' } }
+    if ($model -notmatch '^[A-Za-z0-9._-]+$') { Stop-With "that is not a model name: $model (base.en, small.en, medium.en, large-v3 ...)" }
+    if (-not (Test-Path -LiteralPath $VoiceServer)) { Stop-With "$VoiceServer is missing. Is holon checked out at $Repo?" }
+    if (-not (Test-Path -LiteralPath $VoicePython)) {
+        $python = Find-Python
+        if (-not $python) { Stop-With 'Python 3 was not found on this machine.' }
+        Say "making a Python environment for the ears in $VoiceHome ..."
+        if (-not (Test-Path -LiteralPath $VoiceHome)) { New-Item -ItemType Directory -Path $VoiceHome -Force | Out-Null }
+        & $python -m venv (Join-Path $VoiceHome 'venv')
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $VoicePython)) { Stop-With 'the Python environment could not be made (python -m venv).' }
+    }
+    & $VoicePython -c 'import importlib.util as u, sys; sys.exit(0 if u.find_spec(''faster_whisper'') and u.find_spec(''numpy'') else 1)'
+    if ($LASTEXITCODE -ne 0) {
+        Say 'installing the speech recogniser (faster-whisper: a download of about 200 MB) ...'
+        & $VoicePython -m pip install --quiet --disable-pip-version-check -r $VoiceNeeds
+        if ($LASTEXITCODE -ne 0) { Stop-With 'faster-whisper could not be installed; see above.' }
+    }
+    [System.IO.File]::WriteAllText($VoiceConf, ('{"model": "' + $model + '", "port": ' + $voicePort + '}'))
+    Stop-Voice $voicePort                  # so that the model loaded is the one asked for
+    Start-Sleep -Seconds 1
+    Start-Voice
+    Say "loading $model (the first time it is fetched: base.en is about 150 MB, small.en about 500 MB) ..."
+    $ready = $false
+    for ($i = 0; $i -lt 450 -and -not $ready; $i++) {
+        Start-Sleep -Seconds 2
+        $health = Get-Json "http://127.0.0.1:$voicePort/health"
+        if ($health -and $health.error) { Stop-With "the model could not be loaded: $($health.error)" }
+        $ready = [bool]($health -and $health.ready)
+    }
+    if (-not $ready) { Stop-With "the ears did not come up. Look in $LogDir\ears.log" }
+    if (Find-DeckProcess) { Stop-Deck }
+    Start-Deck
+    Say "the deck has ears: $model, on this machine only (127.0.0.1:$voicePort). Reload an open deck window."
 }
 
 function Start-Deck {
@@ -704,15 +814,16 @@ function Invoke-Doctor {
     }
 
     # -- ears
-    $hasVoice = Test-Path -LiteralPath $VoiceStart
+    $ears = Get-Ears
+    $hasVoice = [bool]$ears
     if ($hasVoice) {
-        $voicePort = Get-VoicePort
+        $voicePort = $ears.Port
         Check 'ears' { if ((Get-Listener $voicePort).Count -eq 0) { "the speech server is not running (port $voicePort)" } } {
             Start-Voice
             for ($i = 0; $i -lt 30 -and (Get-Listener $voicePort).Count -eq 0; $i++) { Start-Sleep -Seconds 2 }
-        } ("speech server on port $voicePort (" + (Get-VoiceSetting -Name 'HOLON_VOICE_MODEL' -Default 'whisper') + ')') $null | Out-Null
+        } ("speech server on port $voicePort ($($ears.Model)" + $(if ($ears.Kind -eq 'own') { ', this machine''s own' } else { '' }) + ')') $null | Out-Null
     } else {
-        Row '-' 'ears' 'none set up (no voice folder beside the checkout): a deck you type to'
+        Row '-' 'ears' 'none set up: a deck you type to (holon ears sets them up)'
     }
 
     # -- dashboard
@@ -826,7 +937,7 @@ switch ($Command) {
     'status' {
         if (Test-Deck) { Say "the deck is up:  $Base/" } else { Say 'the deck is down. (holon starts it.)' }
         if (Test-Pre) { Say "PRE answers on 127.0.0.1:$PrePort" } else { Say "PRE does not answer on 127.0.0.1:$PrePort" }
-        if (Test-Path -LiteralPath $VoiceStart) {
+        if (Get-Ears) {
             $voice = Get-Json "$Base/voice"
             if ($voice -and $voice.available) { Say "ears: $($voice.name)" } else { Say 'ears: not available to the dashboard (holon doctor)' }
         }
@@ -848,6 +959,7 @@ switch ($Command) {
         & $python $Client @Rest
         exit $LASTEXITCODE
     }
+    'ears' { Set-Ears -Word ("$($Rest | Select-Object -First 1)"); exit 0 }
     'resume' {
         $was = Get-GateState
         Resume-Gate

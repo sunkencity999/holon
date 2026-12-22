@@ -90,8 +90,38 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-3.0 xvfb xauth
+          sudo apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-3.0 xvfb xauth xdotool
           HOLON_PRESENCE_MUST_DRAW=1 xvfb-run -a node --test tests/presence.cjs
+      # The screen's own word for it: pictures a person can open (the run's artifacts).
+      - name: Pictures of the indicator (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 tests/presence-picture.py "$RUNNER_TEMP/pictures"
+      - name: Pictures of the indicator (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p "$RUNNER_TEMP/pictures"
+          helper=image/classes/deck-container/holon-presence.jxa
+          f="$RUNNER_TEMP/presence.json"
+          say() { printf '{"state":"%s","at":%s000}' "$1" "$(date +%s)" > "$f"; }
+          # Once left in captures, to see it; once as it ships, to see whether macOS leaves it out.
+          for how in shown as-captured; do
+            say working
+            if [ "$how" = shown ]; then export HOLON_PRESENCE_CAPTURABLE=1; else unset HOLON_PRESENCE_CAPTURABLE; fi
+            osascript -l JavaScript "$helper" "$f" no-return &
+            sleep 4
+            screencapture -x "$RUNNER_TEMP/pictures/macos-working-$how.png" || echo "no screen capture on this runner"
+            say done
+            sleep 1
+            screencapture -x "$RUNNER_TEMP/pictures/macos-done-$how.png" || true
+            wait
+          done
+          osascript -l JavaScript "$helper" --selftest
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os != 'Windows'
+        with:
+          name: presence-pictures-${{ runner.os }}
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: warn
       # The integration, against the PRE this deck pins: every insertion point
       # must still be there, and what comes out must still be JavaScript.
       - if: runner.os == 'Linux'
@@ -100,8 +130,10 @@ jobs:
           git -C "$RUNNER_TEMP/pre" checkout --quiet "$(cat image/classes/deck-container/PRE_REVISION)"
           web="$RUNNER_TEMP/pre/web"
           python3 image/classes/deck-container/integrate.py "$web"
-          grep -q "holon-presence.cjs').working" "$web/src/tools/desktop-local.js"
+          grep -q "await presence.before(name" "$web/src/tools/desktop-local.js"
+          grep -q "async function holonRun(name, args, ctx = {}) {" "$web/src/tools/desktop-local.js"
           grep -q "holon-presence.cjs').done" "$web/src/tools/desktop-local.js"
+          grep -q "holon-presence.cjs').blocked" "$web/src/host-bridge-agent.js"
           for f in server.js src/tools.js src/host-bridge-agent.js src/tools/computer.js src/tools/desktop-local.js \
                    holon-jobs.cjs holon-gate.cjs holon-presence.cjs; do node --check "$web/$f"; done
           for f in holon-presence.ps1 holon-presence.jxa holon-presence.py; do test -f "$web/$f"; done

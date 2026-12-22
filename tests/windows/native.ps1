@@ -64,6 +64,13 @@ try {
     $said = Invoke-Script $installer (@('-Plan') + $folders)
     Check 'install -Plan says what it would write' ($script:Exit -eq 0 -and $said -match 'PLAN command=' -and $said -match 'PLAN shortcut=') $said
     Check 'install -Plan writes nothing' (-not (Test-Path -LiteralPath $tmp))
+Check 'install -Plan sets up no ears unless asked' ($said -match 'PLAN ears=no') $said
+$said = Invoke-Script $installer (@('-Plan', '-Ears', '-EarsModel', 'small.en') + $folders)
+Check 'install -Plan -Ears names the model' ($script:Exit -eq 0 -and $said -match 'PLAN ears=small\.en') $said
+$said = Invoke-Script $launcher @('help', 'ears')
+Check 'holon help ears says what it installs and how to take it away' ($script:Exit -eq 0 -and $said -match 'faster-whisper' -and $said -match 'off') $said
+$voice = Join-Path (Split-Path -Parent $launcher) 'voice'
+Check 'the speech server and its requirements are in the checkout' ((Test-Path -LiteralPath (Join-Path $voice 'stt_server.py')) -and (Test-Path -LiteralPath (Join-Path $voice 'requirements.txt')))
 
     # A PRE checkout to point at: the installer only asks that there is one.
     $pre = Join-Path $tmp 'pre'
