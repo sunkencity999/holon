@@ -4,6 +4,7 @@ Nothing here touches a real deck or a real browser. The deck is the real
 dashboard server on a spare port, started by a stand-in for docker; the
 browser is a script that writes down what it was asked to do."""
 
+import importlib.util
 import json
 import os
 import shutil
@@ -12,8 +13,10 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from unittest import mock
 import urllib.request
 
 sys.dont_write_bytecode = True
@@ -50,9 +53,8 @@ class Launcher(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="holon-launch-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.port = spare_port()
-        # /identity looks up /api/provider. Use a local 404 from the threaded
-        # dashboard so a firewall dropping port 1 can't stall the readiness
-        # probe for the full client timeout on macOS runners.
+        # /identity looks up /api/provider. Get a local 404 from the threaded
+        # dashboard without depending on another port being unused.
         self.no_provider = f"http://127.0.0.1:{self.port}"
         self.cls = os.path.join(self.tmp, "class")           # a deck class directory of our own
         self.build = os.path.join(self.cls, ".build")
@@ -76,11 +78,22 @@ class Launcher(unittest.TestCase):
                    HOLON_TOKEN_FILE="/nonexistent", HOLON_IDENTITY_FILE="/nonexistent", HOLON_STT_URL="",
                    HOLON_SETTINGS_FILE=os.path.join(self.tmp, "state", "settings.json"))
         env.pop("HOLON_THEME", None)
-        p = subprocess.Popen([sys.executable, SERVER], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.addCleanup(p.wait, 5)
-        self.addCleanup(p.terminate)
-        self.assertTrue(wait_for(self.answering), "the dashboard did not start")
-        return p
+        # These cases start with an already running dashboard. Bind it before
+        # testing the launcher. The docker() cases still boot a separate process.
+        spec = importlib.util.spec_from_file_location("ambient_launcher_test", SERVER)
+        dashboard = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(os.environ, env, clear=True):
+            spec.loader.exec_module(dashboard)
+        # HTTPServer resolves its server_name at bind time. A reverse lookup
+        # for this test's loopback address can take 35 seconds on a Mac runner.
+        with mock.patch.object(socket, "getfqdn", return_value="localhost"):
+            server = dashboard.serve(self.port, "127.0.0.1")
+        thread = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(server.shutdown)
+        self.assertTrue(self.answering(), "the dashboard did not answer")
 
     def answering(self):
         try:
@@ -561,7 +574,6 @@ class Launcher(unittest.TestCase):
     def harness(self):
         """Something that answers /api/health as PRE does, named in the deck's .env."""
         import http.server
-        import threading
 
         class Health(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
@@ -573,7 +585,8 @@ class Launcher(unittest.TestCase):
             def log_message(self, *a):
                 pass
 
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Health)
+        with mock.patch.object(socket, "getfqdn", return_value="localhost"):
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Health)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
