@@ -444,10 +444,13 @@ On **one real phone** (a Samsung on Android 17, 64-bit ARM): on 2026-12-19 the 0
 release was installed over a cable with `android/install-apk.sh` and opened: it
 started, stayed up, and its server refused a request without the app's key. On
 2026-12-21 the 0.2.0 release was put over it the same way, and Android took it as an
-update of the app that was there (its first-install time unchanged). Nothing more
-has been checked there: not the page as that screen draws it, a turn, the hands
-(they are off on it), the device tools, speech, a model on the phone, or what the
-update left of what had been saved on that phone (seen on the emulator only).
+update of the app that was there (its first-install time unchanged). Later that day
+the 0.3.0 release went over that, again as an update, and `install-apk.sh --powers`
+switched on its hands, the notification access and Android's permissions (`--check`
+then named both as on). Nothing more has been checked there: not the page as that
+screen draws it, a turn, the hands at work, the device tools, the deck looking at
+itself, speech, a model on the phone, or what the updates left of what had been
+saved on that phone (seen on the emulator only).
 
 Not run:
 

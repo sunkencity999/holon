@@ -95,10 +95,9 @@ same folder was found throughout.
 Checked for the **Android app** (`android/`), 2026-12-19 and 2026-12-21 — built on
 macOS (Apple Silicon), run on **arm64 emulators with no window**: Android 16
 throughout, and Android 12, 8.0, 7.0, 6.0 and 5.0 where a row names them. One real
-phone has had the first build installed and started, and 0.2.0 put over it (the
-last two rows); nothing else has been checked on a real device. GitHub's runners have
-been through everything up to 0.2.0; what 0.3.0 added (the deck looking at itself)
-has run on the Mac and its emulators only:
+phone has had the first build installed and started, 0.2.0 and then 0.3.0 put over
+it, and its hands switched on over the cable (the last two rows); nothing else has
+been checked on a real device:
 
 | Claim | How it was checked |
 |---|---|
@@ -115,8 +114,8 @@ has run on the Mac and its emulators only:
 | Over a cable, one command gives the deck its hands and its permissions, and takes the switches back | `android/install-apk.sh --check`, `--powers`, `--no-powers` against the Android 16 emulator (both services bound, ten permissions given, then both off) and `--check` on Android 7.0 and 8.0; every branch (an older Android, a permission refused, hands that would not come on, a phone that is not 64-bit ARM) with a stand-in adb in `tests.test_android.PuttingItOnAPhone` |
 | A model fetched onto the device runs there and answers; its server refuses a request without the app's key | the same, with `HOLON_ANDROID_MODEL_URL`: Qwen3 0.6B (0.6 GB) fetched in 37 s, started, a question answered (four further checks; run once, earlier the same day). The emulator runs on the Mac's processor, so its speed says nothing about a phone |
 | The app's engine holds a turn with a real model on another machine, and takes a step on the device | emulator → LM Studio on the Mac (`10.0.2.2:1234`): the window read from the server (301,251 tokens), an answer in 4 s, one `device_status` step and its answer |
-| The engine's tests pass on Linux, macOS and Windows, and the app builds on Linux, model runner included | `.github/workflows/android.yml` on GitHub's runners, 2026-12-19: the 36 engine tests on `ubuntu-latest`, `macos-latest` and `windows-latest`; `tests.test_android` on Linux (22 tests, the page at phone sizes among them); `android/build-apk.sh --debug` there built llama.cpp with the runner's NDK (about 5 minutes) and a 7.8 MB debug app, kept as the artifact `holon-deck-debug`. The first run failed on Windows, where the engine's file tools named a file with a backslash; fixed, and the next run passed. Again on 2026-12-22 (UTC) at 0.2.0, on a head of `main` that held it: the 54 engine tests on the three systems, `tests.test_android` on Linux (43 tests, the page's JavaScript-of-2017 gate among them) and the debug build. The app a runner builds has not been installed anywhere |
-| The signed app installs on a real phone over a cable and starts there | 2026-12-19, a Samsung phone on Android 17 (arm64): `android/install-apk.sh --check` named it as ready, `android/install-apk.sh` installed the release build; the app was then opened, its process stayed up, its server answered 403 without the app's key, and Android logged no crash for it. 2026-12-21: the 0.2.0 release installed over it the same way, and Android counted it as an update of the app that was there (first-install time unchanged, version 0.2.0); it was not opened from here. Not checked there: the page as that screen draws it, a turn, the hands (off on it), the device tools, speech, a model on the phone, what the update kept of what was saved |
+| The engine's tests pass on Linux, macOS and Windows, and the app builds on Linux, model runner included | `.github/workflows/android.yml` on GitHub's runners, 2026-12-19: the 36 engine tests on `ubuntu-latest`, `macos-latest` and `windows-latest`; `tests.test_android` on Linux (22 tests, the page at phone sizes among them); `android/build-apk.sh --debug` there built llama.cpp with the runner's NDK (about 5 minutes) and a 7.8 MB debug app, kept as the artifact `holon-deck-debug`. The first run failed on Windows, where the engine's file tools named a file with a backslash; fixed, and the next run passed. Again on 2026-12-22 (UTC) at 0.2.0, on a head of `main` that held it: the 54 engine tests on the three systems, `tests.test_android` on Linux (43 tests, the page's JavaScript-of-2017 gate among them) and the debug build. And the same day at 0.3.0 (`e884e06`): the engine's tests on the three systems, the deck looking at itself among them (69 on the Mac), `tests.test_android` on Linux (44 tests, 3 for an emulator skipped) and the debug build. The app a runner builds has not been installed anywhere |
+| The signed app installs on a real phone over a cable and starts there | 2026-12-19, a Samsung phone on Android 17 (arm64): `android/install-apk.sh --check` named it as ready, `android/install-apk.sh` installed the release build; the app was then opened, its process stayed up, its server answered 403 without the app's key, and Android logged no crash for it. 2026-12-21: the 0.2.0 release installed over it the same way, and Android counted it as an update of the app that was there (first-install time unchanged, version 0.2.0); it was not opened from here. Later that day the 0.3.0 release, built from `e884e06`, went over that the same way (again an update: first-install time unchanged, version 0.3.0), and at the owner's word `android/install-apk.sh --powers` switched on its hands, the notification access and Android's permissions; `--check` then named both as on, and Android had logged no crash for the app. Still not opened from here. Not checked there: the page as that screen draws it, a turn, the hands at work (switched on, never used), the device tools, speech, a model on the phone, what the update kept of what was saved |
 | When the phone is not ready, the install says which of the usual things is in the way: no phone seen (USB debugging off), this computer not yet allowed, offline, no permission to the port, more than one device, and Android's own refusals (another key, a newer version, the wrong processor, no room, a no on the phone's screen) | `tests.test_android.PuttingItOnAPhone`, with a stand-in for adb: every state and every refusal, and which build is picked when none is named. On the real phone only the ready state and a successful install were seen; the first attempt there, before this script, failed with USB debugging off and a message that did not say so |
 
 ## What is built but not yet checked by anyone
@@ -192,11 +191,10 @@ has run on the Mac and its emulators only:
   32-bit or x86 device; a phone with 1 GB of memory; a model on a phone's own
   processor and memory; hours in a pocket (what Android does to the app and to its
   hands in the background); mobile data.
-- **Version 0.3.0 of the Android app on GitHub's runners.** The deck looking at
-  itself (15 more engine tests, and a build step that packs the source and asks git
-  for the commit) has run on the Mac only; the Linux and Windows runners last saw
-  the 54 tests of 0.2.0. Nor has a real model been watched using the `deck` tool on
-  its own account: every check told a stand-in which step to take.
+- **A real model using the `deck` tool on its own account.** Every check of the
+  deck looking at itself told a stand-in which step to take; whether a model reaches
+  for it when asked what it is, and reads its source to good purpose, has not been
+  watched on any device.
 - **Building the Android app on a machine of someone's own that is not a Mac.**
   GitHub's Linux runner builds it on every push that touches it (above), and that
   is the only Linux build so far; on Windows (through WSL) it has not been built
