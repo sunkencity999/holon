@@ -26,10 +26,19 @@ class Config(dir: File) {
         get() = raw()["ears"].obj() ?: JsonObject(emptyMap())
         set(value) = put("ears", value)
 
-    /** risky: ask before a step that reaches outside the deck · always · never */
+    /**
+     * risky: ask before a step that reaches outside the deck · always · never ·
+     * pause: show such a step for a few seconds and go ahead unless it is stopped
+     */
     var confirm: String
         get() = raw()["confirm"].str()?.takeIf { it in CONFIRM } ?: "risky"
         set(value) = put("confirm", value.takeIf { it in CONFIRM } ?: "risky")
+
+    /** How long the deck shows where it is about to press before it does: slow, normal or fast. */
+    var pace: String
+        get() = raw()["pace"].str()?.takeIf { it in PACE } ?: "normal"
+        set(value) = put("pace", value.takeIf { it in PACE } ?: "normal")
+    val paceMs: Long get() = PACE[pace] ?: 450L
 
     var toolsOff: Set<String>
         get() = (raw()["tools_off"].arr() ?: JsonArray(emptyList())).mapNotNull { it.str() }.toSet()
@@ -41,7 +50,8 @@ class Config(dir: File) {
         set(value) = put("name", value.trim().take(40))
 
     companion object {
-        val CONFIRM = listOf("risky", "always", "never")
+        val CONFIRM = listOf("risky", "always", "never", "pause")
+        val PACE = linkedMapOf("slow" to 1200L, "normal" to 450L, "fast" to 0L)
         const val KEY_MIND = "mind.key"
         const val KEY_EARS = "ears.key"
         const val KEY_SEARCH = "search.brave.key"

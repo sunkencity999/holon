@@ -191,10 +191,12 @@ A phone or a tablet can be a deck by itself. `android/` builds one file to put o
 
 ```sh
 android/build-apk.sh             # -> android/dist/holon-deck-<version>.apk, signed with a key of your own
-android/build-apk.sh --install   # and install it on the device attached over adb
+android/build-apk.sh --install   # and put it on the device attached by cable
+android/install-apk.sh           # only that; it says what is in the way when the phone is not ready
+android/install-apk.sh --powers  # and switch on its hands and permissions over the cable
 ```
 
-Wire it, on its connections page, to a model on a computer of yours (LM Studio, Ollama, llama.cpp), to a service you hold a key for (OpenAI-style, Azure, Anthropic), or to a small model that runs on the device itself. It carries the turn loop with approvals, conversations, memory, web search and a page reader with a real browser, files in its own folder, the device's speech recognition, and the things a phone does: open an app, set a timer, draft a message, read the calendar. It does not carry PRE's desktop control, schedules, RAG, sub-agents, Deep Research or cloud integrations. What is in it, how to build and check it, and what has been run (an emulator; no real phone yet): [`android/README.md`](android/README.md).
+Wire it, on its connections page, to a model on a computer of yours (LM Studio, Ollama, llama.cpp), to a service you hold a key for (OpenAI-style, Azure, Anthropic), or to a small model that runs on the device itself. It carries the turn loop with approvals, conversations, memory, web search and a page reader with a real browser, files in its own folder, the device's speech recognition, and the phone itself: once you switch on its hands in Android's accessibility settings it sees and operates your other apps (a ring where it is about to press, a strip to stop it, your own touch always wins), reads and answers notifications, sends a text and places a call after showing you each. It installs from Android 5.0, so a phone from 2015 is a deck too; one whose web view was never updated gets a smaller page with the same harness behind it. It does not carry PRE's schedules, RAG, sub-agents, Deep Research or cloud integrations. What is in it, how to build and check it, and what has been run (emulators of six Android versions, 5.0 to 16; one real phone, installed and started only): [`android/README.md`](android/README.md).
 
 ## Tests
 

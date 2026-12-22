@@ -20,10 +20,12 @@ android {
 
     defaultConfig {
         applicationId = "org.holon.deck"
-        minSdk = 26
+        // Android 5.0: the oldest that has the look the deck is drawn in, a web view that is kept up to date
+        // apart from the system, and a keystore. (The model runner inside the app needs Android 9; the rest does not.)
+        minSdk = 21
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
     signingConfigs {
         if (keys.getProperty("storeFile") != null) {
@@ -44,6 +46,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
+        // Dates and times as the app writes them (java.time) are part of Android only from 8: below it they are carried in the app.
+        isCoreLibraryDesugaringEnabled = true
     }
     packaging {
         // The model server is a program, carried as a library so that Android unpacks it
@@ -64,4 +68,5 @@ android {
 
 dependencies {
     implementation(project(":engine"))
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }

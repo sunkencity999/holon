@@ -18,11 +18,20 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- Texts and calls the deck sends or places itself: each asked for by Android when first used,
+         and each message and call shown to the person before it goes. -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- Android 8.0 alone refuses to send a text for an app that lacks this. It is asked for there and nowhere else. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" android:maxSdkVersion="26" />
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
 
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <!-- What the deck may look for on the device: who can hear, who can open an address,
          a draft, a number, and the apps a person could open themselves. -->
@@ -76,6 +85,34 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- The deck's hands: sees and operates the other apps, when the person has switched it on
+             in Android's accessibility settings. Only Android itself can start it. -->
+        <service
+            android:name=".DeckHands"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/hands" />
+        </service>
+
+        <!-- The deck's ear for what other apps tell the person: reads, answers and clears notifications,
+             when the person has allowed it in Android's notification access settings. -->
+        <service
+            android:name=".DeckNotices"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- The person's yes or no to a step, pressed on the deck's own notification. -->
+        <receiver android:name=".DeckAnswers" android:exported="false" />
 
         <service
             android:name=".DeckService"

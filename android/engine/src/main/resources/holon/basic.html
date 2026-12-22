@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#05060c">
+<title>Holon</title>
+<!--
+  The deck for a web view too old for the deck's own page (before version 84: an Android
+  phone whose web view has not been updated since the middle of 2020, or ever). The same harness, the same conversation, the same colours — in
+  the web of 2014: no grid, no custom properties, and script that an old engine can read
+  (no arrow functions, no let or const, no fetch, no promises). Keep it so.
+-->
+<style>
+  * { -webkit-box-sizing: border-box; box-sizing: border-box; -webkit-tap-highlight-color: rgba(0,0,0,0); }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #05060c; color: #d9e4ff; font: 15px/1.45 "Roboto", "Helvetica Neue", Arial, sans-serif;
+    display: -webkit-flex; display: flex; -webkit-flex-direction: column; flex-direction: column; overflow: hidden;
+  }
+  /* The tube's scanlines, as on the full deck. They take no touch. */
+  body:before {
+    content: ""; position: fixed; left: 0; top: 0; right: 0; bottom: 0; pointer-events: none; z-index: 9;
+    background: -webkit-repeating-linear-gradient(top, rgba(0,0,0,.24) 0, rgba(0,0,0,.24) 1px, transparent 1px, transparent 3px);
+    background: repeating-linear-gradient(to bottom, rgba(0,0,0,.24) 0, rgba(0,0,0,.24) 1px, transparent 1px, transparent 3px);
+  }
+  button, textarea, input, select { font: inherit; color: inherit; border-radius: 0; -webkit-appearance: none; appearance: none; }
+  .mono { font-family: "Droid Sans Mono", "Roboto Mono", Menlo, monospace; }
+
+  #top {
+    -webkit-flex: none; flex: none; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center;
+    padding: 9px 10px; border-bottom: 1px solid #1c2647; background: #080a14;
+  }
+  #top b { font-size: 15px; letter-spacing: .32em; color: #36e6ff; text-shadow: 0 0 9px rgba(54,230,255,.65); margin-right: 10px; }
+  #state {
+    -webkit-flex: 1 1 auto; flex: 1 1 auto; min-width: 0; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #6c7aa8;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #state i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #38436b; margin-right: 7px; vertical-align: 0; }
+  #state.ready i { background: #5dff9e; box-shadow: 0 0 7px #5dff9e; }
+  #state.busy i { background: #36e6ff; box-shadow: 0 0 7px #36e6ff; -webkit-animation: beat 1s infinite; animation: beat 1s infinite; }
+  #state.ask i { background: #ff4438; box-shadow: 0 0 7px #ff4438; }
+  #state.off i { background: #ffb02e; }
+  @-webkit-keyframes beat { 50% { opacity: .25; } }
+  @keyframes beat { 50% { opacity: .25; } }
+  .key {
+    -webkit-flex: none; flex: none; margin-left: 7px; padding: 8px 10px; background: transparent; border: 1px solid #1c2647; color: #6c7aa8;
+    font-size: 11px; letter-spacing: .18em; text-transform: uppercase; min-height: 40px;
+  }
+  .key:active { border-color: #36e6ff; color: #36e6ff; }
+  .key.warn { border-color: #ffb02e; color: #ffb02e; }
+
+  #old { -webkit-flex: none; flex: none; padding: 7px 10px; font-size: 12px; color: #6c7aa8; border-bottom: 1px solid #1c2647; background: #0a0d1a; }
+  #old b { color: #ffb02e; font-weight: normal; }
+
+  #log { -webkit-flex: 1 1 auto; flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px 10px 4px; }
+  .turn { margin: 0 0 10px; padding: 8px 10px; border-left: 2px solid #36e6ff; background: #0a0d1a; white-space: pre-wrap; word-wrap: break-word; }
+  .turn.you { border-left-color: #ff3d8b; color: #b9c6ee; margin-left: 28px; }
+  .turn.old { opacity: .62; }
+  .meta { margin: 0 0 6px; font-size: 12px; color: #6c7aa8; word-wrap: break-word; }
+  .meta.tool { color: #b48cff; }
+  .meta.warn { color: #ffb02e; }
+  .ask { margin: 0 0 10px; padding: 10px; border: 1px solid #ff4438; background: #14080c; }
+  .ask h2 { margin: 0 0 6px; font-size: 11px; font-weight: normal; letter-spacing: .2em; text-transform: uppercase; color: #ff4438; }
+  .ask .what { color: #d9e4ff; margin-bottom: 4px; }
+  .ask .why { color: #b9c6ee; font-size: 13px; margin-bottom: 8px; white-space: pre-wrap; word-wrap: break-word; }
+  .ask button { padding: 10px 14px; margin-right: 8px; background: transparent; border: 1px solid #1c2647; letter-spacing: .14em; text-transform: uppercase; font-size: 12px; }
+  .ask .yes { border-color: #5dff9e; color: #5dff9e; }
+  .ask .no { border-color: #ff4438; color: #ff4438; }
+  .ask.closed { border-color: #1c2647; background: transparent; }
+  .ask.closed h2 { color: #6c7aa8; margin: 0; }
+
+  #bar { -webkit-flex: none; flex: none; display: -webkit-flex; display: flex; -webkit-align-items: flex-end; align-items: flex-end; padding: 8px 10px 10px; border-top: 1px solid #1c2647; background: #080a14; }
+  #box {
+    -webkit-flex: 1 1 auto; flex: 1 1 auto; min-width: 0; min-height: 42px; max-height: 120px; padding: 10px; resize: none;
+    background: #05060c; border: 1px solid #1c2647; outline: none; color: #d9e4ff;
+  }
+  #box:focus { border-color: #36e6ff; }
+  #bar .key { padding: 13px 11px; }
+  #send { border-color: #36e6ff; color: #36e6ff; }
+  #talk.on { border-color: #ff3d8b; color: #ff3d8b; background: rgba(255,61,139,.12); }
+  #stop { border-color: #ff4438; color: #ff4438; }
+
+  #panel { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 5; background: #05060c; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 12px 24px; }
+  #panel h1 { margin: 0 -12px 12px; padding: 12px; font-size: 13px; font-weight: normal; letter-spacing: .26em; text-transform: uppercase; color: #36e6ff; border-bottom: 1px solid #1c2647; background: #080a14; }
+  #panel h1 button { float: right; margin: -5px 0 0; }
+  #panel h2 { margin: 18px 0 8px; font-size: 11px; font-weight: normal; letter-spacing: .22em; text-transform: uppercase; color: #6c7aa8; border-bottom: 1px solid #1c2647; padding-bottom: 5px; }
+  #panel label { display: block; margin: 9px 0 3px; font-size: 12px; color: #6c7aa8; }
+  #panel input, #panel select { display: block; width: 100%; padding: 10px; background: #0a0d1a; border: 1px solid #1c2647; outline: none; }
+  #panel input:focus, #panel select:focus { border-color: #36e6ff; }
+  #panel .row { margin-top: 12px; }
+  #panel .row .key { margin: 0 8px 0 0; padding: 11px 14px; }
+  #panel p { margin: 8px 0; font-size: 13px; color: #b9c6ee; }
+  #panel .said { color: #6c7aa8; font-size: 12px; min-height: 17px; white-space: pre-wrap; word-wrap: break-word; }
+  .perm { padding: 9px 0; border-bottom: 1px solid #10162b; overflow: hidden; }
+  .perm b { font-weight: normal; color: #d9e4ff; }
+  .perm span { display: block; font-size: 12px; color: #6c7aa8; margin-right: 84px; }
+  .perm .key { float: right; margin: 0 0 0 8px; }
+  .perm .ok { float: right; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #5dff9e; padding: 8px 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="top">
+  <b>HOLON</b><span id="state"><i></i><span id="statetext">starting</span></span>
+  <button class="key" id="fresh" type="button">new</button>
+  <button class="key" id="door" type="button">links</button>
+</div>
+<div id="old" hidden></div>
+<div id="log"></div>
+<div id="bar">
+  <textarea id="box" rows="1" placeholder="say something"></textarea>
+  <button class="key" id="talk" type="button" hidden>talk</button>
+  <button class="key" id="send" type="button">send</button>
+  <button class="key" id="stop" type="button" hidden>stop</button>
+</div>
+
+<div id="panel" hidden>
+  <h1>connections <button class="key" id="shut" type="button">back</button></h1>
+  <h2>the mind</h2>
+  <label for="m-type">what kind of server</label>
+  <select id="m-type"></select>
+  <label for="m-url">its address</label>
+  <input id="m-url" type="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="http://192.168.1.20:1234/v1">
+  <label for="m-model">the model's name there</label>
+  <input id="m-model" type="text" autocapitalize="none" autocorrect="off" spellcheck="false">
+  <label for="m-key">its key, if it asks for one <span id="m-haskey"></span></label>
+  <input id="m-key" type="password" autocomplete="off" placeholder="left empty: unchanged">
+  <div class="row"><button class="key" id="m-save" type="button">save</button><button class="key" id="m-test" type="button">try it</button></div>
+  <p class="said" id="m-said"></p>
+
+  <h2>when the deck asks first</h2>
+  <select id="c-care"></select>
+  <p class="said" id="c-said"></p>
+
+  <h2>this device</h2>
+  <div id="perms"></div>
+  <p class="said" id="p-said"></p>
+
+  <h2>this page</h2>
+  <p id="about"></p>
+</div>
+
+<script nonce="__NONCE__">
+var HOLON = /*HOLON_STATE*/null;
+(function () {
+  "use strict";
+  var H = HOLON || {};
+  var S = { ws: null, busy: false, cur: null, asks: {}, session: H.session || "web:general", state: H.state || {}, hearing: false, tries: 0 };
+
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.appendChild(document.createTextNode(text));
+    return e;
+  }
+  function add(node) {
+    var log = $("log");
+    var stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+    log.appendChild(node);
+    if (stick) log.scrollTop = log.scrollHeight;
+    return node;
+  }
+  function meta(text, cls) { return add(el("div", "meta" + (cls ? " " + cls : ""), text)); }
+  function clip(s, n) { s = String(s); return s.length > n ? s.slice(0, n - 1) + "\u2026" : s; }
+
+  function call(method, path, body, then) {
+    var x = new XMLHttpRequest();
+    x.open(method, path, true);
+    if (body != null) x.setRequestHeader("Content-Type", "application/json");
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) return;
+      var data = null;
+      try { data = JSON.parse(x.responseText); } catch (e) { data = null; }
+      if (then) then(x.status, data || {});
+    };
+    x.send(body == null ? null : JSON.stringify(body));
+  }
+
+  // ── what the deck is doing, in a word ──
+  function paint() {
+    var asking = false, k;
+    for (k in S.asks) if (S.asks.hasOwnProperty(k)) asking = true;
+    var up = S.ws && S.ws.readyState === 1;
+    var mind = S.state.mind || {};
+    var word = !up ? "no link" : asking ? "waiting on you" : S.busy ? "working" : !mind.configured ? "no mind yet: open links" : "ready";
+    $("state").className = !up ? "off" : asking ? "ask" : S.busy ? "busy" : !mind.configured ? "off" : "ready";
+    $("statetext").firstChild ? $("statetext").firstChild.nodeValue = word : $("statetext").appendChild(document.createTextNode(word));
+    $("stop").hidden = !S.busy;
+    $("door").className = "key" + (!mind.configured ? " warn" : "");
+  }
+
+  // ── the conversation ──
+  function speak(text) {
+    if (!S.cur) S.cur = add(el("div", "turn", ""));
+    var log = $("log");
+    var stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+    S.cur.appendChild(document.createTextNode(text));
+    if (stick) log.scrollTop = log.scrollHeight;
+  }
+  function settle() { S.cur = null; }
+  function brief(args) {
+    var s = "";
+    try { s = args == null ? "" : JSON.stringify(args); } catch (e) { s = ""; }
+    return s === "{}" ? "" : s;
+  }
+
+  function ask(m) {
+    settle();
+    var card = el("div", "ask");
+    var head = el("h2", "", m.pause ? "going ahead in " + m.pause + " s" : "approval requested");
+    card.appendChild(head);
+    card.appendChild(el("div", "what", m.tool || "?"));
+    card.appendChild(el("div", "why", (m.summary ? m.summary + "\n" : "") + clip(brief(m.args), 600)));
+    var yes = el("button", "yes", m.pause ? "go now" : "approve"), no = el("button", "no", m.pause ? "stop it" : "deny");
+    yes.type = no.type = "button";
+    yes.onclick = function () { answer(m.id, true); };
+    no.onclick = function () { answer(m.id, false); };
+    card.appendChild(yes); card.appendChild(no);
+    add(card);
+    var left = m.pause || 0, tick = null;
+    if (left) tick = setInterval(function () {
+      left--;
+      if (left > 0 && S.asks[m.id]) head.firstChild.nodeValue = "going ahead in " + left + " s";
+      else clearInterval(tick);
+    }, 1000);
+    S.asks[m.id] = { card: card, tick: tick };
+    paint();
+  }
+  function answer(id, approved) {
+    if (!S.asks[id] || !S.ws || S.ws.readyState !== 1) return;
+    S.ws.send(JSON.stringify({ type: "confirm", id: id, approved: approved }));
+    closeAsk(id, approved ? "approved" : "denied");
+  }
+  function closeAsk(id, verdict) {
+    var a = S.asks[id];
+    if (!a) return;
+    if (a.tick) clearInterval(a.tick);
+    delete S.asks[id];
+    a.card.className = "ask closed";
+    var buttons = a.card.getElementsByTagName("button");
+    while (buttons.length) buttons[0].parentNode.removeChild(buttons[0]);
+    a.card.getElementsByTagName("h2")[0].firstChild.nodeValue = verdict;
+    paint();
+  }
+  function endTurn() {
+    settle();
+    for (var id in S.asks) if (S.asks.hasOwnProperty(id)) closeAsk(id, "no longer pending");
+    S.busy = false;
+  }
+
+  function onEvent(m) {
+    switch (m.type) {
+      case "token": speak(m.content || ""); break;
+      case "tool_call": settle(); meta(clip("\u00bb " + (m.name || "tool") + "  " + brief(m.args), 300), "tool"); break;
+      case "tool_result":
+        closeAsk(m.id, m.status === "skipped" ? "denied" : "resolved elsewhere");
+        var first = String(m.output || "").split("\n")[0] || "";
+        meta(clip("  \u21b3 " + (m.failed === true ? "failed" : (m.status || "done")) + (first ? ": " + first : ""), 260));
+        break;
+      case "confirm_request": ask(m); break;
+      case "confirm_resolved": closeAsk(m.id, m.approved ? "approved" : "denied"); break;
+      case "steer_applied": meta("\u00b7 heard, and passed on"); break;
+      case "done":
+        endTurn();
+        var st = m.stats || {}, bits = [];
+        if (st.eval_count != null) bits.push(st.eval_count + " tokens");
+        if (st.tok_s) bits.push(st.tok_s + " tok/s");
+        if (m.context && m.context.pct != null) bits.push("ctx " + m.context.pct + "%");
+        if (m.aborted) bits.push("stopped");
+        if (bits.length) meta("\u00b7 " + bits.join(" \u00b7 "));
+        break;
+      case "error": endTurn(); meta("\u26a0 " + (m.message || "the deck reported an error"), "warn"); break;
+      case "session_history":
+        if ($("log").childNodes.length) break;
+        var all = m.messages || [];
+        for (var i = Math.max(0, all.length - 30); i < all.length; i++) {
+          if (typeof all[i].content !== "string" || !all[i].content) continue;
+          add(el("div", "turn old" + (all[i].role === "user" ? " you" : ""), all[i].content));
+        }
+        $("log").scrollTop = $("log").scrollHeight;
+        break;
+      case "turn_state": if (m.busy) S.busy = true; break;
+    }
+    paint();
+  }
+
+  // ── the link ──
+  function link() {
+    var ws;
+    try { ws = new WebSocket(H.ws); } catch (e) { setTimeout(link, 2000); return; }
+    S.ws = ws;
+    ws.onopen = function () {
+      S.tries = 0;
+      ws.send(JSON.stringify({ type: "switch_session", sessionId: S.session }));
+      paint();
+    };
+    ws.onmessage = function (e) { var m = null; try { m = JSON.parse(e.data); } catch (x) { m = null; } if (m) onEvent(m); };
+    ws.onclose = function () {
+      if (S.ws === ws) S.ws = null;
+      endTurn(); paint();
+      setTimeout(link, Math.min(8000, 600 * ++S.tries));
+    };
+  }
+
+  function say(text) {
+    text = String(text || "").replace(/^\s+|\s+$/g, "");
+    if (!text) return;
+    if (!S.ws || S.ws.readyState !== 1) { meta("\u26a0 the deck is not linked just now", "warn"); return; }
+    settle();
+    add(el("div", "turn you", text));
+    S.ws.send(JSON.stringify({ type: S.busy ? "steer" : "message", content: text }));
+    S.busy = true;
+    paint();
+  }
+
+  $("send").onclick = function () { var box = $("box"); say(box.value); box.value = ""; box.style.height = ""; };
+  $("stop").onclick = function () { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ type: "cancel" })); };
+  $("box").onkeydown = function (e) {
+    if (e.keyCode === 13 && !e.shiftKey) { e.preventDefault(); $("send").onclick(); }
+  };
+  $("box").oninput = function () { this.style.height = ""; this.style.height = Math.min(120, this.scrollHeight + 2) + "px"; };
+
+  $("fresh").onclick = function () {
+    if (S.busy) { meta("\u26a0 a turn is in progress: stop it first", "warn"); return; }
+    call("PUT", "/settings", { session: "new" }, function (status, data) {
+      if (status !== 200 || !data.session) { meta("\u26a0 a new conversation could not be started", "warn"); return; }
+      S.session = data.session;
+      $("log").innerHTML = "";
+      if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ type: "switch_session", sessionId: S.session }));
+      meta("\u00b7 a new conversation");
+    });
+  };
+
+  // ── ears: the device's own, held open while the button is ──
+  function hear(on) {
+    if (on === S.hearing) return;
+    S.hearing = on;
+    $("talk").className = "key" + (on ? " on" : "");
+    if (on) call("POST", "/hear", { "do": "start" }, function (status, data) {
+      if (status !== 200) { S.hearing = false; $("talk").className = "key"; meta("\u26a0 " + (data.error || "the deck cannot hear just now"), "warn"); }
+    });
+    else call("POST", "/hear", { "do": "stop" }, function (status, data) {
+      if (status === 200 && data.text) say(data.text);
+      else if (status === 200) meta("\u00b7 nothing was heard");
+      else meta("\u26a0 " + (data.error || "the deck could not hear that"), "warn");
+    });
+  }
+  (function () {
+    var talk = $("talk");
+    talk.addEventListener("touchstart", function (e) { e.preventDefault(); hear(true); }, false);
+    talk.addEventListener("touchend", function (e) { e.preventDefault(); hear(false); }, false);
+    talk.addEventListener("touchcancel", function () { hear(false); }, false);
+    talk.addEventListener("mousedown", function () { hear(true); }, false);
+    talk.addEventListener("mouseup", function () { hear(false); }, false);
+    call("GET", "/voice", null, function (status, data) { talk.hidden = !(status === 200 && data.available && data.how === "device"); });
+  })();
+
+  // ── connections, the short form ──
+  var KINDS = { openai: "OpenAI-style (LM Studio, llama.cpp, vLLM, OpenAI)", azure: "Azure", anthropic: "Anthropic", ollama: "Ollama" };
+  var CARE = {
+    risky: "ask before a step that sends, spends, deletes or reaches outside the deck",
+    always: "ask before every step that changes anything",
+    pause: "show such a step for a few seconds, then go ahead unless you stop it",
+    never: "never ask"
+  };
+  function fill() {
+    var st = S.state, mind = st.mind || {}, i, o;
+    var kind = $("m-type"); kind.innerHTML = "";
+    var kinds = st.kinds || ["openai"];
+    for (i = 0; i < kinds.length; i++) {
+      if (!KINDS[kinds[i]]) continue;
+      o = el("option", "", KINDS[kinds[i]]); o.value = kinds[i]; if (kinds[i] === mind.type) o.selected = true; kind.appendChild(o);
+    }
+    $("m-url").value = mind.base_url || "";
+    $("m-model").value = mind.model || "";
+    $("m-key").value = "";
+    $("m-haskey").innerHTML = ""; $("m-haskey").appendChild(document.createTextNode(mind.has_key ? "(one is kept)" : ""));
+    var status = st.status || {};
+    said("m-said", !mind.configured ? "No mind is wired yet. Give the address of a model server on your network, or of a service."
+      : status.reachable ? ("It answers." + (status.served ? "" : " " + (status.error || "")) + (status.context ? "  Window: " + status.context + " tokens." : ""))
+      : (status.error || "It does not answer."));
+    var care = $("c-care"); care.innerHTML = "";
+    for (var k in CARE) if (CARE.hasOwnProperty(k)) { o = el("option", "", k + ": " + CARE[k]); o.value = k; if (k === st.confirm) o.selected = true; care.appendChild(o); }
+    var perms = $("perms"); perms.innerHTML = "";
+    var list = st.permissions || [];
+    for (i = 0; i < list.length; i++) perms.appendChild(permRow(list[i]));
+    if (!list.length) perms.appendChild(el("p", "", "Nothing on this device needs to be allowed."));
+    var about = $("about"); about.innerHTML = "";
+    about.appendChild(document.createTextNode("Holon " + (st.version || "") + ". " + (H.webview
+      ? "This device's web view is version " + H.webview + "; the deck's full page needs " + H.needs + " or newer, so this smaller page is shown. " +
+        "Updating \u201cAndroid System WebView\u201d (or Chrome, on Android 7) brings the full deck."
+      : "This is the deck's smaller page.")));
+  }
+  function permRow(p) {
+    var row = el("div", "perm");
+    if (p.granted) row.appendChild(el("span", "ok", "allowed"));
+    else {
+      var b = el("button", "key", p.how === "settings" ? "open" : "allow");
+      b.type = "button";
+      b.onclick = function () {
+        call("POST", "/api/permission", { name: p.name }, function (status, data) {
+          if (status === 200) { adopt(data); said("p-said", p.how === "settings" ? "Android's settings are open. " + (p.steps || "") : "Android is asking. Answer it there."); }
+          else said("p-said", data.error || "that could not be asked for");
+        });
+      };
+      row.appendChild(b);
+    }
+    row.appendChild(el("b", "", p.label));
+    row.appendChild(el("span", "", p.why + (!p.granted && p.steps ? " " + p.steps : "")));
+    return row;
+  }
+  function said(id, text) { var n = $(id); n.innerHTML = ""; n.appendChild(document.createTextNode(text || "")); }
+  function adopt(state) { if (state && state.mind) { S.state = state; fill(); paint(); } }
+  function refresh() { call("GET", "/api/state", null, function (status, data) { if (status === 200) adopt(data); }); }
+
+  $("door").onclick = function () { $("panel").hidden = false; refresh(); };
+  $("shut").onclick = function () { $("panel").hidden = true; };
+  $("m-save").onclick = function () {
+    var body = { type: $("m-type").value, base_url: $("m-url").value, model: $("m-model").value };
+    if ($("m-key").value) body.key = $("m-key").value;
+    said("m-said", "saving\u2026");
+    call("PUT", "/api/mind", body, function (status, data) {
+      if (status === 200) adopt(data); else said("m-said", data.error || "that could not be saved");
+    });
+  };
+  $("m-test").onclick = function () {
+    said("m-said", "asking it for one word\u2026");
+    call("POST", "/api/mind/test", {}, function (status, data) {
+      said("m-said", data.ok ? "It answered: \u201c" + (data.said || "") + "\u201d  (" + data.ms + " ms)" : (data.error || "it did not answer"));
+    });
+  };
+  $("c-care").onchange = function () {
+    call("PUT", "/api/prefs", { confirm: this.value }, function (status, data) { if (status === 200) adopt(data); else said("c-said", data.error || "that could not be saved"); });
+  };
+
+  // The way back, as the app's window asks for it: first out of the connections.
+  window.holon = { back: function () { if (!$("panel").hidden) { $("panel").hidden = true; return true; } return false; } };
+
+  if (H.webview) {
+    var old = $("old"); old.hidden = false;
+    old.appendChild(document.createTextNode("The small page: this device's web view is version "));
+    old.appendChild(el("b", "", String(H.webview)));
+    old.appendChild(document.createTextNode(". See links."));
+  }
+  // Words shared to the deck from another app arrive in the address.
+  var hash = /^#say=(.*)$/.exec(location.hash || "");
+  if (hash) { try { $("box").value = decodeURIComponent(hash[1]); } catch (e) { } }
+  fill(); paint(); link();
+  setInterval(function () { if (!$("panel").hidden) refresh(); }, 4000);
+})();
+</script>
+</body>
+</html>

@@ -25,6 +25,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.TextView
 import android.window.OnBackInvokedDispatcher
 import holon.engine.Deck
 import holon.engine.Engine
@@ -56,7 +57,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
-        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
+        // (Where the device has no web view at all, this is the first thing to say so; open() tells the person.)
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) try { WebView.setWebContentsDebuggingEnabled(true) } catch (e: RuntimeException) { }
         root = FrameLayout(this)
         root.setBackgroundColor(BG)
         setContentView(root)
@@ -71,8 +73,31 @@ class MainActivity : Activity() {
 
     // ── the page ──
 
-    @SuppressLint("SetJavaScriptEnabled")
+    /**
+     * The page is drawn by the device's web view: a part of Android that is an app of its own, and on an old or
+     * stripped-down device can be missing or switched off. Then there is nothing to draw the deck with, and the
+     * window says so in plain words rather than closing.
+     */
     private fun open(engine: Engine) {
+        try {
+            show(engine)
+        } catch (e: RuntimeException) {
+            web?.let { try { root.removeView(it) } catch (x: RuntimeException) { } }
+            web = null
+            root.removeAllViews()
+            val d = resources.displayMetrics.density
+            root.addView(TextView(this).apply {
+                text = getString(R.string.no_web_view)
+                setTextColor(0xFFD9E4FF.toInt())
+                textSize = 16f
+                setLineSpacing(0f, 1.25f)
+                setPadding((24 * d).toInt(), (48 * d).toInt(), (24 * d).toInt(), (24 * d).toInt())
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun show(engine: Engine) {
         port = engine.port
         base = "http://127.0.0.1:$port"
         // The key the engine asks of every request: given to this app's own pages, by cookie,
@@ -96,7 +121,7 @@ class MainActivity : Activity() {
             setSupportMultipleWindows(false)
             setGeolocationEnabled(false)
             textZoom = 100
-            safeBrowsingEnabled = false            // this view only ever shows the deck's own page
+            if (Build.VERSION.SDK_INT >= 26) safeBrowsingEnabled = false            // this view only ever shows the deck's own page
         }
         w.addJavascriptInterface(Window(), "holonWindow")
         w.webViewClient = client
@@ -123,6 +148,14 @@ class MainActivity : Activity() {
             return true
         }
 
+        @Deprecated("How Android before 7 asks.")
+        override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+            val to = Uri.parse(url)
+            if (mine(to)) return false
+            outside(to)
+            return true
+        }
+
         override fun onPageFinished(view: WebView, url: String) {
             retries = 0
             if (Uri.parse(url).path == "/") view.clearHistory()      // the deck's page is where the way back ends
@@ -130,10 +163,19 @@ class MainActivity : Activity() {
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            // The deck's own server not answering yet (the app was only just started): ask again, a few times.
-            if (!request.isForMainFrame || !mine(request.url) || retries >= 8) return
+            if (request.isForMainFrame) again(view, request.url.toString())
+        }
+
+        @Deprecated("How Android before 6 says a page did not load.")
+        override fun onReceivedError(view: WebView, code: Int, description: String?, failingUrl: String?) {
+            if (Build.VERSION.SDK_INT < 23 && failingUrl != null) again(view, failingUrl)
+        }
+
+        /** The deck's own server not answering yet (the app was only just started): ask again, a few times. */
+        private fun again(view: WebView, url: String) {
+            if (!mine(Uri.parse(url)) || retries >= 8) return
             retries++
-            view.postDelayed({ if (web === view) view.loadUrl(request.url.toString()) }, 400L * retries)
+            view.postDelayed({ if (web === view) view.loadUrl(url) }, 400L * retries)
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -232,6 +274,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Android before 13 gives the way back here.")
     @Suppress("OVERRIDE_DEPRECATION")
+    @SuppressLint("GestureBackNavigation")          // from Android 13 the way back comes through the callback registered in onCreate
     override fun onBackPressed() = back()
 
     // ── words from another app ──
@@ -258,6 +301,7 @@ class MainActivity : Activity() {
      * refused twice), the app's page in the system settings is opened instead: that is where it is allowed now.
      */
     fun ask(name: String, permissions: List<String>, then: () -> Unit) {
+        if (Build.VERSION.SDK_INT < 23) { then(); return }          // before Android 6 there is nothing to ask: it was given when the app was installed
         val before = getSharedPreferences("asked", Context.MODE_PRIVATE)
         if (before.getBoolean(name, false) && permissions.none { shouldShowRequestPermissionRationale(it) }) {
             try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) } catch (e: ActivityNotFoundException) { }
@@ -280,12 +324,12 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         Holon.activity = this
-        Holon.visible = true
+        Holon.shown(true)
         DeckService.keep(this)
     }
 
     override fun onStop() {
-        Holon.visible = false
+        Holon.shown(false)
         super.onStop()
     }
 

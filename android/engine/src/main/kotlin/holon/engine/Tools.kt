@@ -6,8 +6,6 @@ import java.net.InetAddress
 import java.net.URL
 import java.net.URLDecoder
 import java.net.URLEncoder
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 // What the mind may do. A tool says what it is, whether it can work here,
@@ -28,10 +26,19 @@ abstract class Tool(val name: String, val description: String, val parameters: J
     /** True when using it changes nothing and sends nothing out: never asked about, even under "always". */
     open val harmless: Boolean get() = false
 
+    /** The same, for a tool where it depends on what is asked of it. */
+    open fun harmless(args: JsonObject): Boolean = harmless
+
     abstract fun run(args: JsonObject, ctx: ToolContext): String
 }
 
-class ToolContext(val abort: Abort, val session: String)
+/**
+ * What a step is given. [confirm] asks the person about something the step only
+ * learns part-way through (which button a number names); true when it may go on.
+ * [turn] names the turn the step belongs to; [paceMs] is how long the deck shows
+ * where it is about to act before it does.
+ */
+class ToolContext(val abort: Abort, val session: String, val confirm: (String) -> Boolean = { true }, val turn: String = "", val paceMs: Long = 0)
 
 fun failedResult(text: String): Boolean = FAILURE.containsMatchIn(text)
 private val FAILURE = Regex("^\\s*Error( [^:\\n]{0,80})?:")
@@ -334,8 +341,50 @@ fun fileTools(ws: Workspace): List<Tool> {
 
 fun clockTool(): Tool = object : Tool("get_time", "The current date and time where the deck is, with the time zone.", params(), "core", core = true) {
     override val harmless get() = true
-    override fun run(args: JsonObject, ctx: ToolContext): String {
-        val now = ZonedDateTime.now()
-        return now.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy, HH:mm:ss", Locale.ENGLISH)) + " (" + now.zone.id + ", UTC" + now.offset.id.replace("Z", "+00:00") + ")"
+    override fun run(args: JsonObject, ctx: ToolContext): String = Clock.full(System.currentTimeMillis())
+}
+
+/** Dates in words, by the calendar every JVM and every Android has had from the start. */
+object Clock {
+    private fun shape(pattern: String, zone: java.util.TimeZone) = java.text.SimpleDateFormat(pattern, Locale.ENGLISH).apply { timeZone = zone }
+
+    /** "+02:00", "-07:00", "+00:00". */
+    fun offset(zone: java.util.TimeZone, at: Long): String {
+        val minutes = zone.getOffset(at) / 60_000
+        val a = Math.abs(minutes)
+        return (if (minutes < 0) "-" else "+") + "%02d:%02d".format(Locale.ENGLISH, a / 60, a % 60)
+    }
+
+    /** "Monday, 21 December 2026". */
+    fun day(at: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): String = shape("EEEE, d MMMM yyyy", zone).format(java.util.Date(at))
+
+    /** "Monday, 21 December 2026, 14:03:09 (Europe/Berlin, UTC+01:00)". */
+    fun full(at: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): String =
+        shape("EEEE, d MMMM yyyy, HH:mm:ss", zone).format(java.util.Date(at)) + " (" + zone.id + ", UTC" + offset(zone, at) + ")"
+
+    /** "2026-12-21T13:03:09.120Z": a moment as files keep it. */
+    fun stamp(at: Long): String = shape("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.TimeZone.getTimeZone("UTC")).format(java.util.Date(at))
+}
+
+/** Base64, as the web writes it. (java.util.Base64 came to Android only with 8.0.) */
+object B64 {
+    private const val STD = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    private const val URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+    fun encode(bytes: ByteArray, url: Boolean = false, pad: Boolean = !url): String {
+        val table = if (url) URL else STD
+        val out = StringBuilder((bytes.size + 2) / 3 * 4)
+        var i = 0
+        while (i < bytes.size) {
+            val b0 = bytes[i].toInt() and 0xFF
+            val b1 = if (i + 1 < bytes.size) bytes[i + 1].toInt() and 0xFF else -1
+            val b2 = if (i + 2 < bytes.size) bytes[i + 2].toInt() and 0xFF else -1
+            out.append(table[b0 shr 2])
+            out.append(table[((b0 and 3) shl 4) or (if (b1 < 0) 0 else b1 shr 4)])
+            if (b1 >= 0) out.append(table[((b1 and 15) shl 2) or (if (b2 < 0) 0 else b2 shr 6)]) else if (pad) out.append('=')
+            if (b2 >= 0) out.append(table[b2 and 63]) else if (pad) out.append('=')
+            i += 3
+        }
+        return out.toString()
     }
 }

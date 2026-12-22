@@ -39,9 +39,11 @@ function fakeMind(host) {
       if (req.method === "GET" && req.url === "/plain") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); return res.end(PLAIN); }
       if (req.method === "GET" && req.url === "/built") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); return res.end(BUILT); }
       if (req.method !== "POST" || !/\/chat\/completions$/.test(req.url)) { res.writeHead(404); return res.end("{}"); }
+      server.auth = req.headers.authorization || "";          // the key the deck sent with its last request, for a check that one is kept
       const asked = JSON.parse(body || "{}");
       const messages = asked.messages || [];
       server.tools = (asked.tools || []).map((t) => (t.function || t).name);
+      server.system = String(((messages.find((m) => m.role === "system") || {}).content) || "");      // what the mind was told before anything was said
       const last = messages[messages.length - 1] || {};
       const said = [...messages].reverse().find((m) => m.role === "user");
       const text = said ? (typeof said.content === "string" ? said.content : JSON.stringify(said.content)) : "";
@@ -75,6 +77,8 @@ function fakeMind(host) {
   });
   server.results = [];
   server.tools = [];
+  server.auth = "";
+  server.system = "";
   return new Promise((res) => server.listen(0, host || "127.0.0.1", () => res(server)));
 }
 

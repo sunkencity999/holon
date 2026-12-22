@@ -344,7 +344,7 @@
       scope = audio.createAnalyser(); scope.fftSize = 256;
       audio.createMediaStreamSource(stream).connect(scope);
       wave = new Uint8Array(scope.fftSize);
-    } catch { audio = scope = wave = null; }     // no meter; the recording is the page's and goes on
+    } catch (ignored) { audio = scope = wave = null; }     // no meter; the recording is the page's and goes on
   });
 
   // ── the clock ───────────────────────────────────────────────────────

@@ -8,14 +8,14 @@ import java.net.InetSocketAddress
 import java.net.URL
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.Base64
 
 // The deck's routes: the dashboard's (ambient/server.py — the page, what the
 // deck is, its settings, its ears), the harness's socket, and the pages and
 // calls that take the place of PRE's own settings page on a machine where
 // there is no PRE.
 //
-//   GET  /                the deck's page
+//   GET  /                the deck's page (the small one, for a web view too old for it)
+//   GET  /basic           the small page, whatever asks
 //   GET  /identity        what the deck is, and what mind it carries
 //   GET  /voice           whether the deck can hear, and how
 //   GET  /settings        the page's settings      PUT /settings  change them
@@ -84,7 +84,8 @@ class Deck(private val engine: Engine) : Site {
         val host = req.header("host") ?: "127.0.0.1"
         return when (req.method) {
             "GET" -> when (req.path) {
-                "/", "/index.html" -> page(host, req.query["theme"] ?: "")
+                "/", "/index.html" -> if (small(req)) basic(host, req) else page(host, req.query["theme"] ?: "")
+                "/basic" -> basic(host, req)
                 "/identity" -> reply(200, identity())
                 "/voice" -> reply(200, voice())
                 "/settings" -> reply(200, engine.settings.load())
@@ -114,7 +115,7 @@ class Deck(private val engine: Engine) : Site {
     }
 
     // ── the page ──
-    private fun nonce(): String = ByteArray(16).also { random.nextBytes(it) }.let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
+    private fun nonce(): String = ByteArray(16).also { random.nextBytes(it) }.let { B64.encode(it, url = true) }
 
     private fun fill(template: String, fill: Map<String, String>): String =
         Regex(fill.keys.joinToString("|") { Regex.escape(it) }).replace(template) { fill[it.value] ?: "" }
@@ -135,6 +136,34 @@ class Deck(private val engine: Engine) : Site {
         val nonce = nonce()
         val html = fill(template, mapOf("/*HOLON_CONFIG*/null" to config.forScript(), "/*HOLON_THEME_CSS*/" to css, "/*HOLON_THEME_JS*/" to script, "__NONCE__" to nonce))
         val csp = "default-src 'none'; script-src 'nonce-$nonce'; style-src 'unsafe-inline'; img-src 'self'; " +
+            "connect-src 'self' ws://$host; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        return send(200, "text/html; charset=utf-8", html.toByteArray(), csp)
+    }
+
+    /** The web view's version, where the request says: "… Chrome/37.0.0.0 Mobile Safari/537.36" is 37. */
+    private fun webView(req: Request): Int? = Regex("\\bChrome/(\\d+)\\.").find(req.header("user-agent") ?: "")?.groupValues?.get(1)?.toIntOrNull()
+
+    /** Is the deck's own page more than what is asking can show? (?face=full or ?face=basic says so outright.) */
+    private fun small(req: Request): Boolean = when (req.query["face"]) {
+        "basic" -> true
+        "full" -> false
+        else -> (webView(req) ?: FULL_FROM) < FULL_FROM
+    }
+
+    /**
+     * The small page. Its policy lets an inline script run both ways: by its nonce where the web view
+     * knows nonces, and by 'unsafe-inline' where it does not (a web view that knows nonces ignores that word).
+     */
+    private fun basic(host: String, req: Request): Response {
+        val template = Deck::class.java.classLoader?.getResourceAsStream("holon/basic.html")?.use { it.readBytes().toString(Charsets.UTF_8) }
+            ?: return plain(500, "holon: basic.html is missing")
+        val settings = engine.settings.load()
+        val nonce = nonce()
+        val seen = webView(req)
+        val config = json("ws" to "ws://$host/ws", "session" to settings["session"], "state" to state(),
+            "webview" to (seen?.takeIf { it < FULL_FROM } ?: Skip), "needs" to FULL_FROM)
+        val html = fill(template, mapOf("/*HOLON_STATE*/null" to config.forScript(), "__NONCE__" to nonce))
+        val csp = "default-src 'none'; script-src 'unsafe-inline' 'nonce-$nonce'; style-src 'unsafe-inline'; img-src 'self'; " +
             "connect-src 'self' ws://$host; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         return send(200, "text/html; charset=utf-8", html.toByteArray(), csp)
     }
@@ -254,11 +283,14 @@ class Deck(private val engine: Engine) : Site {
                 "device" to (platform.listener()?.let { json("name" to it.name, "unavailable" to (it.unavailable() ?: Skip)) } ?: JsonNull)),
             "search" to json("has_key" to platform.secrets.has(Config.KEY_SEARCH), "browser" to (platform.renderer() != null)),
             "confirm" to engine.config.confirm,
+            "pace" to engine.config.pace,
             "tools" to engine.allTools().map { t ->
                 json("name" to t.name, "group" to t.group, "about" to t.description.substringBefore(". ").take(160), "off" to (t.name in off),
                     "unavailable" to (t.unavailable() ?: Skip), "asks" to (t.risk(JsonObject(emptyMap())) != null))
             },
-            "permissions" to platform.permissions().map { json("name" to it.name, "label" to it.label, "why" to it.why, "granted" to it.granted) },
+            "permissions" to platform.permissions().map {
+                json("name" to it.name, "label" to it.label, "why" to it.why, "granted" to it.granted, "how" to it.how, "steps" to (it.steps.ifEmpty { Skip }))
+            },
             "session" to settings["session"],
             "sessions" to engine.sessions.list().take(60).map {
                 json("id" to it.id, "title" to it.title, "updated" to it.updated, "messages" to it.messages, "busy" to engine.harness.busy(it.id))
@@ -297,6 +329,7 @@ class Deck(private val engine: Engine) : Site {
             "PUT /api/prefs" -> {
                 val o = body(req)
                 o["confirm"].str()?.let { engine.config.confirm = it }
+                o["pace"].str()?.let { engine.config.pace = it }
                 o["name"].str()?.let { engine.config.name = it }
                 o["tools_off"].arr()?.let { list -> engine.config.toolsOff = list.mapNotNull { it.str() }.filter { n -> engine.allTools().any { it.name == n } }.toSet() }
                 key(o, "search_key", Config.KEY_SEARCH)
@@ -348,6 +381,12 @@ class Deck(private val engine: Engine) : Site {
     companion object {
         const val COOKIE = "holon_key"
         private val HOSTS = setOf("localhost", "127.0.0.1")
+        /**
+         * The oldest web view the deck's own page is given to: version 84 (mid 2020), the first that lays the page out as
+         * it is written (space between things in a row, sizes that are the smaller of two). An older one is given the small
+         * page. A phone of any Android from 5 on that has taken a web view update since then has a newer one than this.
+         */
+        const val FULL_FROM = 84
         private const val MAX_AUDIO = 4 * 1024 * 1024
         private val ENGINE_NAME = mapOf("openai" to "openai-style", "azure" to "azure", "anthropic" to "anthropic", "ollama" to "ollama", "local" to "on this device")
     }

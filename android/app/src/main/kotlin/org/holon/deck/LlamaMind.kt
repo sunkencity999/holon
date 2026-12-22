@@ -44,6 +44,7 @@ import kotlin.concurrent.thread
  * computer; small models (1 to 4 billion parameters) are what a phone can
  * hold a conversation with.
  */
+@android.annotation.TargetApi(28)          // the runner is built for Android 9 and later; the platform makes this only there
 class LlamaMind(private val app: Application) : LocalMind {
     private val runner = File(app.applicationInfo.nativeLibraryDir, "libllama-server.so")
     private val dir = File(app.filesDir, "models").apply { mkdirs() }
@@ -89,6 +90,7 @@ class LlamaMind(private val app: Application) : LocalMind {
         "window" to (if (alive()) window else Skip),
         "metered" to (app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered,
         "suggested" to suggested(),
+        "memory" to gb(ram()),
     )
 
     // ── running it ──

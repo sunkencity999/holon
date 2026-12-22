@@ -11,7 +11,6 @@ import java.net.Socket
 import java.net.SocketException
 import java.net.URLDecoder
 import java.security.MessageDigest
-import java.util.Base64
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -159,8 +158,7 @@ class Server(private val site: Site, wanted: Int = 0) {
                 if (req.method != "GET" || key.isNullOrBlank()) { send(out, plain(400, "not a WebSocket request")); return }
                 val ws = WebSocket(socket, out)
                 if (!site.accept(req, ws)) { send(out, plain(403, "holon: this deck answers only to its own window.")); return }
-                val accept = Base64.getEncoder().encodeToString(
-                    MessageDigest.getInstance("SHA-1").digest((key.trim() + WS_GUID).toByteArray(Charsets.US_ASCII)))
+                val accept = B64.encode(MessageDigest.getInstance("SHA-1").digest((key.trim() + WS_GUID).toByteArray(Charsets.US_ASCII)))
                 out.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
                     "Sec-WebSocket-Accept: $accept\r\n\r\n").toByteArray(Charsets.US_ASCII))
                 out.flush()

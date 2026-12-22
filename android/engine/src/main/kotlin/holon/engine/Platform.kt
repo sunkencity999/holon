@@ -34,6 +34,18 @@ interface Platform {
     /** A model that runs on this machine, if this machine can run one. */
     fun localMind(): LocalMind? = null
 
+    /** The deck's hands on this machine's screen, where it can be given them. */
+    fun hands(): Hands? = null
+
+    /** The machine's notifications, where the deck can be let read them. */
+    fun notices(): Notices? = null
+
+    /** A turn began ([on]) or ended in a conversation: for what the machine shows while the deck works. */
+    fun turn(session: String, on: Boolean) {}
+
+    /** Can the person see what the deck is about to do, just now? A step is only ever let go ahead unanswered where they can. */
+    fun watched(): Boolean = true
+
     /** What the person has allowed, and what they could. Empty where nothing is asked. */
     fun permissions(): List<Permission> = emptyList()
 
@@ -47,7 +59,11 @@ interface Secrets {
     fun has(name: String): Boolean = !get(name).isNullOrEmpty()
 }
 
-class Permission(val name: String, val label: String, val why: String, val granted: Boolean)
+/**
+ * Something the person can let the deck do. [how] is "asked" where the machine asks in a dialog of its own, or
+ * "settings" where it is switched on in the machine's settings, with [steps] saying where.
+ */
+class Permission(val name: String, val label: String, val why: String, val granted: Boolean, val how: String = "asked", val steps: String = "")
 
 /** The device hears; the page only says when to start and stop. */
 interface Listener {

@@ -5,8 +5,9 @@
 # three systems; the page at phone and tablet sizes in a headless browser; and
 # the app's build, on Linux, kept as a debug file to look at.
 #
-# Not covered: the app running on Android (tests/android/device.js needs an
-# emulator with a screen's worth of time; it is run by hand), and a real phone.
+# Not covered: the app running on Android (tests/android/device.js, hands.js,
+# old.js and upgrade.js need an emulator with a screen's worth of time; they are
+# run by hand), and a real phone.
 name: android
 
 on:
@@ -19,6 +20,7 @@ on:
       - "tests/android/**"
       - "tests/browser/phone.js"
       - "tests/browser/fake-mind.js"
+      - "tests/browser/syntax.js"
       - "tests/browser/dashboard_env.py"
       - ".github/workflows/android.yml"
   workflow_dispatch:
@@ -71,11 +73,13 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Something to drive a browser with
-        run: npm install --prefix "$RUNNER_TEMP/drive" --no-audit --no-fund --loglevel=error puppeteer-core@24
+      - name: Something to drive a browser with, and something that reads a script as an old web view would
+        run: npm install --prefix "$RUNNER_TEMP/drive" --no-audit --no-fund --loglevel=error puppeteer-core@24 esprima@4.0.1
       - name: The scripts, the manifest, the engine, and the page at phone sizes
         env:
           HOLON_PUPPETEER: ${{ runner.temp }}/drive/node_modules/puppeteer-core
+          # Without it the check that the pages are written in the JavaScript of 2017 is skipped.
+          HOLON_ESPRIMA: ${{ runner.temp }}/drive/node_modules/esprima
           # A runner's Chrome is not given the kernel's sandbox.
           HOLON_CHROME_ARGS: --no-sandbox
         run: python3 -m unittest -v tests.test_android

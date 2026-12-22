@@ -6,7 +6,8 @@
 #   android/build-apk.sh --lite      without the on-device model runner: smaller, and
 #                                    installs on any processor (the full build is 64-bit ARM)
 #   android/build-apk.sh --debug     a debug build (the one tests/android/device.js drives)
-#   android/build-apk.sh --install   and install it on the phone or emulator attached over adb
+#   android/build-apk.sh --install   and put it on the phone or emulator attached by cable
+#                                    (android/install-apk.sh, which can be run again by itself)
 #
 # The first run makes a signing key in ~/.holon/android (never in the repo, never
 # printed). Android installs an update only over an app signed with the same key,
@@ -113,11 +114,9 @@ say "       $(( tenths / 10 )).$(( tenths % 10 )) MB, sha256 $sum"
 if [ "$lite" = 1 ]; then say "       lite: no model runs on the device itself; the deck is wired to a model server you name"; fi
 
 if [ "$install" = 1 ]; then
-    adb_bin="$(command -v adb || true)"; [ -n "$adb_bin" ] || adb_bin="$sdk/platform-tools/adb"
-    [ -x "$adb_bin" ] || fail "adb was not found (sdkmanager \"platform-tools\")."
-    "$adb_bin" install -r "$out" || fail "the app could not be installed. Is one device attached, with USB debugging allowed? An app signed with another key must be removed first."
-    say "installed. It is called Holon."
+    # install-apk.sh says what is in the way when the phone is not ready, and can be run again without building.
+    exec "$here/install-apk.sh" "$out"
 else
     say "to put it on a phone: copy the file over and open it there (Android asks once to allow installing from that app),"
-    say "or with the phone attached: adb install -r \"$out\""
+    say "or with the phone attached by cable: $here/install-apk.sh"
 fi

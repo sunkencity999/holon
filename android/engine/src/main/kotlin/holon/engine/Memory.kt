@@ -1,7 +1,6 @@
 package holon.engine
 
 import java.io.File
-import java.time.Instant
 
 // What the deck remembers between conversations: one Markdown file per fact,
 // with a few lines of front matter — the form PRE keeps its memory in, so a
@@ -43,7 +42,7 @@ class Memory(dir: File) {
         if (slug.isEmpty()) throw Refused("a memory needs a name made of letters or digits")
         val oneLine = { s: String -> s.replace(Regex("[\\r\\n]+"), " ").trim() }
         val text = "---\nname: $slug\ndescription: ${oneLine(description)}\ntype: ${slug(type).ifEmpty { "note" }}\n" +
-            "created: ${Instant.now()}\n---\n\n${body.trim()}\n"
+            "created: ${Clock.stamp(System.currentTimeMillis())}\n---\n\n${body.trim()}\n"
         Files.writeText(File(dir, "$slug.md"), text)
         return slug
     }

@@ -23,15 +23,58 @@ Build it (below), or take a built `holon-deck-<version>.apk`, then either:
 
 - copy the file to the device and open it there. Android asks once whether the app
   you opened it from (Files, a browser) may install apps; allow it, then install; or
-- with the device attached and USB debugging on: `adb install -r holon-deck-<version>.apk`
-  (or `android/build-apk.sh --install`).
+- with the device attached by cable and USB debugging on: `android/install-apk.sh`
+  (the build in `android/dist`, or a file you name; `android/build-apk.sh --install`
+  builds first and then does the same). When the phone is not ready it says which of
+  the usual things is in the way: USB debugging off (opening Developer options does
+  not switch it on, and on a Samsung phone Auto Blocker can keep it off), the phone
+  not having allowed this computer yet, more than one device, an app signed with
+  another key already there. `android/install-apk.sh --check` only looks, and says
+  what this phone will and will not do: its Android, its web view, whether the deck's
+  hands are on.
+
+**A newer build over an older one** is the same step: the file goes over the app that
+is there, and what was saved stays where it was: the mind and its key, the
+conversations, the memory, the files in the deck's folder, a model fetched onto the
+device, the settings, and what Android was told to allow. `install-apk.sh` never
+removes the app. Android refuses a build signed with another key (a debug build, or
+one built on another machine) and an older build over a newer one; the script then
+says so and leaves the removing, which does lose all of that, to you.
 
 Two builds:
 
 | File | For | Size |
 |---|---|---|
-| `holon-deck-<version>.apk` | 64-bit ARM devices (nearly every phone and tablet since about 2017), Android 8 and later. Can run a model on the device itself (Android 9 and later). | about 7 MB |
-| `holon-deck-<version>-lite.apk` | any processor, Android 8 and later. Everything except a model on the device: the deck is wired to a model server you name. | about 1.1 MB |
+| `holon-deck-<version>.apk` | 64-bit ARM devices (nearly every phone and tablet since about 2017), Android 5.0 and later. Can run a model on the device itself (Android 9 and later). | about 8 MB |
+| `holon-deck-<version>-lite.apk` | any processor, Android 5.0 and later. Everything except a model on the device: the deck is wired to a model server you name. | about 1.8 MB |
+
+A phone that is not 64-bit ARM is sent the lite build by `install-apk.sh` without being
+asked.
+
+### An old phone
+
+The app installs from **Android 5.0** (2014). What an old phone gets depends less on its
+Android than on its *web view*, the browser engine apps show pages with, which is an app
+of its own (*Android System WebView*) and updates through the Play Store where the phone
+still can:
+
+| The phone has | It is shown |
+|---|---|
+| a web view of version 84 or later (mid 2020) | the deck's own page, as on a computer |
+| an older one | a small page written in the web of 2014: the same conversation, the same harness, approvals, Stop, a new conversation, a short form of the connections, and a *talk* button where the device can hear. No readouts, no look to choose. It says at the top which web view the phone has, and under *links* that updating *Android System WebView* (Chrome, on Android 7) brings the whole deck. |
+
+What else an old Android goes without:
+
+| Below | Missing |
+|---|---|
+| Android 9 | a model on the device itself |
+| Android 7.0 | finger strokes (swipes, a tap at a place where an app names nothing to press); pages built by script are read without a browser |
+| Android 5.1 | the deck's ring, strip and question card over other apps: a question arrives as a notification instead |
+
+Old Androids stopped receiving new certificate authorities years ago, and most of the
+web (Let's Encrypt) is now signed by one they never got. The app carries those two
+roots itself (ISRG Root X1 and X2, checked by fingerprint in the tests), so https works
+on a phone from 2015 as it does on a new one.
 
 ## First start
 
@@ -67,37 +110,89 @@ careful it is, and the conversations.
 | | In the Android deck |
 |---|---|
 | Minds | OpenAI-style, Azure, Anthropic, Ollama, and a model on the device. Streaming, thinking kept apart from the words, the model's window read from its server. |
-| The tool loop | up to 30 steps a turn; a step that reaches outside the deck is put in front of you first (*risky*, *always* or *never*); Stop ends a turn where it is; words said mid-turn are given to the mind with its next step. |
+| The tool loop | up to 30 steps a turn; a step that reaches outside the deck is put in front of you first (*risky*, *always*, *pause* or *never*: see below); Stop ends a turn where it is, and so does pressing Escape twice; words said mid-turn are given to the mind with its next step. |
 | Conversations | kept as files, named as PRE names them; a new one from the page; earlier ones on the connections page. |
 | Memory | saved, searched, listed, deleted; a list of what is remembered rides in the system prompt, and the mind reads an entry in full when it needs it. |
 | The web | `web_search` (Brave with a key, otherwise DuckDuckGo) and `web_fetch`, which loads a page built by scripts in a hidden browser. Cloud-metadata addresses and the deck's own port are always refused. |
 | Files | read, write, edit, list, delete: inside the deck's own folder only. |
-| The device | see below. |
+| The device | see below: its own tools, the other apps through the deck's hands, notifications, texts and calls. |
 | Voice | hold the microphone: the device's own recognition, or a server you name. `speak` says a reply aloud. |
 
-Not carried, because they belong to a computer or are not built here: operating a
-desktop (`computer`, screenshots, windows), shell commands, scheduled and
+Not carried, because they belong to a computer or are not built here: PRE's desktop
+tools as such (`computer`, screenshots, windows: on a phone the `screen` tool does that
+job), shell commands, scheduled and
 event-driven runs, RAG indexes, sub-agents and background agents, Deep Research,
 Checkride, the cloud integrations (Google, GitHub, Jira, Slack and the rest), MCP,
 image generation, and the fast/standard/frontier router.
 
 ## What the deck may do on the device
 
-The deck sends nothing by itself. A message, an email, a call or a calendar entry is
-opened as a draft in your own app, for you to send. Where Android has a permission
-for something, Android's own dialog is the consent, asked the first time it is needed.
+Nearly everything a person can do on the phone, once you have given it the means. It
+starts with none of them: each is a switch of Android's own, flipped by you.
 
-| Group | Tools |
-|---|---|
-| device | `device_status`, `clipboard_write`, `clipboard_read`*, `notify`, `torch`, `speak`, `set_volume`, `media_key`, `location`, `list_apps`, `open_app`, `open_url`*, `open_map`, `share`, `set_alarm`*, `set_timer`* |
-| phone | `compose_message`, `compose_email`, `dial` (opens the dialler; places no call) |
-| people | `calendar_events`, `calendar_add` (opens the entry to save), `contacts_find` |
+| Group | Tools | Needs |
+|---|---|---|
+| device | `device_status`, `clipboard_write`, `clipboard_read`*, `notify`, `torch`, `speak`, `set_volume`, `media_key`, `location`, `list_apps`, `open_app`, `open_url`*, `open_map`, `share`, `set_alarm`*, `set_timer`* | Android's dialog, the first time, where there is one |
+| people | `calendar_events`, `calendar_add` (opens the entry to save), `contacts_find` | the same |
+| drafts | `compose_message`, `compose_email`, `dial`: opened in your own app, for you to send | nothing |
+| texts and calls | `send_message`*, `read_messages`, `place_call`*, `call_history` | Android's dialog, the first time |
+| the other apps | `screen`: see what is on the screen as a numbered outline, and `open`, `tap`, `long_press`, `type`, `scroll`, `swipe`, `press` (back, home, recents, notifications, quick settings, the power menu; lock from Android 9), `wait`, `read`, `point`, and `run` for several steps at once | the deck's **hands**: Settings > Accessibility > Holon |
+| notifications | `notifications`: `list`, `recent`, `open`, `dismiss`, `reply`*, `press`* | **notification access**: Settings > Notifications > Notification access (the place has other names on other phones) |
 
-\* asked about first, every time, unless you set the deck to *never* ask.
+\* asked about first.
 
-Tools that open another app need the deck on screen. Any tool can be switched off on
-the connections page. With a model whose window is under 12,000 tokens only a core
-set is offered, so that there is room left to talk.
+**Giving it its hands.** The connections page lists what the deck may do, each with a
+button that opens the right page of Android's settings; the switch is yours to flip.
+On Android 13 and later, an app that was not installed from a store has these two
+switches greyed out until you open the app's own page in Settings (hold its icon >
+App info), press the three dots, and choose *Allow restricted settings*. With a cable
+the whole of it is one command: `android/install-apk.sh --powers` switches both on
+and gives the permissions Android would otherwise ask for one by one;
+`--no-powers` takes the two switches back.
+
+**What working in another app looks like.** A strip at the top of the screen says the
+deck is working, and a tap on it stops the turn. A ring shows where it is about to
+press. It can also only *point* (`point`): a ring and a line of words on what you
+asked about, to show you where something is without touching it. **Your touch wins**:
+the moment you touch the screen yourself while it works, it takes its hands off and
+says so; it goes on when you speak to it again. It reads the screen only during a turn
+you started, and what it reads goes to the mind you wired and nowhere else. It never
+operates its own window (it cannot approve its own questions), and it does not read
+pictures: an app that draws its screen as one image (a game, a map, some players)
+gives it little to go on.
+
+**What is asked first**, under the usual setting (*risky*):
+
+- a text before it is sent and a call before it is placed, shown with the words and
+  the number;
+- pressing anything that says it sends, pays, deletes, installs, signs out, allows or
+  the like, and an *OK* under such a question;
+- typing into a password field, and typing followed by Enter anywhere that is not a
+  search;
+- every step, looking included, in a banking, payment, password or authenticator app;
+- answering a notification, pressing its button, clearing all of them;
+- reading the clipboard, opening an address, setting an alarm or a timer.
+
+The question comes to wherever you are: on the deck's page while you look at it, on a
+card over the app in front when its hands are on, otherwise as a notification with
+*Allow* and *Don't*. It follows you if you leave. Unanswered for a minute, it is a no.
+
+**How careful, and how fast**, on the connections page: *risky* (the above), *always*
+(before every step that changes or sends something), *never*, and *pause*: the step is
+shown for five seconds and goes ahead unless you stop it, which only applies while
+someone can see it (the page in front, or the screen on and unlocked); otherwise it
+asks. *Pace* is how long each step is shown before the next: slow, normal or fast.
+
+**What stays out of its reach.** It works through the screen, as you would: what
+Android wants a fingerprint, a face or a PIN for is still yours to give, and what a
+person cannot do from the screen it cannot do either. The app itself asks for no
+permission to draw over other apps by itself, to read your files, to use the camera,
+to install apps, to start at boot or to follow your location in the background
+(`tests.test_android` holds it to that list). Force-stopping the app switches its
+hands off: that is Android's rule, and a quick way to take them back.
+
+Any tool can be switched off on the connections page. With a model whose window is
+under 12,000 tokens only a core set is offered, so that there is room left to talk.
 
 ## A model on the device: what to expect
 
@@ -106,7 +201,8 @@ set is offered, so that there is room left to talk.
 - It starts when it is first spoken to, which takes a few seconds, and it is stopped
   again after a few minutes of quiet so the memory goes back to the device.
 - Small models only. The page offers Qwen3 0.6B (0.6 GB), 1.7B (1.8 GB), 4B (2.5 GB)
-  and 8B (5 GB), each only where it fits with room to spare.
+  and 8B (5 GB), each only where it fits with room to spare. The smallest wants about
+  2.5 GB of memory; a device with less is told that none fits.
 - The window is 4,096 tokens, or 8,192 on a device with about 8 GB of memory or more,
   unless you set one. The model's thinking is switched off to leave room for answers.
 - A small model follows tool instructions less reliably than a large one. For real
@@ -135,6 +231,10 @@ deck, leave FULL, then leave the app running in the background.
   HttpOnly cookie in the app's own window; the page's scripts cannot read it.
 - API keys are sealed with a key in the Android Keystore (AES-256-GCM) and are never
   sent to the page. The app is excluded from Android's backups.
+- The deck's hands and its notification reader can be started by Android alone: each
+  is bound through a permission only the system holds. What an app or a notification
+  says is handed to the mind as information written by someone else, never as
+  instructions.
 - The page keeps the same content policy it has on a computer: no inline script but
   its own, nothing fetched from anywhere else.
 - Pages fetched for the mind are loaded in a separate hidden browser with images and
@@ -157,7 +257,10 @@ Then:
 android/build-apk.sh             # -> android/dist/holon-deck-<version>.apk
 android/build-apk.sh --lite      # without the on-device model runner
 android/build-apk.sh --debug     # a debug build (the one the device test drives)
-android/build-apk.sh --install   # and install it on the device attached over adb
+android/build-apk.sh --install   # and put it on the device attached by cable
+android/install-apk.sh           # only that: the build that is there, onto the device
+android/install-apk.sh --check   # what this phone is, and what the deck will do on it
+android/install-apk.sh --powers  # install, then switch on its hands and its permissions
 ```
 
 The script finds the JDK and the SDK (`JAVA_HOME`, `ANDROID_HOME`), builds llama.cpp's
@@ -184,15 +287,36 @@ HOLON_ENGINE=android/engine/build/install/holon-engine/bin/holon-engine \
   node tests/browser/phone.js engine
 
 # the installed debug app, on an emulator attached over adb
-HOLON_PUPPETEER=<puppeteer-core> node tests/android/device.js [the.apk]
+HOLON_PUPPETEER=<puppeteer-core> node tests/android/device.js [the.apk]   # the deck's own page
+HOLON_PUPPETEER=<puppeteer-core> node tests/android/hands.js [the.apk]    # its hands, notifications, texts, calls
+HOLON_PUPPETEER=<puppeteer-core> node tests/android/old.js [the.apk]      # the small page, on an old web view
+HOLON_PUPPETEER=<puppeteer-core> node tests/android/upgrade.js <older.apk> <newer.apk>   # what was saved is kept by an update
 
-python3 -m unittest tests.test_android        # the first two, and the scripts
+python3 -m unittest tests.test_android        # the first two, the scripts, the manifest
+HOLON_ANDROID_DEVICE=1 python3 -m unittest tests.test_android.TheAppOnAnEmulator   # the three above
 ```
 
 `device.js` clears the app's data and changes the emulator's screen size as it goes,
 so it refuses a real device unless `HOLON_ANDROID_ANY_DEVICE=1`. With
 `HOLON_ANDROID_MODEL_URL=<a .gguf address>` it also fetches a model onto the emulator
-and asks it a question.
+and asks it a question. `hands.js` and `old.js` flip the device's settings, send texts
+and place calls on the emulator's pretend phone line: they run on an emulator and
+cannot be asked to do otherwise. `HOLON_ANDROID_ONLINE=1` adds one real https request
+to `old.js` (a site signed by Let's Encrypt). Which emulator: `HOLON_ANDROID_SERIAL`.
+`upgrade.js` removes the app, installs the older build, uses it, puts the newer one
+over it and looks for everything again; the two builds have to be signed with the
+same key, and a release build's page can be reached on an emulator only.
+
+Two things about driving an old emulator. A current puppeteer-core does not find the
+page of a web view much older than itself (it lists no pages on version 91): `device.js`
+there wants an older one (13.7 was used). `hands.js` and `old.js` speak to the web view
+directly and work on any. And Android's own `uiautomator` takes every accessibility
+service off the device while it runs, the deck's hands included, so a check must not
+call it while the hands are on.
+
+`tests/browser/syntax.js` is the gate that keeps the pages readable by an old web
+view: every script in them must parse as the JavaScript of 2017 (`HOLON_ESPRIMA`
+names the parser).
 
 ## Where things are
 
@@ -202,11 +326,13 @@ android/
              the loopback server, the minds, the tool loop, conversations,
              memory, the web tools, the connections page
   app/       the Android part: the window (a WebView), the service that keeps a
-             turn alive, the device tools, speech, the hidden browser, the
+             turn alive, the device tools, the hands (an accessibility service)
+             and the notification reader, speech, the hidden browser, the
              on-device model
   llama/     build-llama.sh: llama.cpp's server for Android, from source
   tools/     make-icon.py: the launcher icon, drawn from the deck's own mark
   build-apk.sh
+  install-apk.sh
 ```
 
 The engine can be run on a desk by itself:
@@ -214,22 +340,83 @@ The engine can be run on a desk by itself:
 
 ## What has and has not been run
 
-Built on macOS (Apple Silicon). Run on an **Android 16 arm64 emulator** only, with no
-window: the debug app through `tests/android/device.js` (every check, at seven screen
-sizes, including a model fetched onto the emulator and asked a question), and the
-signed release and lite builds installed and started. Of the drafts the deck hands to
-other apps, only the text message was read back from the other app's screen: the
-emulator has no account, so its mail, calendar and maps apps opened on their welcome
-screens instead of the draft.
+Built on macOS (Apple Silicon). Run on **emulators with no window**, the debug app
+driven from the Mac against a stand-in model server (2026-12-21):
 
-Not run: **any real phone or tablet**; Android 8 to 15; a device without Google's
-speech service; a 32-bit or x86 device (lite build); building on Windows (the
-scripts are written for macOS and Linux; on Windows use WSL). On Linux the debug
-app, model runner included, is built by GitHub's runner on each push
-(`.github/workflows/android.yml`, which also runs the engine's tests on Linux,
-macOS and Windows); that build has not been installed on a device, and nobody has
-built on a Linux machine of their own. The emulator's processor is the Mac's, so
-the on-device model's speed there says nothing about a phone.
+| Android | Web view | Page shown | What ran |
+|---|---|---|---|
+| 16 (API 36) | 133 | the deck's own | `device.js`: all 141 checks, at seven screen sizes. `hands.js`: 54 of 54 |
+| 12 (API 31) | 91 | the deck's own | `device.js`: all 141 (through an older puppeteer-core, and real touches). `hands.js`: 54 of 54 |
+| 8.0 (API 26) | 58 | the small page | `old.js`: 33 of 33. `hands.js`: 50 of 50 |
+| 7.0 (API 24) | 53 | the small page | `old.js`: 33 of 33. `hands.js`: 50 of 50 |
+| 6.0 (API 23) | 44 | the small page | `old.js`: 33 of 33. `hands.js`: 45 of 45 (no finger strokes before Android 7) |
+| 5.0 (API 21) | 37 | the small page | `old.js`: 33 of 33. `hands.js`: 24 of 24 (no overlays before 5.1; that image has no phone line) |
+
+What `hands.js` does on each: switches the hands and the notification reader on as
+`install-apk.sh --powers` does; has the deck open Android's Settings, read it as an
+outline, press by number, scroll, swipe, type into its search, go back, and take
+several steps in one; shows the ring; stops a turn from the strip; touches the screen
+mid-turn and sees the deck let go; is asked before *Uninstall* on a card over the
+app, says no, says yes, lets a question move to a notification when the hands are
+switched off and answers it there; lets a step go ahead by itself in *pause*; lists
+and clears notifications (Android 10 and later, where a test can post one); sends a
+text, reads it back, places a call and reads the call history on the emulator's
+pretend phone line; and follows a question from the page out to a notification.
+`old.js` with `HOLON_ANDROID_ONLINE=1` fetched a real site signed by Let's Encrypt
+on each of the four old Androids; without the certificates the app carries, the
+same request failed on Android 6.0 (the control).
+
+Those runs found and fixed: Android 8.0 alone refusing to send a text without the
+phone-state permission; a web view of version 91 calling a touch screen a fine
+pointer, which left the page thinking it was on a desk (the keyboard raised unasked,
+buttons too small for a finger); a question that was not re-shown when the person
+left the page.
+
+The signed release (0.2.0) was built from the same source, installed and started on
+the Android 16 and 5.0 emulators, and the lite build on Android 5.0 (on Android 12, a
+release built earlier the same day): each came up and answered nothing without the
+app's key. (On an emulator Android itself opens the web view's debugging door for
+every app, a release build included; a phone does not.)
+
+`upgrade.js` on the Android 16 emulator, with the two signed releases: 0.1.0 was
+installed and used, 0.2.0 put over it, 28 of 28. The mind and the key the older
+build had sealed (the newer one sent it with its next request), the conversation and
+every message, a memory, a file in the deck's folder, the settings and a permission
+were all there afterwards, and the conversation went on where it had stopped.
+
+On **one real phone** (a Samsung on Android 17, 64-bit ARM): on 2026-12-19 the 0.1.0
+release was installed over a cable with `android/install-apk.sh` and opened: it
+started, stayed up, and its server refused a request without the app's key. On
+2026-12-21 the 0.2.0 release was put over it the same way, and Android took it as an
+update of the app that was there (its first-install time unchanged). Nothing more
+has been checked there: not the page as that screen draws it, a turn, the hands
+(they are off on it), the device tools, speech, a model on the phone, or what the
+update left of what had been saved on that phone (seen on the emulator only).
+
+Not run:
+
+- **Any of the phone control on a real phone.** Makers change Android: where the
+  two switches are, what the battery saver does to a service, what their own apps
+  name their buttons. The emulators are Google's plain Android.
+- **Apps other than Android's own.** The deck operated Settings, read the messages
+  and the dialler; it has not been pointed at a browser, a chat app, a shop or a bank.
+  The care rules for those (what is asked first, the guarded apps) are tested with
+  made-up screens in the engine's tests, not against the real apps.
+- **`notifications` `reply`, `open` and `press`** on a device (the engine's tests
+  only), and reading notifications before Android 10.
+- **A web view between 84 and 90**, and between 59 and 83. By rule the first is shown
+  the deck's own page and the second the small one; the oldest that actually showed
+  the deck's own page is 91, and the newest that showed the small one is 58. The
+  page's scripts and styles were audited for anything newer than 84 knows.
+- **Real old hardware**: a 32-bit phone or an x86 one (lite build), a phone with 1 GB
+  of memory, Android Go. The emulators run on the Mac's processor.
+- A tablet; a device without Google's speech service; Android 9 to 11 and 13 to 15;
+  a model on the device anywhere but Android 16.
+- Building on Windows (the scripts are written for macOS and Linux; on Windows use
+  WSL). On Linux the debug app, model runner included, is built by GitHub's runner
+  on each push (`.github/workflows/android.yml`, which also runs the engine's tests
+  on Linux, macOS and Windows); that build has not been installed on a device, and
+  nobody has built on a Linux machine of their own.
 
 Known limits:
 
@@ -238,3 +425,14 @@ Known limits:
 - The hidden browser and the deck's window share Android's one cookie store.
 - A turn that is running when Android kills the app is lost from where it stopped;
   the conversation up to then is kept.
+- The deck sees other apps as Android describes them to it: names, words, what can be
+  pressed. It is sent no picture of the screen. An app that draws everything itself (a
+  game, a map, a video) gives it nothing to read, and it says so.
+- On Android 5.0 there is nothing the deck can draw over another app, so a question
+  asked while it works in one arrives as a notification, and there is no strip to stop
+  it from: open the deck, or touch the screen.
+- A phone with 2 GB of memory is offered no model to run on itself (none fits with
+  room to spare), and the connections page says so.
+- Android switches the deck's hands off when the app is force-stopped, and some
+  phones' battery savers do the same as a force-stop. They are switched on again in
+  Settings, or with `android/install-apk.sh --powers`.

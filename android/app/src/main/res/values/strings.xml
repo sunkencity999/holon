@@ -5,4 +5,9 @@
     <string name="channel_deck_about">Shown while the deck keeps a turn, a model on this device or a download going.</string>
     <string name="channel_words">From the deck</string>
     <string name="channel_words_about">An answer that is ready, and what the deck was asked to tell you.</string>
+    <string name="no_web_view">HOLON\n\nThis device has nothing to draw the deck with.\n\nAndroid shows an app\'s pages with a part of its own called \"Android System WebView\". On this device it is missing or switched off.\n\nSwitch it on under Settings, Apps (show system apps), Android System WebView; or install it from the app store this device uses. Then open Holon again.</string>
+    <string name="channel_asks">The deck asks first</string>
+    <string name="channel_asks_about">A step the deck will not take without your yes, asked here when its page is not in front.</string>
+    <string name="hands_summary">See and operate your apps for you, when you ask.</string>
+    <string name="hands_about">Lets the Holon deck see what is on the screen and press, type, scroll and swipe in your other apps, when you ask it to do something on this device.\n\nIt reads the screen only while it is working on what you asked. It shows a ring where it is about to press and a strip at the top of the screen while it works. It asks before anything that sends, buys, deletes, installs or signs out, and before every step in a banking or password app. The moment you touch the screen yourself, it takes its hands off until you speak to it again.\n\nWhat it reads goes to the mind you have wired the deck to, as part of your conversation, and nowhere else.</string>
 </resources>

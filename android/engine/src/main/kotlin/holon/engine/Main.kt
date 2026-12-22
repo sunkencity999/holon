@@ -16,7 +16,16 @@ import java.io.File
 //
 // It prints one line of JSON, {"port": N}, when it is serving.
 
-class DeskPlatform(override val dataDir: File, private val heard: String?) : Platform {
+class DeskPlatform(
+    override val dataDir: File, private val heard: String?,
+    private val hands: Hands? = null, private val notices: Notices? = null, private val watching: () -> Boolean = { true },
+) : Platform {
+    override fun hands(): Hands? = hands
+    override fun notices(): Notices? = notices
+    override fun watched(): Boolean = watching()
+    /** The turns that began and ended, for whoever wants to know. */
+    val turns = java.util.concurrent.CopyOnWriteArrayList<String>()
+    override fun turn(session: String, on: Boolean) { turns.add((if (on) "began " else "ended ") + session) }
     override val version = "desk"
     override fun body(): JsonObject {
         val rt = Runtime.getRuntime()

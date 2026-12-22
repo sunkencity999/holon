@@ -11,9 +11,13 @@ There are two ways for it to be a deck anyway.
 its look, with a harness written for Android inside it. It is wired to a model on a
 machine of yours, to a service you hold a key for, or to a small model that runs on
 the device itself; it hears through the device's own speech recognition; and it can
-do things a phone does — open an app, set a timer, draft a message, look at the
-calendar. Nothing listens to the network. Building it, putting it on a device, what
-it carries of PRE and what it leaves out: [`android/README.md`](../android/README.md).
+do what a phone does — open an app, set a timer, draft a message, look at the
+calendar — and, once you have switched on its hands in Android's settings, what you
+do on a phone: see and operate the other apps, read and answer notifications, send a
+text, place a call, each shown to you first. It installs from Android 5.0, so the
+phone in the drawer can be a deck. Nothing listens to the network. Building it,
+putting it on a device, what it carries of PRE and what it leaves out:
+[`android/README.md`](../android/README.md).
 
 ```sh
 android/build-apk.sh             # -> android/dist/holon-deck-<version>.apk

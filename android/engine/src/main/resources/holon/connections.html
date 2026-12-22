@@ -37,7 +37,7 @@
     background-attachment: fixed;
   }
   body::before {      /* the tube's scanlines; they take no touch */
-    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 40;
+    content: ""; position: fixed; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; z-index: 40;
     background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, .26) 0, rgba(0, 0, 0, .26) 1px, transparent 1px, transparent 3px);
   }
   [hidden] { display: none !important; }
@@ -100,7 +100,8 @@
     -webkit-tap-highlight-color: transparent; touch-action: manipulation;
   }
   button b, a.btn b { font: 800 .86rem/1 var(--jp); letter-spacing: .05em; }
-  button:hover, a.btn:hover, button:focus-visible, a.btn:focus-visible { color: var(--cy); border-color: var(--cy); outline: none; }
+  button:hover, a.btn:hover { color: var(--cy); border-color: var(--cy); outline: none; }
+  button:focus-visible, a.btn:focus-visible { color: var(--cy); border-color: var(--cy); outline: none; }
   button:disabled { opacity: .45; cursor: default; color: var(--dim); border-color: var(--line); }
   button.go { color: var(--cy); border-color: var(--cy); background: rgba(54, 230, 255, .06); }
   button.go:hover:not(:disabled) { background: var(--cy); color: var(--bg); }
@@ -157,8 +158,8 @@
   button.sw[aria-pressed="true"] { color: var(--gr); border-color: rgba(93, 255, 158, .55); background: rgba(93, 255, 158, .06); text-shadow: 0 0 8px var(--gr); opacity: 1; }
 
   .bar { height: .45rem; background: rgba(28, 38, 71, .8); position: relative; overflow: hidden; }
-  .bar i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--cy); box-shadow: 0 0 8px var(--cy); transition: width .3s linear; }
-  .bar::after { content: ""; position: absolute; inset: 0;
+  .bar i { position: absolute; top: 0; bottom: 0; left: 0; width: 0; background: var(--cy); box-shadow: 0 0 8px var(--cy); transition: width .3s linear; }
+  .bar::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0;
                 background: repeating-linear-gradient(to right, transparent 0, transparent 5px, var(--deep) 5px, var(--deep) 7px); }
 
   @media (max-width: 30rem) {
@@ -224,6 +225,7 @@
   <div id="l-get" class="stack">
     <label class="f"><span>fetch a model<em>the https address of a .gguf file</em></span><input id="l-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…/model.gguf"></label>
     <div class="chips" id="l-presets"></div>
+    <p class="note" id="l-none" hidden></p>
     <div class="row end"><button id="l-fetch" type="button" class="go"><b>取得</b>fetch</button></div>
   </div>
   <div id="l-down" class="stack" hidden>
@@ -258,13 +260,18 @@
   <p>The deck asks you before it takes a step:</p>
   <div class="seg" id="c-confirm" role="group" aria-label="when the deck asks first"></div>
   <p class="note" id="c-what"></p>
+  <div class="stack" id="c-hands" hidden>
+    <p>Before its hands press something in another app, it shows you where:</p>
+    <div class="seg" id="c-pace" role="group" aria-label="how long the deck shows a step before taking it"></div>
+    <p class="note" id="c-pace-what"></p>
+  </div>
   <ul class="list" id="c-tools"></ul>
   <p class="note" id="c-note" aria-live="polite"></p>
 </div></section>
 
 <section class="card" id="perms" hidden><div>
   <h2><b>許可</b>this device<i id="p-tag"></i></h2>
-  <p>What Android lets the deck reach. Each is asked for by Android itself, and can be taken back in the system's settings.</p>
+  <p>What Android lets the deck reach. Each is given through Android itself (its own dialog, or a switch in its settings) and can be taken back there.</p>
   <ul class="list" id="p-list"></ul>
   <p class="note" id="p-note" aria-live="polite"></p>
 </div></section>
@@ -322,7 +329,7 @@ function h(tag, attrs, ...kids) {
     else n.setAttribute(k, v === true ? "" : String(v));
   }
   if (attrs && attrs.pressed === false) n.setAttribute("aria-pressed", "false");
-  for (const kid of kids.flat()) if (kid != null && kid !== false) n.append(kid);
+  for (const kid of [].concat.apply([], kids)) if (kid != null && kid !== false) n.append(kid);
   return n;
 }
 const num = (n) => (typeof n === "number" && isFinite(n) ? n.toLocaleString("en-US") : "—");
@@ -537,6 +544,11 @@ function paintLocal() {
     presets.append(h("button", { type: "button", on: { click: () => { $("l-url").value = p.url; say("l-note", p.about || ""); } } }, p.name + (p.size ? " · " + p.size : "")));
   }
   presets.hidden = !presets.children.length;
+  // A phone with little memory is offered none of them, and is told so rather than shown nothing.
+  const none = !!L.available && !presets.children.length && !(L.models || []).length;
+  $("l-none").hidden = !none;
+  if (none) $("l-none").textContent = "None of the models this page knows of fits this device's memory" + (L.memory ? " (" + L.memory + ")" : "") +
+    " with room to spare. A smaller .gguf file may: give its address. Or wire the deck to a model on a computer, above.";
 }
 $("l-fetch").addEventListener("click", async () => {
   const url = $("l-url").value.trim();
@@ -579,10 +591,17 @@ $("e-save").addEventListener("click", async () => {
 // ── what it may do ─────────────────────────────────────────────────────
 const CARE = {
   risky:  ["when it matters", "Before a step that cannot be undone or that leaves this device: deleting, sending, opening something outside the deck."],
+  pause:  ["show, then go", "Such a step is shown to you for a few seconds and then goes ahead, unless you stop it. Only while you can see it: with the screen off or locked, the deck asks and waits instead."],
   always: ["every step", "Before every step that changes anything."],
   never:  ["never", "It never asks. Only for a deck you are watching."],
 };
-const GROUP = { core: "always there", web: "the web", memory: "memory", files: "files in the deck's folder", device: "this device", phone: "calls and messages", people: "calendar and contacts" };
+const PACE = {
+  slow:   ["slowly", "A ring is drawn round the thing for about a second before it is pressed: easy to follow, and to stop."],
+  normal: ["briefly", "A ring is drawn round the thing for a moment before it is pressed."],
+  fast:   ["at once", "The ring is drawn as the thing is pressed. Fastest, and hardest to follow."],
+};
+const GROUP = { core: "always there", web: "the web", memory: "memory", files: "files in the deck's folder", screen: "other apps and notifications",
+  device: "this device", phone: "calls and messages", people: "calendar and contacts" };
 function paintCare() {
   const box = $("c-confirm"); box.textContent = "";
   for (const [key, [word]] of Object.entries(CARE)) {
@@ -591,6 +610,19 @@ function paintCare() {
     box.append(b);
   }
   $("c-what").textContent = (CARE[STATE.confirm] || CARE.risky)[1];
+  // How its hands move is only a question where the deck can be given hands.
+  const hands = (STATE.permissions || []).some((q) => q.name === "hands");
+  $("c-hands").hidden = !hands;
+  if (hands) {
+    const pace = $("c-pace"); pace.textContent = "";
+    const now = PACE[STATE.pace] ? STATE.pace : "normal";
+    for (const [key, [word]] of Object.entries(PACE)) {
+      const b = h("button", { type: "button", "data-pace": key, pressed: now === key }, word);
+      b.addEventListener("click", async () => adopt(await act(b, "c-note", () => call("PUT", "/api/prefs", { pace: key }))));
+      pace.append(b);
+    }
+    $("c-pace-what").textContent = PACE[now][1];
+  }
   const list = $("c-tools"); list.textContent = "";
   const tools = STATE.tools || [], off = tools.filter((t) => t.off).map((t) => t.name);
   let group = null;
@@ -615,13 +647,18 @@ function paintPerms() {
   $("perms").hidden = !perms.length;
   const list = $("p-list"); list.textContent = "";
   for (const p of perms) {
-    const b = p.granted ? h("button", { type: "button", class: "sw small", pressed: true, disabled: true }, "allowed")
-      : h("button", { type: "button", class: "small go", "data-permission": p.name }, "allow");
+    // Most are asked for in a dialog of Android's own; a few are a switch in Android's settings, which the deck can only open.
+    const switched = p.how === "settings";
+    const b = p.granted ? h("button", { type: "button", class: "sw small", pressed: true, disabled: true }, switched ? "on" : "allowed")
+      : h("button", { type: "button", class: "small go", "data-permission": p.name }, switched ? "open settings" : "allow");
     if (!p.granted) b.addEventListener("click", async () => {
-      await act(b, "p-note", () => call("POST", "/api/permission", { name: p.name }), "Android is asking. Answer it there.");
+      await act(b, "p-note", () => call("POST", "/api/permission", { name: p.name }),
+        switched ? "Android's settings are open. Switch Holon on there, then come back." : "Android is asking. Answer it there.");
       soon();
     });
-    list.append(h("li", {}, h("span", { class: "name" }, p.label), h("span", { class: "about" }, p.why), h("span", { class: "acts" }, b)));
+    list.append(h("li", {}, h("span", { class: "name" }, p.label),
+      h("span", { class: "about" }, p.why, !p.granted && switched && p.steps ? h("em", {}, " · " + p.steps) : null),
+      h("span", { class: "acts" }, b)));
   }
   tag("p-tag", perms.filter((p) => p.granted).length + " of " + perms.length + " allowed");
 }
@@ -701,7 +738,7 @@ function paint() {
 let timer = 0;
 async function refresh() {
   clearTimeout(timer);
-  try { adopt(await call("GET", "/api/state")); } catch { /* the deck is away: the next look will tell */ }
+  try { adopt(await call("GET", "/api/state")); } catch (ignored) { /* the deck is away: the next look will tell */ }
   clearTimeout(timer);
   const d = STATE.local && STATE.local.download;
   timer = setTimeout(refresh, d && d.active ? 1000 : 15000);

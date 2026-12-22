@@ -152,7 +152,7 @@
     .turn.you { max-width: 92%; }
   }
   /* A finger is wider than a pointer: what is pressed is made large enough to press. */
-  @media (pointer: coarse) {
+  @media (pointer: coarse), (hover: none) {
     #talkbar button, #talkbar a, #settings button, #settings a, .meta button { padding: .55rem .15rem; }
     #settings label { padding: .35rem 0; }
     .ask button { padding: .7rem 1.4rem; }
@@ -248,7 +248,7 @@ window.holon = {
   // open over the page — the settings, a sheet a look has opened — is closed, the
   // newest first. back() says whether there was anything to close.
   closers: [],
-  back: () => window.holon.closers.some((close) => { try { return close() === true; } catch { return false; } }),
+  back: () => window.holon.closers.some((close) => { try { return close() === true; } catch (ignored) { return false; } }),
 };
 
 // ── rendering ──────────────────────────────────────────────────────────
@@ -333,12 +333,18 @@ function brief(args) {
   return s === "{}" ? "" : s;
 }
 const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+// The mark before a step. The fonts of Android before 7 have no gear: there it is one they have.
+const STEP_MARK = /Android [1-6]\b/.test(navigator.userAgent) ? "»" : "⚙";
 
 // ── approvals ──────────────────────────────────────────────────────────
+// A harness may also ask in another way (m.pause, in seconds): the step is shown, and goes
+// ahead by itself when that time is up unless it is stopped. That is offered only by a deck
+// the person has told to work so, and only where someone can see the step.
 function ask(m) {
   settle();
-  const card = el("div", "ask");
-  card.appendChild(el("h2", "", "approval requested"));
+  const pause = m.pause > 0 ? Number(m.pause) : 0;
+  const card = el("div", "ask" + (pause ? " pause" : ""));
+  const head = card.appendChild(el("h2", "", pause ? "going ahead in " + pause + " s" : "approval requested"));
   card.appendChild(el("div", "what", m.tool || "?"));
   // What is being approved, in full: the arguments, not just the tool's name.
   const dl = el("dl");
@@ -349,8 +355,9 @@ function ask(m) {
   }
   if (m.summary) { dl.appendChild(el("dt", "", "why")); dl.appendChild(el("dd", "", m.summary)); }
   if (dl.children.length) card.appendChild(dl);
-  const ttl = el("div", "ttl"); ttl.appendChild(el("i")); card.appendChild(ttl);
-  const yes = el("button", "yes", "approve"), no = el("button", "no", "deny");
+  const ttl = el("div", "ttl"); const drain = ttl.appendChild(el("i")); card.appendChild(ttl);
+  if (pause) drain.style.animationDuration = pause + "s";
+  const yes = el("button", "yes", pause ? "go now" : "approve"), no = el("button", "no", pause ? "stop it" : "deny");
   yes.type = no.type = "button";
   yes.onclick = () => answer(m.id, true);
   no.onclick = () => answer(m.id, false);
@@ -364,8 +371,12 @@ function ask(m) {
     card.appendChild(actions);
     $("review").appendChild(card);
   } else add(card);
-  const timer = setTimeout(() => closeAsk(m.id, "window closed — denied by the harness"), CONFIRM_TTL);
-  S.asks.set(m.id, { card, timer });
+  // An unanswered question is closed by the harness, which says so (confirm_resolved); the timer here
+  // is for a harness that does not, and is given a little longer than the harness takes.
+  let left = pause;
+  const tick = pause ? setInterval(() => { if (--left > 0) head.textContent = "going ahead in " + left + " s"; else clearInterval(tick); }, 1000) : 0;
+  const timer = setTimeout(() => closeAsk(m.id, pause ? "went ahead" : "window closed — denied by the harness"), pause ? pause * 1000 + 3000 : CONFIRM_TTL);
+  S.asks.set(m.id, { card, timer, tick, pause });
   paint();
 }
 function answer(id, approved) {
@@ -377,6 +388,7 @@ function closeAsk(id, verdict) {
   const a = S.asks.get(id);
   if (!a) return;
   clearTimeout(a.timer);
+  clearInterval(a.tick);
   S.asks.delete(id);
   a.card.classList.add("closed");
   if (HOLON.desktop) add(a.card);
@@ -398,7 +410,7 @@ function identify() {
     window.holon.identity = id; tell("identity", id);
     // A deck that carries its own harness (the Android app) starts with no mind: say what to do first.
     S.unwired = !id.mind && !!(HOLON && HOLON.pre && HOLON.pre.here === true);
-    document.body.toggleAttribute("data-unwired", S.unwired);
+    if (S.unwired) document.body.setAttribute("data-unwired", ""); else document.body.removeAttribute("data-unwired");
     paintTalk();
     if (mind.url && mind.reachable === false && !identify.warned) {
       identify.warned = true;
@@ -426,9 +438,13 @@ function onEvent(m) {
       break;
     case "tool_call":
       settle(); S.activity = "acting";
-      meta(clip("⚙ " + (m.name || "tool") + "  " + brief(m.args), 400), "tool").dataset.call = m.id || "";
+      meta(clip(STEP_MARK + " " + (m.name || "tool") + "  " + brief(m.args), 400), "tool").dataset.call = m.id || "";
       break;
-    case "confirm_resolved": closeAsk(m.id, m.approved ? "approved" : "denied"); break;
+    case "confirm_resolved": {        // answered somewhere else (a job's own window, another app, a notification), or its time ran out
+      const a = S.asks.get(m.id);
+      if (a) closeAsk(m.id, m.approved ? (a.pause ? "went ahead" : "approved") : (a.pause ? "stopped" : "denied"));
+      break;
+    }
     case "tool_result": {
       closeAsk(m.id, m.status === "skipped" ? "denied" : "resolved elsewhere");
       const body = String(m.output || "");
@@ -505,7 +521,7 @@ function connect() {
     S.link = false; endTurn(); paint();
     setTimeout(connect, 2500);
   };
-  ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } onEvent(m); };
+  ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (ignored) { return; } onEvent(m); };
 }
 
 // ── the conversation ───────────────────────────────────────────────────
@@ -517,7 +533,7 @@ function enter(id) {
   talkingIn = id;
   for (const key of [...S.asks.keys()]) closeAsk(key, "no longer pending");
   cur = null;
-  log.replaceChildren();
+  while (log.firstChild) log.removeChild(log.firstChild);
   if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "switch_session", sessionId: id }));
   tell("session", { session: id });
 }
@@ -598,7 +614,10 @@ const SYSTEM = (() => {
 const MAC = SYSTEM === "mac";
 // A screen you touch, with no keyboard to hold a key on: the microphone
 // button is the way to talk there, so that is what the page offers.
-const TOUCH = !!window.matchMedia && matchMedia("(hover: none) and (pointer: coarse)").matches;
+// A screen you touch: nothing hovers over it, and its pointer is a finger, or it takes touches at all
+// (an older web view calls a touch screen that also takes a pen a fine pointer, and a finger is no finer for it).
+const TOUCH = !!window.matchMedia && matchMedia("(hover: none)").matches &&
+              (matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0);
 // Until somebody chooses a key the deck's is Ctrl+Space — except on a Mac.
 // macOS keeps Ctrl+Space for itself (it switches input sources), so a page
 // there never sees it: an unchosen key on a Mac is the right-hand Option
@@ -606,7 +625,7 @@ const TOUCH = !!window.matchMedia && matchMedia("(hover: none) and (pointer: coa
 const TALK_KEY = { code: "Space", ctrl: true, alt: false, shift: false, meta: false };
 const TALK_KEY_MAC = { code: "AltRight", ctrl: false, alt: false, shift: false, meta: false };
 function adopt(set) {
-  return set.ptt_chosen ? set : { ...set, ptt: MAC ? TALK_KEY_MAC : (set.ptt || TALK_KEY) };
+  return set.ptt_chosen ? set : Object.assign({}, set, { ptt: MAC ? TALK_KEY_MAC : (set.ptt || TALK_KEY) });
 }
 const V = {
   set: adopt(HOLON.settings || { ptt: TALK_KEY, ptt_release: "send", ptt_chosen: false }),
@@ -633,13 +652,12 @@ const MOD_NAME = {
   linux:   { ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Super" },
   android: { ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Search" },
 }[SYSTEM];
-const KEY_NAME = {
+const KEY_NAME = Object.assign({
   Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\",
   Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/",
   Escape: "Esc", CapsLock: "Caps Lock", PageUp: "Page Up", PageDown: "Page Down", ContextMenu: "Menu",
   NumpadEnter: "Numpad Enter",
-  ...(MAC ? { Enter: "Return", NumpadEnter: "Enter", Backspace: "Delete", Delete: "Forward Delete" } : {}),
-};
+}, MAC ? { Enter: "Return", NumpadEnter: "Enter", Backspace: "Delete", Delete: "Forward Delete" } : {});
 const NEEDED = /^(Enter|NumpadEnter|Escape|Tab|Backspace|Delete)$/;   // on their own, the page uses these
 const PRINTS = /^(Key[A-Z]|Digit\d|Numpad(\d|Add|Subtract|Multiply|Divide|Decimal)|Space|Backquote|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash|Intl\w+)$/;
 
@@ -1061,7 +1079,7 @@ window.addEventListener("blur", () => {
 mic.addEventListener("pointerdown", (e) => {
   if (e.button || V.held) return;
   e.preventDefault();
-  try { mic.setPointerCapture(e.pointerId); } catch { /* not every pointer can be captured */ }
+  try { mic.setPointerCapture(e.pointerId); } catch (ignored) { /* not every pointer can be captured */ }
   V.held = "pointer"; talkStart();
 });
 mic.addEventListener("pointerup", () => { if (V.held === "pointer") { V.held = false; talkStop(false); } });
@@ -1135,7 +1153,7 @@ if (TOUCH) {
       const beside = window.open("", "_blank", "popup," + size);
       if (!beside) return;                       // no such window here: the link is still a link
       e.preventDefault();
-      try { beside.opener = null; } catch { /* already out of reach */ }
+      try { beside.opener = null; } catch (ignored) { /* already out of reach */ }
       beside.location.replace($(id).href);
     });
   }
@@ -1161,7 +1179,7 @@ const KIOSK = (() => {
   try {
     if (new URLSearchParams(location.search).has("kiosk")) sessionStorage.setItem("holon-kiosk", "1");
     return sessionStorage.getItem("holon-kiosk") === "1";
-  } catch { return false; }
+  } catch (ignored) { return false; }
 })();
 const FULL = { window: null };     // what Holon's own window last said of itself: { full, fixed }
 function fullState() {
@@ -1235,7 +1253,7 @@ if ((HOLON.themes || []).length > 1) {
 (function prefill() {
   const m = /^#say=(.*)$/.exec(location.hash);
   if (!m) return;
-  try { box.value = decodeURIComponent(m[1]); } catch { box.value = m[1]; }
+  try { box.value = decodeURIComponent(m[1]); } catch (ignored) { box.value = m[1]; }
   history.replaceState(null, "", location.pathname);
   grow();
 })();

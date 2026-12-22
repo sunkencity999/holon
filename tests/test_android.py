@@ -4,8 +4,9 @@ device, the engine it carries, and the page at the sizes of phones and tablets.
 What runs depends on what the machine has, and each part says so when it is
 skipped:
 
-  always           the scripts (syntax under /bin/bash, their arguments), the
-                   manifest, the icon, what is kept out of the repo
+  always           the scripts (syntax under /bin/bash, their arguments), what
+                   the install says when a phone is not ready (adb is a stand-in),
+                   the manifest, the icon, what is kept out of the repo
   a JDK 17+        the engine's own tests, through Gradle (the first run fetches
                    Gradle and the Kotlin libraries; HOLON_ANDROID_TESTS=0 skips)
   node, puppeteer-core and Chrome
@@ -81,6 +82,7 @@ CHROME = _first(os.environ.get("HOLON_CHROME"),
                 shutil.which("chromium") or "", shutil.which("chromium-browser") or "",
                 shutil.which("google-chrome") or "")
 BROWSER = bool(shutil.which("node") and PUPPETEER and CHROME)
+ESPRIMA = _first(os.environ.get("HOLON_ESPRIMA"), "~/pre/web/node_modules/esprima")     # reads JavaScript up to 2017
 
 _built = {}
 
@@ -100,10 +102,11 @@ def gradle_engine():
 
 
 class TheScripts(unittest.TestCase):
-    """build-apk.sh and build-llama.sh: read by the bash a Mac ships, and
-    honest about what they are asked."""
+    """build-apk.sh, build-llama.sh and install-apk.sh: read by the bash a Mac
+    ships, and honest about what they are asked."""
 
-    SCRIPTS = [os.path.join(ANDROID, "build-apk.sh"), os.path.join(ANDROID, "llama", "build-llama.sh")]
+    SCRIPTS = [os.path.join(ANDROID, "build-apk.sh"), os.path.join(ANDROID, "llama", "build-llama.sh"),
+               os.path.join(ANDROID, "install-apk.sh")]
 
     def test_they_are_read_by_the_bash_a_mac_ships(self):
         for path in self.SCRIPTS:
@@ -167,7 +170,8 @@ class TheScripts(unittest.TestCase):
     def test_the_drivers_are_sound_javascript(self):
         if not shutil.which("node"):
             self.skipTest("needs node")
-        for name in ("android/device.js", "browser/phone.js", "browser/fake-mind.js"):
+        for name in ("android/device.js", "android/hands.js", "android/old.js", "android/reach.js", "android/upgrade.js",
+                     "browser/phone.js", "browser/fake-mind.js", "browser/syntax.js"):
             r = subprocess.run(["node", "--check", os.path.join(HERE, name)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
 
@@ -175,6 +179,353 @@ class TheScripts(unittest.TestCase):
         text = read(os.path.join(HERE, "android", "device.js"))
         self.assertIn('process.env.HOLON_ANDROID_ANY_DEVICE !== "1"', text)
         self.assertIn("ro.kernel.qemu", text)
+
+    def test_the_checks_that_take_a_device_over_run_on_an_emulator_only(self):
+        # hands.js and old.js switch settings, send texts and place calls, and upgrade.js removes the app
+        # with all it holds before it begins: there is no way to ask them for a real phone.
+        reach = read(os.path.join(HERE, "android", "reach.js"))
+        self.assertIn("ro.kernel.qemu", reach)
+        self.assertNotIn("HOLON_ANDROID_ANY_DEVICE", reach)
+        for name in ("hands.js", "old.js", "upgrade.js"):
+            text = read(os.path.join(HERE, "android", name))
+            self.assertIn('require("./reach")', text, name)
+            self.assertIn("emulator()", text, name)
+            self.assertNotIn("HOLON_ANDROID_ANY_DEVICE", text, name)
+        # The one program that reads the screen for a test also takes every accessibility service off the
+        # device while it runs: the deck's hands with it. hands.js may call it only while they are off.
+        hands = read(os.path.join(HERE, "android", "hands.js"))
+        self.assertIn("uiautomator", hands)
+        self.assertIn("Only with the deck's hands off", hands)
+
+
+# A stand-in for adb: it lists the devices the test names, and installs or
+# refuses as the test says. What it was asked to install goes into a file.
+FAKE_ADB = r"""#!/bin/bash
+# A stand-in for adb: it lists the devices it is told to, answers what the script asks a phone,
+# and keeps the phone's settings as files in FAKE_STATE.
+case "$*" in
+    start-server) exit 0 ;;
+    devices) printf 'List of devices attached\n'; printf '%b' "${FAKE_DEVICES:-}"; printf '\n'; exit 0 ;;
+esac
+serial=""
+if [ "$1" = "-s" ]; then serial="$2"; shift 2; fi
+if [ "$1" = "install" ]; then
+    printf '%s %s\n' "$serial" "$3" >> "$FAKE_LOG"
+    printf 'Performing Streamed Install\n'
+    if [ -n "${FAKE_FAILURE:-}" ]; then printf 'adb: failed to install %s: Failure [%s]\n' "$3" "$FAKE_FAILURE"; exit 1; fi
+    printf 'Success\n'
+    exit 0
+fi
+[ "$1" = "shell" ] || exit 0
+shift
+state="${FAKE_STATE:-/nonexistent}"
+# A list of services, with one added (or taken out) once.
+relist() {  # file, component, on|off
+    old=""; [ -f "$state/$1" ] && old="$(cat "$state/$1")"
+    new=""; IFS=:; for one in $old; do [ -n "$one" ] && [ "$one" != "$2" ] && new="${new:+$new:}$one"; done; unset IFS
+    [ "$3" = on ] && new="${new:+$new:}$2"
+    if [ -n "$new" ]; then printf '%s' "$new" > "$state/$1"; else rm -f "$state/$1"; fi
+}
+# What was asked, as one line: the script sends some of it as one word and some as several.
+asked="$*"
+case "$asked" in
+    "getprop ro.product.model") printf '%s\r\n' "${FAKE_MODEL:-Stand-in 9}" ;;
+    "getprop ro.build.version.release") printf '%s\r\n' "${FAKE_RELEASE:-16}" ;;
+    "getprop ro.build.version.sdk") printf '%s\r\n' "${FAKE_SDK:-36}" ;;
+    "getprop ro.product.cpu.abi") printf '%s\r\n' "${FAKE_ABI:-arm64-v8a}" ;;
+    "dumpsys webviewupdate") [ -z "${FAKE_WEBVIEW:-}" ] || printf 'Current WebView Update Service state\r\n  Current WebView package (name, version): (com.google.android.webview, %s.0.7204.63)\r\n' "$FAKE_WEBVIEW" ;;
+    "dumpsys package "*) [ -z "${FAKE_OLD_WEBVIEW:-}" ] || printf '    versionCode=240311900 minSdk=21 targetSdk=22\r\n    versionName=%s.0.2403.119\r\n' "$FAKE_OLD_WEBVIEW" ;;
+    "pm path org.holon.deck") [ "${FAKE_INSTALLED:-1}" = 0 ] || printf 'package:/data/app/org.holon.deck-1/base.apk\r\n' ;;
+    "settings get secure "*) key="${asked##* }"; if [ -f "$state/$key" ]; then cat "$state/$key"; printf '\r\n'; else printf 'null\r\n'; fi ;;
+    "settings delete secure "*) [ -n "${FAKE_LOCKED:-}" ] || rm -f "$state/${asked##* }" ;;
+    "settings put secure "*)
+        rest="${asked#settings put secure }"; key="${rest%% *}"; value="${rest#* }"; value="${value#\'}"; value="${value%\'}"
+        [ -n "${FAKE_LOCKED:-}" ] || printf '%s' "$value" > "$state/$key" ;;
+    "cmd notification allow_listener "*) relist enabled_notification_listeners "${asked##* }" on ;;
+    "cmd notification disallow_listener "*) relist enabled_notification_listeners "${asked##* }" off ;;
+    "pm grant "*)
+        perm="${asked##*.}"
+        case " ${FAKE_REFUSED:-} " in *" $perm "*) printf 'java.lang.SecurityException: not a changeable permission type\n' >&2; exit 255 ;; esac
+        printf '%s\n' "$perm" >> "$state/granted" ;;
+    "cmd appops set "*) printf '%s\n' "$asked" >> "$state/appops" ;;
+esac
+exit 0
+"""
+
+
+class PuttingItOnAPhone(unittest.TestCase):
+    """install-apk.sh: the app goes onto the one phone that is ready, and when
+    none is, the script says which of the usual things is in the way. adb is a
+    stand-in here; no phone and no real adb are touched."""
+
+    SCRIPT = os.path.join(ANDROID, "install-apk.sh")
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="holon-install-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.adb = os.path.join(self.tmp, "adb")
+        with open(self.adb, "w", encoding="utf-8") as f:
+            f.write(FAKE_ADB)
+        os.chmod(self.adb, 0o755)
+        self.log = os.path.join(self.tmp, "installed.txt")
+        self.state = os.path.join(self.tmp, "phone")            # the stand-in phone's settings, a file each
+        os.makedirs(self.state)
+        self.apk = os.path.join(self.tmp, "holon-deck-9.9.9.apk")
+        with open(self.apk, "wb") as f:
+            f.write(b"not really an app")
+
+    def run_it(self, *args, devices="", script=None, **more):
+        env = {"PATH": "/usr/bin:/bin", "HOME": self.tmp, "TMPDIR": self.tmp, "HOLON_ADB": self.adb,
+               "FAKE_DEVICES": devices, "FAKE_LOG": self.log, "FAKE_STATE": self.state}
+        env.update(more)
+        return subprocess.run([BASH, script or self.SCRIPT] + list(args), capture_output=True, text=True, env=env)
+
+    def installed(self):
+        return read(self.log).split("\n")[:-1] if os.path.exists(self.log) else []
+
+    def setting(self, name):
+        path = os.path.join(self.state, name)
+        return read(path) if os.path.exists(path) else None
+
+    def test_it_goes_onto_the_one_phone_that_is_ready(self):
+        r = self.run_it(self.apk, devices="R5X\\tdevice\\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("installing on Stand-in 9", r.stdout)
+        self.assertIn("installed. It is called Holon", r.stdout)
+        self.assertIn("--powers", r.stdout, "the way to give it its hands is said once it is on the phone")
+        self.assertEqual(self.installed(), ["R5X " + self.apk])
+        self.assertEqual(os.listdir(self.state), [], "installing changes nothing on the phone but the app")
+        # A phone that has not allowed this computer does not stand in the way of one that has.
+        os.remove(self.log)
+        r = self.run_it(self.apk, devices="AAA\\tunauthorized\\nR5X\\tdevice\\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.installed(), ["R5X " + self.apk])
+        self.assertEqual([n for n in os.listdir(self.tmp) if n.startswith("holon-install.")], [], "its notes were left behind")
+
+    def test_no_phone_seen_is_said_in_the_phones_own_terms(self):
+        r = self.run_it(self.apk)
+        self.assertEqual(r.returncode, 1)
+        self.assertTrue(r.stderr.startswith("ERROR: no phone is seen over the cable"), r.stderr)
+        for words in ("USB debugging", "opening Developer options does not switch it on", "Auto Blocker",
+                      "plug it in again", "only charges", "copy " + self.apk + " to the phone"):
+            self.assertIn(words, r.stderr)
+        self.assertEqual(self.installed(), [])
+
+    def test_a_phone_that_is_not_ready_is_told_apart(self):
+        for line, said in (("R5X\\tunauthorized\\n", ("has not allowed this computer yet", "Allow USB debugging?", "Revoke USB debugging authorizations")),
+                           ("R5X\\toffline\\n", ("does not answer", "offline")),
+                           ("????????????\\tno permissions (user in plugdev group; are your udev rules wrong?); see [http://developer.android.com/tools/device.html]\\n",
+                            ("may not use the phone's USB port", "udev")),
+                           ("R5X\\trecovery\\n", ("not ready (adb says: recovery)",))):
+            r = self.run_it(self.apk, devices=line)
+            self.assertEqual(r.returncode, 1, line)
+            for words in said:
+                self.assertIn(words, r.stderr, line)
+            self.assertNotIn("no phone is seen", r.stderr, line)
+        self.assertEqual(self.installed(), [])
+
+    def test_two_phones_need_a_word_about_which(self):
+        two = "R5X\\tdevice\\nemulator-5554\\tdevice\\n"
+        r = self.run_it(self.apk, devices=two)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("more than one device is attached", r.stderr)
+        self.assertIn("R5X", r.stderr); self.assertIn("emulator-5554", r.stderr); self.assertIn("ANDROID_SERIAL=", r.stderr)
+        self.assertEqual(self.installed(), [])
+        r = self.run_it(self.apk, devices=two, ANDROID_SERIAL="emulator-5554")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.installed(), ["emulator-5554 " + self.apk])
+        r = self.run_it(self.apk, devices=two, ANDROID_SERIAL="gone")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no such device is attached", r.stderr)
+
+    def test_a_refusal_by_android_is_put_in_words(self):
+        for reason, said in (
+                ("INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package org.holon.deck signatures do not match newer version; ignoring!",
+                 ("signed with another key", "uninstall org.holon.deck", "conversations")),
+                ("INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected", ("a newer Holon is already on", "uninstall org.holon.deck")),
+                ("INSTALL_FAILED_NO_MATCHING_ABIS: Failed to extract native libraries, res=-113", ("not a 64-bit ARM device", "--lite")),
+                ("INSTALL_FAILED_OLDER_SDK: Requires newer sdk version #21", ("older than 5",)),
+                ("INSTALL_FAILED_INSUFFICIENT_STORAGE", ("no room",)),
+                ("INSTALL_FAILED_USER_RESTRICTED: Install canceled by user", ("refused the app", "Play Protect")),
+                ("INSTALL_PARSE_FAILED_NOT_APK: something else entirely", ("could not be installed", "INSTALL_PARSE_FAILED_NOT_APK"))):
+            r = self.run_it(self.apk, devices="R5X\\tdevice\\n", FAKE_FAILURE=reason)
+            self.assertEqual(r.returncode, 1, reason)
+            self.assertTrue(r.stderr.startswith("ERROR: "), r.stderr)
+            for words in said:
+                self.assertIn(words, r.stderr, reason)
+            self.assertNotIn("installed. It is called", r.stdout)
+
+    def test_a_check_installs_nothing(self):
+        r = self.run_it("--check", devices="R5X\\tdevice\\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("ready: Stand-in 9 (Android 16, arm64-v8a)", r.stdout)
+        self.assertNotIn("lite", r.stdout)
+        r = self.run_it("--check", devices="R5X\\tdevice\\n", FAKE_ABI="x86_64")
+        self.assertIn("it takes the lite build", r.stdout)
+        r = self.run_it("--check")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no phone is seen", r.stderr)
+        self.assertEqual(self.installed(), [])
+        self.assertEqual(os.listdir(self.state), [], "a check changes nothing on the phone")
+
+    def test_a_check_says_what_an_old_phone_will_and_will_not_do(self):
+        new = self.run_it("--check", devices="R5X\\tdevice\\n", FAKE_WEBVIEW="138")
+        self.assertIn("web view 138: it shows the whole deck", new.stdout)
+        self.assertIn("Holon is installed. Its hands: off; the notifications: off", new.stdout)
+        for words in ("older than Android", "small page"):
+            self.assertNotIn(words, new.stdout)
+        # A phone from a drawer: Android 6, the web view it left the factory with.
+        old = self.run_it("--check", devices="R5X\\tdevice\\n", FAKE_RELEASE="6.0", FAKE_SDK="23", FAKE_OLD_WEBVIEW="44", FAKE_INSTALLED="0")
+        self.assertEqual(old.returncode, 0, old.stderr)
+        self.assertIn("ready: Stand-in 9 (Android 6.0, arm64-v8a)", old.stdout)
+        self.assertIn("web view 44 (older than 84): it shows the deck's small page", old.stdout)
+        self.assertIn("Android System WebView", old.stdout)
+        self.assertIn("older than Android 9: no model on the phone itself", old.stdout)
+        self.assertIn("older than Android 7: the deck's hands press things by name", old.stdout)
+        self.assertIn("Holon is not installed yet", old.stdout)
+        # Older than the app can be put on at all.
+        older = self.run_it("--check", devices="R5X\\tdevice\\n", FAKE_RELEASE="4.4", FAKE_SDK="19")
+        self.assertIn("older than Android 5: the app does not install there", older.stdout)
+        # With the two switches on, it says so.
+        with open(os.path.join(self.state, "enabled_accessibility_services"), "w") as f:
+            f.write("com.example.reader/.Reader:org.holon.deck/org.holon.deck.DeckHands")
+        r = self.run_it("--check", devices="R5X\\tdevice\\n")
+        self.assertIn("Its hands: on; the notifications: off", r.stdout)
+
+    def test_a_cable_gives_the_deck_its_powers_and_takes_them_back(self):
+        hands, notices = "org.holon.deck/org.holon.deck.DeckHands", "org.holon.deck/org.holon.deck.DeckNotices"
+        # Another service the person relies on (a screen reader) is already on: it stays on.
+        with open(os.path.join(self.state, "enabled_accessibility_services"), "w") as f:
+            f.write("com.example.reader/.Reader$Talk")
+        r = self.run_it("--powers", devices="R5X\\tdevice\\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.setting("enabled_accessibility_services"), "com.example.reader/.Reader$Talk:" + hands)
+        self.assertEqual(self.setting("accessibility_enabled"), "1")
+        self.assertEqual(self.setting("enabled_notification_listeners"), notices)
+        granted = self.setting("granted").split()
+        for perm in ("RECORD_AUDIO", "READ_CONTACTS", "READ_CALENDAR", "ACCESS_FINE_LOCATION", "SEND_SMS", "READ_SMS", "CALL_PHONE", "READ_CALL_LOG", "POST_NOTIFICATIONS"):
+            self.assertIn(perm, granted)
+        self.assertNotIn("READ_PHONE_STATE", granted, "asked for on Android 8.0 only")
+        self.assertIn("ACCESS_RESTRICTED_SETTINGS allow", self.setting("appops"))
+        for words in ("given on Stand-in 9", "its hands", "it still asks before it sends", "the notifications: it can read them", "--no-powers", "force-stopped"):
+            self.assertIn(words, r.stdout)
+        self.assertEqual(self.installed(), [], "giving powers installs nothing")
+        # Given twice, it is there once.
+        self.run_it("--powers", devices="R5X\\tdevice\\n")
+        self.assertEqual(self.setting("enabled_accessibility_services"), "com.example.reader/.Reader$Talk:" + hands)
+        self.assertEqual(self.setting("enabled_notification_listeners"), notices)
+        # Taken back: the deck's are gone, the other service is as it was.
+        r = self.run_it("--no-powers", devices="R5X\\tdevice\\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.setting("enabled_accessibility_services"), "com.example.reader/.Reader$Talk")
+        self.assertIsNone(self.setting("enabled_notification_listeners"))
+        self.assertIn("taken back on Stand-in 9", r.stdout)
+        self.assertIn("Settings > Apps > Holon > Permissions", r.stdout)
+
+    def test_powers_on_an_older_android_and_on_a_phone_that_refuses(self):
+        hands, notices = "org.holon.deck/org.holon.deck.DeckHands", "org.holon.deck/org.holon.deck.DeckNotices"
+        # Android 8.0: the notifications are a setting like the hands, and there is no permission for showing notifications.
+        r = self.run_it("--powers", devices="R5X\\tdevice\\n", FAKE_SDK="26", FAKE_REFUSED="SEND_SMS READ_SMS")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.setting("enabled_accessibility_services"), hands)
+        self.assertEqual(self.setting("enabled_notification_listeners"), notices)
+        self.assertNotIn("POST_NOTIFICATIONS", self.setting("granted"))
+        self.assertIn("READ_PHONE_STATE", self.setting("granted"), "Android 8.0 will not send a text without it")
+        self.assertIsNone(self.setting("appops"))
+        self.assertIn("not given (this phone has no such thing, or keeps it back): SEND_SMS, READ_SMS", r.stdout)
+        self.run_it("--no-powers", devices="R5X\\tdevice\\n", FAKE_SDK="26")
+        self.assertIsNone(self.setting("enabled_accessibility_services"))
+        self.assertIsNone(self.setting("enabled_notification_listeners"))
+        # Android 5: permissions were given when the app was installed; there is nothing to grant.
+        os.remove(os.path.join(self.state, "granted"))
+        r = self.run_it("--powers", devices="R5X\\tdevice\\n", FAKE_SDK="21")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIsNone(self.setting("granted"))
+        self.assertNotIn("Android's permissions:", r.stdout)
+        self.run_it("--no-powers", devices="R5X\\tdevice\\n", FAKE_SDK="21")
+        # A phone that will not have its settings changed over the cable: the way by hand is said, and nothing is claimed.
+        r = self.run_it("--powers", devices="R5X\\tdevice\\n", FAKE_LOCKED="1")
+        self.assertEqual(r.returncode, 1)
+        self.assertTrue(r.stderr.startswith("ERROR: Stand-in 9 would not switch the deck's hands on from here"), r.stderr)
+        for words in ("Settings > Accessibility > Holon", "Allow restricted settings"):
+            self.assertIn(words, r.stderr)
+        self.assertNotIn("given on", r.stdout)
+        # Nothing to give them to.
+        r = self.run_it("--powers", devices="R5X\\tdevice\\n", FAKE_INSTALLED="0")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Holon is not on Stand-in 9 yet", r.stderr)
+        # And they are asked for by themselves.
+        r = self.run_it("--powers", self.apk, devices="R5X\\tdevice\\n")
+        self.assertEqual(r.returncode, 1); self.assertIn("install nothing", r.stderr)
+        r = self.run_it("--check", "--powers", devices="R5X\\tdevice\\n")
+        self.assertEqual(r.returncode, 1); self.assertIn("--check changes nothing", r.stderr)
+        self.assertEqual(self.installed(), [])
+
+    def test_a_phone_that_is_not_64_bit_arm_is_sent_the_lite_build(self):
+        home = os.path.join(self.tmp, "android"); dist = os.path.join(home, "dist"); os.makedirs(dist)
+        script = os.path.join(home, "install-apk.sh"); shutil.copy(self.SCRIPT, script)
+        full, lite = os.path.join(dist, "holon-deck-0.1.0.apk"), os.path.join(dist, "holon-deck-0.1.0-lite.apk")
+        with open(full, "wb") as f:
+            f.write(b"x")
+        r = self.run_it(devices="R5X\\tdevice\\n", script=script, FAKE_ABI="armeabi-v7a")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("not a 64-bit ARM device (armeabi-v7a)", r.stderr); self.assertIn("--lite", r.stderr)
+        self.assertEqual(self.installed(), [])
+        with open(lite, "wb") as f:
+            f.write(b"x")
+        r = self.run_it(devices="R5X\\tdevice\\n", script=script, FAKE_ABI="armeabi-v7a")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("sending the lite build", r.stdout)
+        self.assertEqual(self.installed(), ["R5X " + lite])
+        # A file that is named is the one that is sent, whatever the phone is.
+        os.remove(self.log)
+        r = self.run_it(full, devices="R5X\\tdevice\\n", script=script, FAKE_ABI="armeabi-v7a")
+        self.assertEqual(self.installed(), ["R5X " + full])
+
+    def test_the_build_it_picks_when_none_is_named(self):
+        # A copy of the script beside a dist folder of its own: the real one holds real builds.
+        home = os.path.join(self.tmp, "android"); dist = os.path.join(home, "dist"); os.makedirs(dist)
+        script = os.path.join(home, "install-apk.sh"); shutil.copy(self.SCRIPT, script)
+        r = self.run_it(devices="R5X\\tdevice\\n", script=script)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("nothing is built yet", r.stderr)
+        when = 1_700_000_000
+        for i, name in enumerate(("holon-deck-0.1.0.apk", "holon-deck-0.1.0-lite.apk", "holon-deck-0.1.0-lite-debug.apk", "holon-deck-0.1.0-debug.apk")):
+            path = os.path.join(dist, name)
+            with open(path, "wb") as f:
+                f.write(b"x")
+            os.utime(path, (when + i * 60, when + i * 60))       # the full build is the oldest of them
+        for expected in ("holon-deck-0.1.0.apk", "holon-deck-0.1.0-lite.apk", "holon-deck-0.1.0-debug.apk"):
+            if os.path.exists(self.log):
+                os.remove(self.log)
+            r = self.run_it(devices="R5X\\tdevice\\n", script=script)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(self.installed(), ["R5X " + os.path.join(dist, expected)])
+            os.remove(os.path.join(dist, expected))
+
+    def test_what_it_is_asked_is_checked_first(self):
+        r = self.run_it("--help", HOLON_ADB="/nowhere/adb")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for words in ("--check", "--powers", "--no-powers", "ANDROID_SERIAL", "HOLON_ADB", "USB debugging"):
+            self.assertIn(words, r.stdout)
+        self.assertNotIn("set -euo", r.stdout)
+        r = self.run_it("--sideways")
+        self.assertEqual(r.returncode, 1); self.assertIn("ERROR: unknown argument", r.stderr)
+        r = self.run_it(os.path.join(self.tmp, "no-such.apk"), devices="R5X\\tdevice\\n")
+        self.assertEqual(r.returncode, 1); self.assertIn("there is no file", r.stderr)
+        r = self.run_it(self.apk, HOLON_ADB="/nowhere/adb")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("adb was not found", r.stderr); self.assertIn("copy the file to the phone", r.stderr)
+        self.assertEqual(self.installed(), [])
+
+    def test_the_build_hands_the_install_to_it(self):
+        build = read(os.path.join(ANDROID, "build-apk.sh"))
+        self.assertIn('exec "$here/install-apk.sh" "$out"', build)
+        self.assertNotIn("adb_bin", build, "the build script still talks to adb itself")
+        r = subprocess.run([BASH, os.path.join(ANDROID, "build-apk.sh"), "--help"], capture_output=True, text=True,
+                           env={"HOME": self.tmp, "PATH": "/usr/bin:/bin"})
+        self.assertIn("install-apk.sh", r.stdout)
+        self.assertNotIn("set -euo", r.stdout)
 
 
 class WhatTheAppAsksOfADevice(unittest.TestCase):
@@ -195,36 +546,145 @@ class WhatTheAppAsksOfADevice(unittest.TestCase):
             "android.permission.READ_CALENDAR", "android.permission.READ_CONTACTS",
             "android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_FINE_LOCATION",
             "com.android.alarm.permission.SET_ALARM",
+            # Texts and calls the deck sends and places itself, each shown to the person first.
+            "android.permission.SEND_SMS", "android.permission.READ_SMS",
+            "android.permission.CALL_PHONE", "android.permission.READ_CALL_LOG",
+            "android.permission.READ_PHONE_STATE",
         ]))
+        # Android 8.0 alone will not send a text without the phone's state: asked for there and nowhere else.
+        state = [p for p in self.manifest.findall("uses-permission") if p.get(NS + "name") == "android.permission.READ_PHONE_STATE"]
+        self.assertEqual([p.get(NS + "maxSdkVersion") for p in state], ["26"])
+        platform = read(os.path.join(ANDROID, "app", "src", "main", "kotlin", "org", "holon", "deck", "AndroidPlatform.kt"))
+        self.assertIn("if (Build.VERSION.SDK_INT == 26) listOf(Manifest.permission.READ_PHONE_STATE)", platform)
 
-    def test_it_cannot_send_call_or_write_for_you(self):
-        # Messages, mail, calls and calendar entries are opened as drafts in the person's own apps.
+    def test_what_it_still_has_no_way_to_do(self):
+        # Its hands and its ear for notifications are switches in Android's own settings; nothing here
+        # lets it draw over other apps by itself, install anything, write the person's calendar or
+        # contacts, take pictures, read their files, follow them in the background, or run the device.
         text = read(os.path.join(ANDROID, "app", "src", "main", "AndroidManifest.xml"))
-        for never in ("SEND_SMS", "CALL_PHONE", "READ_SMS", "WRITE_CALENDAR", "WRITE_CONTACTS", "READ_CALL_LOG",
-                      "CAMERA", "READ_EXTERNAL_STORAGE", "MANAGE_EXTERNAL_STORAGE", "SYSTEM_ALERT_WINDOW",
-                      "BIND_ACCESSIBILITY_SERVICE", "REQUEST_INSTALL_PACKAGES", "ACCESS_BACKGROUND_LOCATION"):
+        for never in ("WRITE_CALENDAR", "WRITE_CONTACTS", "WRITE_CALL_LOG", "RECEIVE_SMS", "RECEIVE_MMS", "ANSWER_PHONE_CALLS",
+                      "PROCESS_OUTGOING_CALLS", "CAMERA", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE",
+                      "MANAGE_EXTERNAL_STORAGE", "READ_MEDIA_", "SYSTEM_ALERT_WINDOW", "REQUEST_INSTALL_PACKAGES",
+                      "REQUEST_DELETE_PACKAGES", "ACCESS_BACKGROUND_LOCATION", "QUERY_ALL_PACKAGES", "WRITE_SETTINGS",
+                      "WRITE_SECURE_SETTINGS", "BIND_DEVICE_ADMIN", "RECEIVE_BOOT_COMPLETED", "PACKAGE_USAGE_STATS",
+                      "sharedUserId", "isAccessibilityTool"):
             self.assertNotIn(never, text)
 
-    def test_only_its_window_is_open_to_other_apps(self):
+    def test_only_its_window_and_what_android_itself_binds_are_open(self):
         open_to_others = [n.get(NS + "name") for kind in ("activity", "service", "receiver", "provider")
                           for n in self.app.findall(kind) if n.get(NS + "exported") == "true"]
-        self.assertEqual(open_to_others, [".MainActivity"])
+        self.assertEqual(open_to_others, [".MainActivity", ".DeckHands", ".DeckNotices"])
+        # The two services are open to Android alone: each names a permission only the system holds.
+        guards = {n.get(NS + "name"): n.get(NS + "permission") for n in self.app.findall("service")}
+        self.assertEqual(guards[".DeckHands"], "android.permission.BIND_ACCESSIBILITY_SERVICE")
+        self.assertEqual(guards[".DeckNotices"], "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE")
         for kind in ("service", "receiver", "provider"):
             for n in self.app.findall(kind):
-                self.assertEqual(n.get(NS + "exported"), "false", n.get(NS + "name"))
+                if n.get(NS + "name") not in (".DeckHands", ".DeckNotices"):
+                    self.assertEqual(n.get(NS + "exported"), "false", n.get(NS + "name"))
+        # A yes or no pressed on the deck's notification reaches the deck and nobody else can send one.
+        self.assertEqual([n.get(NS + "name") for n in self.app.findall("receiver")], [".DeckAnswers"])
+
+    def test_its_hands_say_what_they_are_in_androids_settings(self):
+        res = os.path.join(ANDROID, "app", "src", "main", "res")
+        hands = ET.parse(os.path.join(res, "xml", "hands.xml")).getroot()
+        self.assertEqual(hands.get(NS + "canRetrieveWindowContent"), "true")
+        self.assertEqual(hands.get(NS + "canPerformGestures"), "true")
+        self.assertEqual(hands.get(NS + "accessibilityEventTypes"), "typeAllMask")   # what keeps Android's picture of the screen current
+        self.assertEqual(hands.get(NS + "notificationTimeout"), "0")
+        for never in ("canRequestFilterKeyEvents", "canTakeScreenshot", "canControlMagnification", "canRequestTouchExplorationMode",
+                      "canRequestFingerprintGestures"):
+            self.assertIsNone(hands.get(NS + never), never)            # no keys watched, no pictures taken
+        strings = {n.get("name"): (n.text or "") for n in ET.parse(os.path.join(res, "values", "strings.xml")).getroot().findall("string")}
+        self.assertEqual(hands.get(NS + "description"), "@string/hands_about")
+        self.assertEqual(hands.get(NS + "summary"), "@string/hands_summary")
+        self.assertIn("when you ask", strings["hands_about"])
+        self.assertIn("when you ask", strings["hands_summary"])
 
     def test_nothing_of_it_is_backed_up(self):
         self.assertEqual(self.app.get(NS + "allowBackup"), "false")
         self.assertEqual(self.app.get(NS + "fullBackupContent"), "false")
         self.assertTrue(os.path.isfile(os.path.join(ANDROID, "app", "src", "main", "res", "xml", "no_backup.xml")))
 
-    def test_it_installs_from_android_8_and_names_its_version(self):
+    def test_it_installs_from_android_5_and_names_its_version(self):
         build = read(os.path.join(ANDROID, "app", "build.gradle.kts"))
-        self.assertIn("minSdk = 26", build)
+        self.assertIn("minSdk = 21", build)
         self.assertRegex(build, r'versionName = "\d+\.\d+\.\d+"')
         self.assertIn('applicationId = "org.holon.deck"', build)
         # The on-device runner can be left out: an app for any processor.
         self.assertIn('excludes += "**/libllama-server.so"', build)
+        # Dates and times as the app writes them came with Android 8: below it the app carries them.
+        self.assertIn("isCoreLibraryDesugaringEnabled = true", build)
+        self.assertIn("coreLibraryDesugaring(", build)
+
+
+class WhatAnOldPhoneIsGiven(unittest.TestCase):
+    """Android 5 to 8, and a web view that was never updated: an icon it can draw, the
+    certificates it lacks, and a page its browser can read."""
+
+    RES = os.path.join(ANDROID, "app", "src", "main", "res")
+
+    def test_an_icon_for_androids_that_draw_no_adaptive_ones(self):
+        import struct
+        for folder, side in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
+            path = os.path.join(self.RES, "mipmap-" + folder, "ic_launcher.png")
+            self.assertTrue(os.path.isfile(path), path)
+            with open(path, "rb") as f:
+                head = f.read(24)
+            self.assertEqual(head[:8], b"\x89PNG\r\n\x1a\n", folder)
+            self.assertEqual(struct.unpack(">II", head[16:24]), (side, side), folder)
+        self.assertTrue(os.path.isfile(os.path.join(self.RES, "mipmap-anydpi-v26", "ic_launcher.xml")))
+
+    def test_the_certificates_an_old_android_lacks_are_the_two_named(self):
+        import base64, hashlib
+        pem = read(os.path.join(self.RES, "raw", "isrg_roots.pem"))
+        found = re.findall(r"-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----", pem, re.S)
+        # ISRG Root X1 and X2 (Let's Encrypt), by the fingerprints their owner publishes. Nothing else may be added
+        # here unseen: what is in this file is trusted by the app on every Android.
+        self.assertEqual(sorted(hashlib.sha256(base64.b64decode(body)).hexdigest() for body in found), sorted([
+            "96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee05c0bddf08c6",
+            "69729b8e15a86efc177a57afb7171dfc64add28c2fca8cf1507e34453ccb1470",
+        ]))
+        network = read(os.path.join(self.RES, "xml", "network.xml"))
+        self.assertIn('<certificates src="system" />', network)
+        self.assertIn('<certificates src="@raw/isrg_roots" />', network)
+        self.assertEqual(re.findall(r'<certificates src="([^"]+)"', network), ["system", "user", "@raw/isrg_roots"])
+        # Android 5 and 6 do not read that file: there the app adds the two itself, beside the device's own list.
+        old = read(os.path.join(ANDROID, "app", "src", "main", "kotlin", "org", "holon", "deck", "OldTrust.kt"))
+        self.assertIn("if (Build.VERSION.SDK_INT >= 24) return", old)
+        self.assertIn("R.raw.isrg_roots", old)
+        self.assertIn("OldTrust.install(this)", read(os.path.join(ANDROID, "app", "src", "main", "kotlin", "org", "holon", "deck", "HolonApp.kt")))
+
+    def test_the_small_page_is_written_in_the_web_of_2014(self):
+        # Shown where the web view is older than the deck's own page needs (Deck.FULL_FROM).
+        deck = read(os.path.join(ANDROID, "engine", "src", "main", "kotlin", "holon", "engine", "Deck.kt"))
+        self.assertIn("const val FULL_FROM = 84", deck)
+        page = read(os.path.join(ANDROID, "engine", "src", "main", "resources", "holon", "basic.html"))
+        scripts = re.findall(r"<script\b[^>]*>(.*?)</script>", page, re.S)
+        self.assertTrue(scripts)
+        code = re.sub(r"//[^\n]*", "", "\n".join(scripts))
+        for name, later in (("an arrow function", r"=>"), ("a template string", r"`"), ("let", r"\blet\s"), ("const", r"\bconst\s"),
+                            ("a class", r"\bclass\s+\w+\s*[{(]"), ("async", r"\basync\b"), ("await", r"\bawait\b"), ("a spread", r"\.\.\."),
+                            ("fetch", r"\bfetch\("), ("a promise", r"\bPromise\b"), ("for-of", r"for\s*\([^)]*\bof\b"),
+                            ("includes()", r"\.includes\("), ("startsWith()", r"\.startsWith\("), ("Object.assign", r"Object\.assign")):
+            self.assertIsNone(re.search(later, code), "basic.html uses " + name)
+        styles = "\n".join(re.findall(r"<style\b[^>]*>(.*?)</style>", page, re.S))
+        for name, later in (("grid", r"display:\s*grid"), ("a custom property", r"var\(--"), ("gap", r"[^-]gap:"), ("inset", r"\binset:"),
+                            ("clamp()", r"clamp\("), ("min()", r"[\s:]min\("), ("dvh", r"\d[ds]vh\b")):
+            self.assertIsNone(re.search(later, styles), "basic.html's style uses " + name)
+        self.assertIn("display: -webkit-flex", styles)               # the flex box as a 2014 web view spells it
+
+    @unittest.skipUnless(shutil.which("node") and ESPRIMA, "needs node and the esprima package (HOLON_ESPRIMA)")
+    def test_the_decks_own_page_is_written_in_the_javascript_of_2017(self):
+        # Nothing newer in the page, its look, or the app's own connections page: an old web view stops at
+        # the first thing it cannot read and shows nothing at all.
+        files = [os.path.join(AMBIENT, "index.html"), os.path.join(AMBIENT, "themes", "yako.js"),
+                 os.path.join(ANDROID, "engine", "src", "main", "resources", "holon", "connections.html"),
+                 os.path.join(ANDROID, "engine", "src", "main", "resources", "holon", "basic.html")]
+        r = subprocess.run(["node", os.path.join(HERE, "browser", "syntax.js")] + files,
+                           capture_output=True, text=True, env=dict(os.environ, HOLON_ESPRIMA=ESPRIMA))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"all \d+ scripts parse")
 
 
 class ThePageAndTheIcon(unittest.TestCase):
@@ -343,21 +803,52 @@ ADB = _adb() if os.environ.get("HOLON_ANDROID_DEVICE") == "1" else None
 @unittest.skipUnless(ADB and shutil.which("node") and PUPPETEER,
                      "asked for with HOLON_ANDROID_DEVICE=1; needs adb, node, puppeteer-core and one emulator attached")
 class TheAppOnAnEmulator(unittest.TestCase):
-    """The installed debug app where it really runs. It clears the app's data
-    and resizes the screen as it goes, so it is run only when asked for, and
-    device.js itself refuses a real phone."""
+    """The installed debug app where it really runs. These clear the app's data,
+    resize the screen, flip the device's settings, send texts and place calls as
+    they go, so they are run only when asked for, and each refuses a real phone.
 
-    def test_the_app_does_what_the_deck_does(self):
+    Which of the three says anything depends on the emulator: device.js is for a
+    web view that shows the deck's own page (84 or later), old.js for one that
+    does not, hands.js for any."""
+
+    def drive(self, name, held):
         apk = _debug_apk()
         self.assertTrue(apk, "no debug build: run android/build-apk.sh --debug")
         env = dict(os.environ, HOLON_PUPPETEER=PUPPETEER, HOLON_ADB=ADB)
         env.pop("HOLON_PICTURES", None)
-        r = subprocess.run(["node", os.path.join(HERE, "android", "device.js"), apk],
+        r = subprocess.run(["node", os.path.join(HERE, "android", name), apk],
                            capture_output=True, text=True, timeout=1500, env=env)
         if r.returncode == 2:
             self.skipTest(r.stdout.strip().splitlines()[-1] if r.stdout.strip() else "no emulator is attached")
         self.assertEqual(r.returncode, 0, (r.stdout + r.stderr)[-8000:])
-        self.assertRegex(r.stdout, r"all \d+ passed")
+        self.assertRegex(r.stdout, held)
+
+    def web_view(self):
+        """The emulator's web view, as its own number; None when it cannot be told."""
+        r = subprocess.run([ADB, "shell", "dumpsys", "webviewupdate"], capture_output=True, text=True, timeout=60)
+        m = re.search(r"Current WebView package.*?,\s*(\d+)\.", r.stdout)
+        if not m:
+            for name in ("com.google.android.webview", "com.android.webview"):
+                r = subprocess.run([ADB, "shell", "dumpsys", "package", name], capture_output=True, text=True, timeout=60)
+                m = re.search(r"versionName=(\d+)\.", r.stdout)
+                if m:
+                    break
+        return int(m.group(1)) if m else None
+
+    def test_the_app_does_what_the_deck_does(self):
+        seen = self.web_view()
+        if seen is not None and seen < 84:
+            self.skipTest(f"this emulator's web view is {seen}: it is shown the small page (see the old-phone check)")
+        self.drive("device.js", r"all \d+ passed")
+
+    def test_the_app_on_an_old_phone(self):
+        seen = self.web_view()
+        if seen is None or seen >= 84:
+            self.skipTest("this emulator's web view shows the deck's own page: the small page is for one older than 84")
+        self.drive("old.js", r"\d+ of \d+ held \(")
+
+    def test_the_decks_hands_on_the_device(self):
+        self.drive("hands.js", r"\d+ of \d+ held \(")
 
 
 if __name__ == "__main__":

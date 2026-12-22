@@ -105,9 +105,9 @@ object Openai {
     }
 }
 
-class DeskFor(test: String, heard: String? = null) : AutoCloseable {
+class DeskFor(test: String, heard: String? = null, hands: Hands? = null, notices: Notices? = null, watching: () -> Boolean = { true }) : AutoCloseable {
     val dir: File = NioFiles.createTempDirectory("holon-$test").toFile()
-    val platform = DeskPlatform(dir, heard)
+    val platform = DeskPlatform(dir, heard, hands, notices, watching)
     override fun close() { dir.deleteRecursively() }
 }
 
@@ -186,4 +186,57 @@ fun rawStatus(port: Int, request: String): Int = Socket("127.0.0.1", port).use {
     s.getOutputStream().write(request.replace("\n", "\r\n").toByteArray()); s.getOutputStream().flush()
     val line = s.getInputStream().bufferedReader().readLine() ?: ""
     line.split(' ').getOrNull(1)?.toIntOrNull() ?: 0
+}
+
+// ── a stand-in screen, and stand-in notifications ──
+
+fun node(role: String, label: String = "", vararg children: UiNode, value: String = "", hint: String = "", flags: Int = 0, box: Box = Box.NONE) =
+    UiNode(role, label, value, hint, flags, box, children.toList(), handle = label)
+
+/** A screen the test draws, and a record of everything the deck's hands did to it. */
+class FakeHands(var screen: UiScreen) : Hands {
+    val did = CopyOnWriteArrayList<String>()
+    val marks = CopyOnWriteArrayList<String>()
+    @Volatile var why: String? = null
+    @Volatile var touched = false
+    /** What a press does to the screen: given what was done, returns the screen that follows (or null: nothing changes). */
+    @Volatile var then: (String) -> UiScreen? = { null }
+    var refuse = setOf<String>()
+    /** How many looks from now find nothing to read: the moment between two apps. */
+    @Volatile var blind = 0
+
+    override fun unavailable(): String? = why
+    override fun look(): UiScreen {
+        if (blind > 0) { blind--; throw Refused("the screen could not be read just now (it may be off, or locked)") }
+        return screen
+    }
+    private fun done(what: String): Boolean {
+        if (refuse.any { what.startsWith(it) }) return false
+        did.add(what)
+        then(what)?.let { screen = it }
+        return true
+    }
+    override fun act(node: UiNode, what: String, text: String?): Boolean = done(what + " " + node.label + (if (text != null) " = $text" else ""))
+    override fun touch(points: List<Pair<Int, Int>>, ms: Long): Boolean = done("touch " + points.joinToString(" > ") { "${it.first},${it.second}" })
+    override val keys = listOf("back", "home", "recents", "notifications")
+    override fun press(key: String): Boolean = done("press $key")
+    override fun open(name: String): String {
+        if (name.lowercase() == "nothing") throw Refused("no app on this device is called \"$name\"")
+        done("open $name")
+        return name.replaceFirstChar { it.uppercase() }
+    }
+    override fun mark(box: Box?, words: String, ms: Long) { marks.add((box?.toString() ?: "-") + " " + words) }
+    override fun taken(): Boolean = touched
+}
+
+class FakeNotices(var now: List<Notice>) : Notices {
+    val did = CopyOnWriteArrayList<String>()
+    @Volatile var why: String? = null
+    override fun unavailable(): String? = why
+    override fun showing(): List<Notice> = now
+    override fun gone(): List<Notice> = emptyList()
+    override fun open(key: String): Boolean { did.add("open $key"); return true }
+    override fun dismiss(key: String): Boolean { did.add("dismiss $key"); now = now.filter { it.key != key }; return true }
+    override fun answer(key: String, text: String): Boolean { did.add("answer $key = $text"); return true }
+    override fun press(key: String, button: String): Boolean { did.add("press $key $button"); return true }
 }

@@ -3,7 +3,9 @@ package org.holon.deck
 import android.app.Application
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Base64
+import holon.engine.AskWatcher
 import holon.engine.Engine
 import java.security.SecureRandom
 import java.util.concurrent.CountDownLatch
@@ -12,6 +14,7 @@ import kotlin.concurrent.thread
 class HolonApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        OldTrust.install(this)
         Holon.begin(this)
     }
 }
@@ -47,9 +50,65 @@ object Holon {
         this.app = app
         platform = AndroidPlatform(app)
         thread(name = "holon-engine") {
-            made = Engine(platform, PORT, gate)
+            val engine = Engine(platform, PORT, gate)
+            // A step that needs a yes is asked on the deck's page. When the page is not what the person is looking at,
+            // it is asked where they are: over the app in front (the deck's hands can draw there), else in a notification.
+            engine.harness.watch(object : AskWatcher {
+                override fun asked(id: String, tool: String, why: String, pauseMs: Long) {
+                    main.post {
+                        waiting = Waiting(id, tool, why, if (pauseMs > 0) SystemClock.uptimeMillis() + pauseMs else 0)
+                        if (!visible) askAway()
+                    }
+                }
+                override fun settled(id: String) {
+                    main.post {
+                        if (waiting?.id == id) waiting = null
+                        DeckHands.live?.closeCard(id)
+                        DeckService.asked(app, id)
+                    }
+                }
+            })
+            made = engine
             ready.countDown()
         }
+    }
+
+    /** The step that is waiting for a yes, if one is. [until]: when it goes ahead by itself; 0 when it waits to be answered. */
+    private class Waiting(val id: String, val tool: String, val why: String, val until: Long)
+    private var waiting: Waiting? = null            // the main thread's
+
+    /** Put the waiting question where the person is, when that is not the deck's page. */
+    private fun askAway() {
+        val w = waiting ?: return
+        val left = if (w.until > 0) maxOf(1000, w.until - SystemClock.uptimeMillis()) else 0
+        val hands = DeckHands.live
+        if (hands != null && hands.seen() && hands.ask(w.id, w.tool, w.why, left)) return
+        DeckService.ask(app, w.id, w.why, left)
+    }
+
+    /**
+     * The window came to the front, or went behind something. A question that is
+     * waiting follows the person: on the page while the page is what they see,
+     * over the other app (or in a notification) once it is not.
+     */
+    fun shown(on: Boolean) {
+        visible = on
+        main.post {
+            if (on) DeckService.heard(app)
+            val w = waiting ?: return@post
+            if (on) { DeckHands.live?.closeCard(w.id); DeckService.asked(app, w.id) } else askAway()
+        }
+    }
+
+    /** The person's answer to a step that asked, given somewhere other than the page. */
+    fun answer(id: String, yes: Boolean) {
+        main.post { DeckHands.live?.closeCard(id) }
+        thread(name = "holon-answer") { made?.harness?.answer(id, yes) }
+    }
+
+    /** Stop the turn under way (and only that: a model on this device, or a download, goes on). */
+    fun stopTurns() {
+        thread(name = "holon-stop") { made?.harness?.stopAll() }
     }
 
     /** The engine, waited for if it is still starting. Not for the main thread; use [whenReady] there. */

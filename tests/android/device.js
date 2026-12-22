@@ -71,7 +71,7 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
   const undo = [];
   const done = async () => {
     for (const u of undo.reverse()) { try { u(); } catch { /* the device has gone: nothing to put back */ } }
-    if (browser) await browser.disconnect().catch(() => {});
+    if (browser) await Promise.resolve().then(() => browser.disconnect()).catch(() => {});     // an older driver hands back nothing to wait on
     if (mind) mind.close();
   };
   try {
@@ -134,7 +134,53 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
     const sideways = () => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
     const wait = (fn, ms, ...args) => p.waitForFunction(fn, { timeout: ms || 10000, polling: 150 }, ...args);
     const until = (want, ms) => wait((w) => document.body.dataset.presence === w, ms || 15000, want);
-    const tap = async (sel) => { const n = await p.$(sel); await n.tap(); await sleep(150); };
+    // A tap. Over the debugging door where the web view takes a touch from it. An older one (91, for one) accepts
+    // the touch and does nothing with it: there the tap is a real touch through Android, at the same place.
+    let doorTouches = null;                 // not known until the first tap
+    const windowAt = () => new Promise((done, fail) => {
+      http.get("http://127.0.0.1:" + door + "/json", (res) => {
+        let body = ""; res.on("data", (d) => { body += d; }); res.on("end", () => {
+          try {
+            const mine = JSON.parse(body).filter((t) => t.type === "page" && t.url.indexOf(base) === 0)
+              .map((t) => { try { return JSON.parse(t.description); } catch { return null; } }).filter((d) => d && d.attached && d.width > 0);
+            if (!mine.length) throw new Error("the web view does not say where its window is");
+            done({ x: mine[0].screenX, y: mine[0].screenY, w: mine[0].width, h: mine[0].height });
+          } catch (e) { fail(e); }
+        });
+      }).on("error", fail);
+    });
+    const watch = () => p.evaluate(() => {
+      window.__touched = false;
+      if (!window.__touchWatch) { window.__touchWatch = true; window.addEventListener("touchstart", () => { window.__touched = true; }, true); }
+    });
+    // Did the page feel it? (A page that has since been left for another felt it: that is why it was left.)
+    const landed = () => p.evaluate(() => (window.__touchWatch ? window.__touched === true : true)).catch(() => true);
+    const tap = async (sel) => {
+      if (doorTouches !== false) {
+        const n = await p.$(sel);
+        if (doorTouches === null) await watch();
+        await n.tap();
+        if (doorTouches === null) { await sleep(200); doorTouches = await landed(); }
+      }
+      if (doorTouches === false) {
+        // A real touch can be refused: Android drops one that falls under another app's toast. Tried again until it lands.
+        for (let i = 0; i < 4; i++) {
+          await watch();
+          const at = await p.evaluate((s) => {
+            const n = document.querySelector(s);
+            if (n.scrollIntoViewIfNeeded) n.scrollIntoViewIfNeeded(true);
+            const r = n.getBoundingClientRect();
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2, by: window.devicePixelRatio };
+          }, sel);
+          const w = await windowAt();
+          adb("shell", "input", "tap", String(Math.round(w.x + at.x * at.by)), String(Math.round(w.y + at.y * at.by)));
+          await sleep(300);
+          if (await landed()) break;
+          await sleep(1200);
+        }
+      }
+      await sleep(150);
+    };
     const key = (code) => { adb("shell", "input", "keyevent", String(code)); };
     const BACK = 4, HOME = 3;
     // The keyboard is up while the page is much shorter than it was; the back key puts it away (and does nothing else then).
@@ -171,7 +217,13 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
       }
       const began = Date.now();
       while (mind.results.length <= had) { if (Date.now() - began > (o.ms || 45000)) return "(no result came)"; await sleep(100); }
-      if (o.away) { await sleep(700); await o.away(); await backToDeck(); }
+      if (o.away) {
+        // The other app takes a moment to come up, and a long one on a slow device. (A step that failed opens nothing.)
+        const failed = /^Error/.test(String(mind.results[mind.results.length - 1]));
+        await sleep(700);
+        for (let i = 0; i < 24 && !failed && front() === PKG; i++) await sleep(250);
+        await o.away(); await backToDeck();
+      }
       await until("listening", 20000).catch(() => {});
       return mind.results[mind.results.length - 1];
     };
@@ -266,7 +318,10 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
     if (carried) {
       await p.evaluate(() => document.getElementById("local").scrollIntoView({ block: "start" }));
       const offers = await p.$$eval("#l-presets button", (all) => all.map((b) => b.textContent));
-      check("it names models that fit this device's memory, and has fetched none", offers.length >= 1 && (await p.$$("#l-models li.wide")).length === 0, offers);
+      // A device with little memory (2 GB, say) is offered none, and the page says so with the figure.
+      const none = await p.$eval("#l-none", (n) => n.hidden ? "" : n.textContent);
+      check("it names models that fit this device's memory, or says that none does, and has fetched none",
+            (offers.length >= 1 ? none === "" : /None of the models .* fits this device's memory [(][0-9]/.test(none)) && (await p.$$("#l-models li.wide")).length === 0, [offers, none]);
       picture("connections-local");
       await p.evaluate(() => window.scrollTo(0, 0));
     }
@@ -464,12 +519,20 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
       ];
       for (const [name, w, h, d] of screens) {
         sh("wm size " + w + "x" + h); sh("wm density " + d);
-        const want = Math.round(w / (d / 160));
-        let got = await size();
-        for (let i = 0; i < 40 && Math.abs(got.w - want) > 3; i++) { await sleep(250); got = await size(); }
+        // What Android gives the app's window is the screen less what it keeps for itself at the sides: nothing on a
+        // phone steered by gestures, a strip for the three buttons and for the camera's hole on an older one held sideways.
+        const whole = Math.round(w / (d / 160));
+        let want = whole, got = await size();
+        for (let i = 0; i < 40; i++) {
+          await sleep(250);
+          got = await size();
+          try { want = Math.round((await windowAt()).w / (d / 160)); } catch { want = whole; }
+          if (Math.abs(got.w - want) <= 3 && want >= whole * 0.75) break;
+        }
         await sleep(900);
         if (front() !== PKG) { toFront(); await sleep(800); }
-        check(name + ": Android gives the page " + want + " wide, and the page takes it", Math.abs(got.w - want) <= 3, [got, want]);
+        check(name + ": Android gives the page " + want + " wide (of a screen " + whole + " wide), and the page takes it",
+              Math.abs(got.w - want) <= 3 && want >= whole * 0.75, [got, want, whole]);
         await layout(name + ": ");
         check(name + ": the conversation is still there", /echo: hello from a phone/.test(await p.$eval("#log", (n) => n.textContent)));
       }

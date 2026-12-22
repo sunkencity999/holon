@@ -1,6 +1,7 @@
 package org.holon.deck
 
 import android.annotation.SuppressLint
+import android.annotation.TargetApi
 import android.app.Application
 import android.net.Uri
 import android.net.http.SslError
@@ -50,7 +51,11 @@ import kotlin.concurrent.thread
  * and another when it is loaded is not caught here. The deck's own server
  * does not depend on this check: it answers nothing without its key, and the
  * key is not something another site's page is given.
+ *
+ * Only on Android 7 and later (the platform makes one only there): that is the
+ * first Android on which a page's background script can be kept from the network.
  */
+@TargetApi(24)
 class PageRenderer(private val app: Application) : Renderer {
     private val one = Semaphore(1, true)
     @Volatile private var prepared = false
