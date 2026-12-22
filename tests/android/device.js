@@ -239,9 +239,20 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
     check("the box is not given the keyboard unasked", await p.evaluate(() => document.activeElement !== document.getElementById("box")));
     // A fresh install has nothing to think with: the page says so, and shows the way.
     await wait(() => !!window.holon.identity, 10000).catch(() => {});
-    const first = await p.evaluate(() => ({ mark: document.body.hasAttribute("data-unwired"), hint: document.getElementById("talkhint").textContent,
-      door: getComputedStyle(document.getElementById("door")).animationName }));
-    check("a fresh install says that no mind is wired, and marks the way to the connections", first.mark && /no mind is wired yet/.test(first.hint) && first.door !== "none", first);
+    const first = await p.evaluate(() => {
+      const door = document.getElementById("door"), style = getComputedStyle(door);
+      const settings = getComputedStyle(document.getElementById("talkset"));
+      return {
+        mark: document.body.hasAttribute("data-unwired"), hint: document.getElementById("talkhint").textContent,
+        visible: door.getBoundingClientRect().width > 0 && style.visibility === "visible",
+        highlighted: style.color !== settings.color && style.borderTopColor !== settings.borderTopColor,
+        reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, animation: style.animationName
+      };
+    });
+    // Android's animation scale can request reduced motion. The highlight must survive either way.
+    check("a fresh install says that no mind is wired, and marks the way to the connections",
+      first.mark && /no mind is wired yet/.test(first.hint) && first.visible && first.highlighted &&
+      (first.reduced ? first.animation === "none" : first.animation === "yk-blink"), first);
     picture("phone-first-start");
     const outside = adb("forward", "tcp:0", "tcp:" + new URL(base).port).trim();
     undo.push(() => adb("forward", "--remove", "tcp:" + outside));
