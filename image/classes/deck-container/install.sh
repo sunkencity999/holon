@@ -777,6 +777,21 @@ node_hint() {
     *)                                    echo "https://nodejs.org (version 18 or newer)" ;;
   esac
 }
+# On a Linux desktop two more things lean on packages the system may not
+# carry: the "working" indicator drawn while the agent operates the screen,
+# and the return to Holon when it is done. desktop-deps.sh knows them by
+# this distribution's names; they are installed further down, and the desktop
+# is shared with or without them.
+DEPS="$HERE/desktop-deps.sh" DEPS_PLAN=""
+if [[ "$DESKTOP" == "on" && "$BODY_OS" == "linux" && -f "$DEPS" ]]; then
+  if bash "$DEPS" >/dev/null 2>&1; then
+    DEPS_PLAN="shown while the agent works; Holon comes back to the front after"
+  elif deps_cmd=$(bash "$DEPS" --command 2>/dev/null); then
+    DEPS_PLAN="what it and the return to Holon need gets installed:  $deps_cmd"
+  else
+    DEPS_PLAN="$({ bash "$DEPS" 2>/dev/null || true; } | sed -n 1p) — see docs/DESKTOP.md"
+  fi
+fi
 if [[ ( "$DESKTOP" == "on" || "$DESKTOP" == "windows" ) && "$REACH" != "127.0.0.1" ]]; then
   warn ""
   warn "⚠ --desktop, with the harness published on $REACH:$PORT:"
@@ -839,7 +854,8 @@ if [[ $DRY_RUN -eq 1 ]]; then
   echo "  harness:   $BIND:$PORT${BIND_ALSO:+ and $BIND_ALSO:$PORT}      ambient: 127.0.0.1:$AMBIENT"
   echo "  look:      $THEME"
   case "$DESKTOP" in
-    on)      echo "  desktop:   this computer's, through PRE's host bridge (Node.js $NODE_VER, started at login)$DESKTOP_NOTE" ;;
+    on)      echo "  desktop:   this computer's, through PRE's host bridge (Node.js $NODE_VER, started at login)$DESKTOP_NOTE"
+             [[ -z "$DEPS_PLAN" ]] || echo "  indicator: $DEPS_PLAN" ;;
     windows) echo "  desktop:   Windows', through PRE's host bridge — started by you on the Windows side (the steps are printed at the end)" ;;
     blocked) echo "  desktop:   not shared — $DESKTOP_WHY. The helper needs Node.js 18 or newer:  $(node_hint)" ;;
     *)       if [[ $DESKTOP_REMOVE -eq 1 ]]; then echo "  desktop:   not shared — the helper and its token will be removed"
@@ -1074,6 +1090,15 @@ if [[ "$DESKTOP" == windows ]] && command -v node.exe >/dev/null && command -v w
     desktop_attached=1
   fi
 fi
+deps_said=""
+if [[ "$DESKTOP" == "on" && "$BODY_OS" == "linux" && -f "$DEPS" ]] && ! bash "$DEPS" >/dev/null 2>&1; then
+  say "the desktop: installing what the working indicator and the return to Holon need ..."
+  if deps_cmd=$(bash "$DEPS" --command 2>/dev/null); then say "  $deps_cmd"; fi
+  # sudo asks for its password on the terminal itself; the rest goes to a log.
+  if ! bash "$DEPS" --install > "$BUILD/desktop-deps.log" 2>&1; then
+    deps_said=$(bash "$DEPS" 2>&1 || true)
+  fi
+fi
 if [[ "$DESKTOP" == "on" ]]; then
   say "sharing this computer's desktop with the deck ..."
   if ! "$NODE_BIN" "$HELPER" --install --url "http://127.0.0.1:$PORT" --token-file "$DESKTOP_TOKEN" > "$BUILD/desktop-install.log" 2>&1; then
@@ -1233,6 +1258,15 @@ if [[ "$DESKTOP" == "on" && ( -z "$desktop_attached" || -z "$desktop_ready" ) ]]
   fi
   printf '%s\n' "$desktop_said" | sed 's/^/    /' >&2
   warn "  Check again any time:  $REPO_ROOT/holon desktop"
+fi
+if [[ -n "$deps_said" ]]; then
+  warn "the desktop: the agent can work this screen, and two courtesies are not complete —"
+  warn "the indicator that shows while it does, and the return to Holon when it is done."
+  printf '%s\n' "$deps_said" | sed 's/^/    /' >&2
+  warn "  What was tried:  $BUILD/desktop-deps.log"
+  warn "  Afterwards:  $REPO_ROOT/holon doctor"
+fi
+if [[ "$DESKTOP" == "on" ]]; then :
 elif [[ "$DESKTOP" == "windows" && -z "$desktop_attached" ]]; then
   win_helper=$(wslpath -w "$HELPER" 2>/dev/null || echo "$HELPER")
   win_token=$(wslpath -w "$DESKTOP_TOKEN" 2>/dev/null || echo "$DESKTOP_TOKEN")

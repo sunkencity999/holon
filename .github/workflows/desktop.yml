@@ -40,6 +40,35 @@ jobs:
           node-version: 22
       - run: /bin/bash --version
       - run: python3 -m unittest discover -v -s tests -p test_launcher.py
+      # What a Linux desktop needs for the working indicator: the installer's
+      # plan for it, and desktop-deps.sh against stand-in package managers.
+      - run: >
+          python3 -m unittest -v tests.test_container
+          -k working_indicator -k desktops_packages -k password_is_never -k does_not_know
+      - run: if command -v shellcheck >/dev/null; then shellcheck -S warning image/classes/deck-container/desktop-deps.sh; fi
+
+  # The same script for real, as root in each family of distribution it knows
+  # by name: it installs what it names, and then finds nothing missing.
+  linux-packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:stable-slim", "ubuntu:24.04", "fedora:latest", "archlinux:latest"]
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: A fresh Arch image has no package lists yet
+        if: startsWith(matrix.image, 'archlinux')
+        run: pacman -Sy --noconfirm
+      - name: Something is missing to begin with
+        run: |
+          if bash image/classes/deck-container/desktop-deps.sh; then
+            echo "expected a bare image to lack the packages"; exit 1
+          fi
+      - run: bash image/classes/deck-container/desktop-deps.sh --install
+      - run: bash image/classes/deck-container/desktop-deps.sh
 
   # "Holon is working" on the screen, and the way back when a turn is done:
   # each system's own helper is started for real (Linux under Xvfb). Nobody

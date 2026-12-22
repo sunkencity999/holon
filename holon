@@ -107,12 +107,15 @@ holon doctor <client options>  only the mind check, against a harness elsewhere
                                (--url, --token …: see holon talk --help)
 
 Checks the deck on this machine, one line each: the programs it needs, that
-it was built, Docker, the dashboard, PRE, its ears, the companion's packages
-and the desktop's Stop latch. Then it sends a real message through the mind.
+it was built, Docker, the dashboard, PRE, its ears, the companion's packages,
+the desktop's Stop latch and, on a Linux desktop, what the working indicator
+needs. Then it sends a real message through the mind.
 
   --fix     repair what can be repaired: start Docker Desktop (on a Mac),
             start or restart the deck's containers, reinstall the companion's
-            packages. It never arms desktop actions: that is `holon resume`.
+            packages, install what the working indicator needs on Linux when
+            that takes no password (otherwise it prints the command). It
+            never arms desktop actions: that is `holon resume`.
   --quick   skip the message through the mind
 
 Exit: 0 nothing is wrong (or all of it was repaired), 1 something still is,
@@ -608,6 +611,22 @@ compose() { (cd "$BUILD" && docker compose "$@") >/dev/null 2>&1; }
 # PRE, where this machine reaches it. Any HTTP answer counts: a harness that
 # asks for a login is up.
 PRE_BASE=""
+# On a Linux desktop the working indicator and the return to Holon lean on
+# packages the system may not carry (desktop-deps.sh knows them by name). The
+# agent works the screen without them, so a gap is a warning. --fix installs
+# them only when that takes no password: the doctor asks nothing.
+DEPS="${HOLON_DESKTOP_DEPS:-$ROOT/image/classes/deck-container/desktop-deps.sh}"
+indicator() {
+  local said
+  if said=$(bash "$DEPS" 2>&1); then
+    row ok indicator "shown while the agent works; Holon comes back to the front after"
+  elif [[ $FIX -eq 1 ]] && bash "$DEPS" --install --no-prompt >/dev/null 2>&1; then
+    fixed indicator "installed what the working indicator and the return to Holon needed"
+  else
+    warn indicator "$(printf '%s\n' "$said" | sed -n 1p)" "$(printf '%s\n' "$said" | sed -n 2p)"
+  fi
+}
+
 harness_answers() {
   local code
   code="$(curl -s -m 3 -o /dev/null -w '%{http_code}' "$PRE_BASE/api/health" 2>/dev/null || true)"
@@ -749,6 +768,9 @@ doctor() {
         row ok desktop "desktop actions are armed"
       else
         warn desktop "desktop actions are paused" "holon resume arms them again (the doctor never does)"
+      fi
+      if [[ "$(env_of HOLON_DESKTOP off)" == on && "$OS" == Linux && -z "${WSL_DISTRO_NAME:-}" && -f "$DEPS" ]]; then
+        indicator
       fi ;;
     *) row - desktop "not shared with the deck" ;;
   esac

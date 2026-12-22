@@ -235,6 +235,122 @@ class Installer(unittest.TestCase):
         code, plan, out = self.plan("--lan")
         self.assertNotIn("keyboard and pointer", out)
 
+    # -- what a Linux desktop needs for the working indicator and the return --
+
+    def fake_probe(self, missing):
+        """A stand-in for looking at this machine's packages."""
+        path = os.path.join(self.tmp, "probe")
+        with open(path, "w") as f:
+            f.write(f'#!/bin/sh\necho "{missing}"\n')
+        os.chmod(path, 0o755)
+        return {"HOLON_PRESENCE_PROBE": path, "HOLON_HOST_ROOT": "0"}
+
+    def test_on_linux_the_plan_names_what_the_working_indicator_needs(self):
+        linux = {**LINUX_PC, **self.fake_node()}
+        code, plan, out = self.plan("--desktop", env={**linux, "HOLON_HOST_DISTRO": "ubuntu",
+                                                      **self.fake_probe("indicator return")})
+        self.assertEqual((code, plan["desktop"]), (0, "on"), out)
+        self.assertIn("indicator: what it and the return to Holon need gets installed:  "
+                      "sudo apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-3.0 wmctrl", out)
+        # Only what is missing, in the words of the distribution it is.
+        code, plan, out = self.plan("--desktop", env={**linux, "HOLON_HOST_DISTRO": "fedora",
+                                                      **self.fake_probe("return")})
+        self.assertIn("sudo dnf install -y wmctrl", out)
+        self.assertNotIn("python3-gobject", out)
+        code, plan, out = self.plan("--desktop", env={**linux, "HOLON_HOST_DISTRO": "arch",
+                                                      **self.fake_probe("indicator")})
+        self.assertIn("sudo pacman -S --needed --noconfirm python-gobject python-cairo gtk3", out)
+        # Nothing missing: nothing to install.
+        code, plan, out = self.plan("--desktop", env={**linux, "HOLON_HOST_DISTRO": "ubuntu",
+                                                      **self.fake_probe("")})
+        self.assertIn("indicator: shown while the agent works", out)
+        self.assertNotIn("apt-get", out)
+        # A distribution it does not know is told plainly, and the desktop is still shared.
+        code, plan, out = self.plan("--desktop", env={**linux, "HOLON_HOST_DISTRO": "void",
+                                                      **self.fake_probe("indicator return")})
+        self.assertEqual((code, plan["desktop"]), (0, "on"), out)
+        self.assertIn("indicator: not installed: the working indicator", out)
+        self.assertIn("docs/DESKTOP.md", out)
+        # A Mac draws its own; an unshared desktop needs none of it.
+        code, plan, out = self.plan("--desktop", env={**self.fake_node(), **self.fake_probe("indicator")})
+        self.assertNotIn("indicator:", out)
+        code, plan, out = self.plan(env={**LINUX_PC, **self.fake_probe("indicator")})
+        self.assertNotIn("indicator:", out)
+
+    def deps(self, *args, missing="indicator return", sudo="works", root="0", distro="ubuntu"):
+        """desktop-deps.sh on a machine of our own: a package manager that
+        writes down what it was asked and then has the packages, a sudo that
+        does or does not need a password."""
+        bindir = os.path.join(self.tmp, "bin")
+        os.makedirs(bindir, exist_ok=True)
+        state = os.path.join(self.tmp, "missing")
+        log = os.path.join(self.tmp, "ran")
+        if not os.path.exists(state):
+            with open(state, "w") as f:
+                f.write(missing)
+
+        def put(name, body):
+            path = os.path.join(bindir, name)
+            with open(path, "w") as f:
+                f.write("#!/bin/sh\n" + body)
+            os.chmod(path, 0o755)
+            return path
+
+        probe = put("probe", f'cat "{state}"\n')
+        for pm in ("apt-get", "dnf", "pacman"):
+            put(pm, f'echo "{pm} $*" >> "{log}"\n: > "{state}"\n')
+        fake_sudo = put("sudo", f'echo "sudo $*" >> "{log}"\n'
+                        + ('[ "$1" = -n ] && shift\nexec "$@"\n' if sudo == "works" else 'exit 1\n'))
+        env = {"PATH": bindir + os.pathsep + os.environ["PATH"], "HOLON_PRESENCE_PROBE": probe,
+               "HOLON_HOST_ROOT": root, "HOLON_HOST_DISTRO": distro,
+               "HOLON_SUDO": fake_sudo if sudo != "absent" else os.path.join(self.tmp, "no-sudo")}
+        r = subprocess.run([BASH, os.path.join(CLASS, "desktop-deps.sh"), *args], capture_output=True,
+                           text=True, env=env, stdin=subprocess.DEVNULL, timeout=30)
+        ran = []
+        if os.path.exists(log):
+            with open(log) as f:
+                ran = f.read().splitlines()
+        return r.returncode, r.stdout + r.stderr, ran
+
+    def test_the_desktops_packages_are_installed_through_sudo_and_then_looked_for_again(self):
+        code, out, ran = self.deps()
+        self.assertEqual(code, 1, out)
+        self.assertIn("not installed: the working indicator", out)
+        self.assertIn("install:  sudo apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-3.0 wmctrl", out)
+        self.assertEqual(ran, [])                                       # asking installs nothing
+        code, out, ran = self.deps("--install")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(ran[-2:], ["sudo -n apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-3.0 wmctrl",
+                                    "apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-3.0 wmctrl"])
+        code, out, ran = self.deps()
+        self.assertEqual(code, 0, out)
+        self.assertIn("have what they need", out)
+
+    def test_root_needs_no_sudo_for_the_desktops_packages(self):
+        code, out, ran = self.deps("--install", root="1", distro="fedora", missing="return")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(ran, ["dnf install -y wmctrl"])
+
+    def test_a_password_is_never_asked_for_where_nobody_can_type_one(self):
+        # No terminal here (stdin is /dev/null), and sudo wants a password.
+        for args in (("--install",), ("--install", "--no-prompt")):
+            code, out, ran = self.deps(*args, sudo="needs a password")
+            self.assertEqual(code, 1, out)
+            self.assertIn("Run it yourself:  sudo apt-get install -y", out)
+            self.assertEqual(set(ran), {"sudo -n true"})                # asked whether it could, and no more
+        code, out, ran = self.deps("--install", sudo="absent")
+        self.assertEqual(code, 1, out)
+        self.assertIn("sudo is not here", out)
+
+    def test_a_distribution_it_does_not_know_is_told_what_is_needed(self):
+        code, out, ran = self.deps("--install", distro="void")
+        self.assertEqual(code, 1, out)
+        self.assertIn("wmctrl or xdotool", out)
+        self.assertIn("package manager", out)
+        self.assertEqual(ran, [])
+        code, out, ran = self.deps("--command", distro="void")
+        self.assertEqual((code, out), (1, ""))
+
     def test_under_wsl_the_helper_belongs_on_the_windows_side(self):
         code, plan, out = self.plan("--desktop", env={**LINUX_PC, "HOLON_HOST_OS": "WSL", **self.fake_node()})
         self.assertEqual(code, 0, out)
@@ -924,6 +1040,7 @@ class Compose(unittest.TestCase):
 
 class Scripts(unittest.TestCase):
     SCRIPTS = [os.path.join(CLASS, "install.sh"), os.path.join(CLASS, "entrypoint.sh"),
+               os.path.join(CLASS, "desktop-deps.sh"),
                os.path.join(ROOT, "image", "build.sh")]
 
     def test_scripts_parse_under_the_oldest_bash_we_support(self):

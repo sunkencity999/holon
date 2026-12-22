@@ -64,7 +64,9 @@ class Launcher(unittest.TestCase):
                               f'#!/bin/sh\nprintf "%s\\n" "$@" > "{self.asked}.tmp" && mv "{self.asked}.tmp" "{self.asked}"\n')
         self.env = {"PATH": os.environ["PATH"], "HOME": self.tmp, "HOLON_CLASS_DIR": self.cls,
                     "HOLON_HOME": self.home, "HOLON_BROWSER": self.browser, "AMBIENT_PORT": str(self.port),
-                    "HOLON_WAIT": "15"}
+                    "HOLON_WAIT": "15",
+                    # Never this machine's own packages (or its sudo): see deps().
+                    "HOLON_DESKTOP_DEPS": os.path.join(self.tmp, "no-desktop-deps.sh")}
 
     def built(self):
         """As the installer leaves it: a build directory that names the port."""
@@ -703,6 +705,54 @@ class Launcher(unittest.TestCase):
         self.assertEqual(os.listdir(os.path.dirname(gate)), ["desktop-gate.json"])   # nothing left beside it
         self.assertRegex(self.run_it("doctor", "--quick", **env).stdout, r"ok\s+desktop")
         self.assertIn("were not paused", self.run_it("resume", **env).stdout)
+
+    def deps(self, missing=True, installs=True):
+        """A stand-in desktop-deps.sh: says what is missing, and writes down
+        that it was asked to install."""
+        asked = os.path.join(self.tmp, "deps.asked")
+        here = os.path.join(self.tmp, "deps.here")
+        if not missing:
+            open(here, "w").close()
+        path = script(os.path.join(self.tmp, "desktop-deps.sh"),
+                      "#!/bin/sh\n"
+                      f'if [ "$1" = --install ]; then echo "$*" >> "{asked}"; '
+                      + (f': > "{here}"; exit 0; fi\n' if installs else "exit 1; fi\n")
+                      + f'[ -e "{here}" ] && {{ echo "all here"; exit 0; }}\n'
+                      'echo "not installed: the return to Holon (wmctrl or xdotool)"\n'
+                      'echo "install:  sudo apt-get install -y wmctrl"\nexit 1\n')
+        return asked, {"HOLON_DESKTOP_DEPS": path, "HOLON_OS": "Linux"}
+
+    def test_on_linux_the_doctor_looks_after_what_the_working_indicator_needs(self):
+        self.built()
+        self.harness()
+        self.deck()
+        with open(os.path.join(self.build, ".env"), "a") as f:
+            f.write("HOLON_DESKTOP=on\n")
+        _, env = self.docker(starts_deck=False)
+        env = self.doctor_env(env)
+        # Missing: a warning that names the command, and nothing is installed unasked.
+        asked, deps = self.deps()
+        r = self.run_it("doctor", "--quick", **env, **deps)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"warn\s+indicator\s+not installed: the return to Holon")
+        self.assertIn("sudo apt-get install -y wmctrl", r.stdout)
+        self.assertFalse(os.path.exists(asked))
+        # --fix installs, and never in a way that could ask for a password.
+        r = self.run_it("doctor", "--fix", "--quick", **env, **deps)
+        self.assertRegex(r.stdout, r"fixed\s+indicator")
+        with open(asked) as f:
+            self.assertEqual(f.read().split(), ["--install", "--no-prompt"])
+        self.assertRegex(self.run_it("doctor", "--quick", **env, **deps).stdout, r"ok\s+indicator")
+        # An install that cannot be done stays a warning with the command.
+        os.remove(os.path.join(self.tmp, "deps.here"))
+        _, deps = self.deps(installs=False)
+        r = self.run_it("doctor", "--fix", "--quick", **env, **deps)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"warn\s+indicator")
+        self.assertIn("sudo apt-get install -y wmctrl", r.stdout)
+        # A Mac has its own indicator and needs none of this.
+        r = self.run_it("doctor", "--quick", **env, **dict(deps, HOLON_OS="Darwin"))
+        self.assertNotIn("indicator", r.stdout)
 
     def test_it_is_found_through_a_link(self):
         # The expected way onto the PATH: a link in ~/bin.
