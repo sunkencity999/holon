@@ -21,7 +21,9 @@ another machine, is still there: [`docs/ANDROID.md`](../docs/ANDROID.md).
 
 ## Put it on a device
 
-Build it (below), or take a built `holon-deck-<version>.apk`, then either:
+Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.0.0/holon-deck-1.0.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.0.0/holon-deck-1.0.0-lite.apk) for other processors. The [Android 1.0.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.0.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
+
+To install the download or a build of your own, choose either method below.
 
 - copy the file to the device and open it there. Android asks once whether the app
   you opened it from (Files, a browser) may install apps; allow it, then install; or

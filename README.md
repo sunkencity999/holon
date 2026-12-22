@@ -203,7 +203,11 @@ It speaks the harness's WebSocket protocol directly. Replies stream as text; too
 
 ## On Android — the deck as an app
 
-[Android 1.0 features, pairing, upgrades and recovery](android/V1.md)
+**[Download Android 1.0.0](https://github.com/sunkencity999/holon/releases/download/android-v1.0.0/holon-deck-1.0.0.apk)** · [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.0.0/holon-deck-1.0.0-lite.apk) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/android-v1.0.0/SHA256SUMS-1.0.0) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/android-v1.0.0)
+
+Choose the full APK for ARM64 phones or Lite for other processors. Save any unsent draft before upgrading. Open the APK and choose **Update** to keep your data. If Android reports a signing conflict, keep the installed app and use an update from the same signer.
+
+[Features, pairing, upgrades and recovery](android/V1.md)
 
 A phone or a tablet can be a deck by itself. `android/` builds one file to put on the device (sideloaded; no store): the same page in the same look, arranged for a small screen, with a harness written for Android inside it, since PRE itself does not run there.
 
@@ -214,9 +218,9 @@ android/install-apk.sh           # only that; it says what is in the way when th
 android/install-apk.sh --powers  # and switch on its hands and permissions over the cable
 ```
 
-Wire it, on its connections page, to a model on a computer of yours (LM Studio, Ollama, llama.cpp), to a service you hold a key for (OpenAI-style, Azure, Anthropic), or to a small model that runs on the device itself. It carries the turn loop with approvals, conversations, memory, web search and a page reader with a real browser, files in its own folder, the device's speech recognition, and the phone itself: once you switch on its hands in Android's accessibility settings it sees and operates your other apps (a ring where it is about to press, a strip to stop it and touch takeover between steps), reads and answers notifications, sends a text and places a call after showing you each. It knows what it is: asked how it is set up, why something is not possible or how it works, it reads its own settings and the source it was built from, which the app carries (it can change a setting of its own after a yes, and never make itself less careful). It installs from Android 5.0, so a phone from 2015 is a deck too; one whose web view was never updated gets a smaller page with the same harness behind it. It does not carry PRE's schedules, RAG, sub-agents, Deep Research or cloud integrations. What is in it, how to build and check it, and what has been run (emulators of six Android versions, 5.0 to 16; one real phone, installed and started only): [`android/README.md`](android/README.md).
+Wire it, on its connections page, to a model on a computer of yours (LM Studio, Ollama, llama.cpp), to a service you hold a key for (OpenAI-style, Azure, Anthropic), or to a small model that runs on the device itself. It carries the turn loop with approvals, conversations, memory, web search and a page reader with a real browser, files in its own folder, the device's speech recognition, and the phone itself: once you switch on its hands in Android's accessibility settings it sees and operates your other apps (a ring where it is about to press, a strip to stop it and touch takeover between steps), reads and answers notifications, sends a text and places a call after showing you each. It knows what it is: asked how it is set up, why something is not possible or how it works, it reads its own settings and the source it was built from, which the app carries (it can change a setting of its own after a yes, and never make itself less careful). It installs from Android 5.0, so a phone from 2015 is a deck too; one whose web view was never updated gets a smaller page with the same harness behind it. It does not carry PRE's schedules, RAG, sub-agents, Deep Research or cloud integrations. What is in it, how to build and check it, and what has been run (emulators of six Android versions, 5.0 to 16; an in-place upgrade and offline checks on a Samsung phone): [`android/README.md`](android/README.md).
 
-The [Android review and roadmap](docs/android-review/README.md) covers interruption issues in 0.3.0, desktop parity, and a proposed offline field workflow. It includes a [local interactive prototype](docs/android-review/field-log.html).
+The [Android review and roadmap](docs/android-review/README.md) covers interruption issues in 0.3.0, desktop parity, and the offline field workflow. It includes a [local interactive prototype](docs/android-review/field-log.html).
 
 ## Tests
 

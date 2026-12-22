@@ -26,6 +26,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 out="$here/../app/src/main/jniLibs/$ABI/libllama-server.so"
 work="${HOLON_LLAMA_WORK:-$HOME/.holon/android/llama}"
 stamp="$here/.built-$ABI"
+build_id="$TAG-$SUM-relative-paths-v1"
 
 say()  { printf '  %s\n' "$*"; }
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -40,7 +41,7 @@ for arg in "$@"; do
     esac
 done
 
-if [ "$force" = 0 ] && [ -f "$out" ] && [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$TAG" ]; then
+if [ "$force" = 0 ] && [ -f "$out" ] && [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$build_id" ]; then
     say "llama.cpp $TAG is already built: $out"
     exit 0
 fi
@@ -92,10 +93,13 @@ fi
 # file and a port, and speaks to this device alone), and OpenMP (not part of the NDK's
 # stable set; llama.cpp's own threads do the work).
 say "configuring (NDK $(basename "$ndk"), $ABI, $API)"
+# Strip the builder's local source path from __FILE__ in diagnostic strings.
+map_source="-ffile-prefix-map=\"$src\"=llama.cpp"
 "$cmake_bin" -S "$src" -B "$build" -G Ninja \
     -DCMAKE_MAKE_PROGRAM="$ninja_bin" \
     -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI="$ABI" -DANDROID_PLATFORM="$API" \
+    -DCMAKE_C_FLAGS="$map_source" -DCMAKE_CXX_FLAGS="$map_source" \
     -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
     -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_LLAMAFILE=OFF \
     -DLLAMA_OPENSSL=OFF -DLLAMA_SUBPROCESS=OFF \
@@ -115,5 +119,5 @@ mkdir -p "$(dirname "$out")"
 strip_bin="$(ls "$ndk"/toolchains/llvm/prebuilt/*/bin/llvm-strip 2>/dev/null | head -1)"
 if [ -n "$strip_bin" ]; then "$strip_bin" --strip-unneeded -o "$out" "$made"; else cp "$made" "$out"; fi
 chmod 755 "$out"
-printf '%s' "$TAG" > "$stamp"
+printf '%s' "$build_id" > "$stamp"
 say "built: $out ($(( $(wc -c < "$out") / 1048576 )) MB, llama.cpp $TAG)"

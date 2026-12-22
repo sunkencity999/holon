@@ -7,6 +7,8 @@
 Android can't be a `deck-container`: there is no Docker to stand the containers on.
 There are two ways for it to be a deck anyway.
 
+[Download Holon for Android 1.0.0](https://github.com/sunkencity999/holon/releases/tag/android-v1.0.0) · [Upgrade and recovery guide](../android/V1.md)
+
 **The app.** `android/` builds one file you put on the device: the deck's own page, in
 its look, with a harness written for Android inside it. It is wired to a model on a
 machine of yours, to a service you hold a key for, or to a small model that runs on
