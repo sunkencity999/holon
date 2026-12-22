@@ -25,7 +25,7 @@ class DeskPlatform(
     override fun watched(): Boolean = watching()
     /** The turns that began and ended, for whoever wants to know. */
     val turns = java.util.concurrent.CopyOnWriteArrayList<String>()
-    override fun turn(session: String, on: Boolean) { turns.add((if (on) "began " else "ended ") + session) }
+    override fun turn(session: String, on: Boolean, cancelled: Boolean) { turns.add((if (on) "began " else "ended ") + session) }
     override val version = "desk"
     override fun body(): JsonObject {
         val rt = Runtime.getRuntime()

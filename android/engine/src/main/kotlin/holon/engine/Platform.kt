@@ -41,7 +41,7 @@ interface Platform {
     fun notices(): Notices? = null
 
     /** A turn began ([on]) or ended in a conversation: for what the machine shows while the deck works. */
-    fun turn(session: String, on: Boolean) {}
+    fun turn(session: String, on: Boolean, cancelled: Boolean = false) {}
 
     /** Can the person see what the deck is about to do, just now? A step is only ever let go ahead unanswered where they can. */
     fun watched(): Boolean = true

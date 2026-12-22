@@ -289,11 +289,11 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     for (ask in asks.values) ask.complete(false)
                     lease.cancel()
                     steers.clear()
-                    synchronized(runs) {
-                        if (operator.compareAndSet(this,null)) try { platform.turn(session, false) } catch (_: Exception) {}
-                    }
                     try { receipt(if (abort.on) "revoked" else if (failed == null) "done" else "error") } catch (_: Exception) {}
-                    runs.remove(session,this)
+                    synchronized(runs) {
+                        runs.remove(session,this)
+                        if (operator.compareAndSet(this,null)) try { platform.turn(session, false, cancelled = abort.on) } catch (_: Exception) {}
+                    }
                 }
                 if (failed != null && !abort.on) { emit(session, json("type" to "error", "message" to failed)); return }
                 val pct = used?.let { ((100.0 * it) / window).roundToInt().coerceIn(0, 100) }

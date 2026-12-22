@@ -76,9 +76,9 @@ class AndroidPlatform(private val app: Application) : Platform {
     override fun notices(): Notices = ear
 
     private val turns = AtomicInteger()
-    override fun turn(session: String, on: Boolean) {
+    override fun turn(session: String, on: Boolean, cancelled: Boolean) {
         if (on) { if (turns.incrementAndGet() == 1) { DeckHands.turnBegan(); DeckService.heard(app) } }
-        else if (turns.decrementAndGet() <= 0) { turns.set(0); DeckHands.turnEnded() }
+        else if (turns.decrementAndGet() <= 0) { turns.set(0); DeckHands.turnEnded(cancelled) }
     }
 
     /** Can the person see what the deck is about to do: is its page in front, or is the screen on and unlocked with the deck able to draw on it? */

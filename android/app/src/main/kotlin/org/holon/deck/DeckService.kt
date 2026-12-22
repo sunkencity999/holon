@@ -189,7 +189,7 @@ class DeckService : Service() {
             return true
         }
 
-        private fun answered(context: Context) {
+        fun answered(context: Context) {
             tell(context, ANSWER, "Holon", "The deck has answered.")
         }
 

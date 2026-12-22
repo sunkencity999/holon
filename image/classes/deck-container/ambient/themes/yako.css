@@ -128,13 +128,19 @@ body[data-theme="yako"] #yk-ring { position: absolute; top: 0; right: 0; bottom:
 body[data-theme="yako"] .yk-readout {
   position: relative; z-index: 2; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: .55rem;
 }
-body[data-theme="yako"] #yk-kanji { display: block; filter: drop-shadow(0 0 9px var(--yk-p)); }
+body[data-theme="yako"] #yk-kanji { display: block; max-width: 100%; object-fit: contain; filter: drop-shadow(0 0 9px var(--yk-p)); }
 body[data-theme="yako"] #yk-en {
   font: 700 .82rem/1 var(--yk-tech); letter-spacing: .5em; text-indent: .5em; text-transform: uppercase; color: var(--yk-p);
+  text-align: center; white-space: pre;
 }
 body[data-theme="yako"] .yk-small { gap: .35rem; }
 body[data-theme="yako"] .yk-small #yk-sub { display: none; }       /* the talk bar under the ring says it */
 body[data-theme="yako"] .yk-small #yk-en { font-size: .68rem; letter-spacing: .4em; text-indent: .4em; }
+body[data-theme="yako"] .yk-snug #yk-en { letter-spacing: .12em; text-indent: .12em; }
+body[data-theme="yako"] .yk-stacked { gap: .25rem; transform: translateY(-.35rem); }
+body[data-theme="yako"] .yk-stacked #yk-en { line-height: 1.23; letter-spacing: .09em; text-indent: 0; }
+body[data-theme="yako"] .yk-short.yk-stacked #yk-kanji { max-height: 1.15rem; }
+body[data-theme="yako"] .yk-short.yk-stacked #yk-en { letter-spacing: .02em; }
 body[data-theme="yako"] .yk-tiny { transform: translateY(-.55rem); }
 body[data-theme="yako"] .yk-tiny #yk-en { display: none; }
 body[data-theme="yako"] #yk-sub {

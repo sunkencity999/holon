@@ -229,13 +229,31 @@
     else plain(kanji, word, px, HUE[p] || HUE.offline);
   }
 
+  // The dial can be short even on a wide screen. Fit the actual font, including
+  // Windows font substitution and text scaling, to the space inside the ring.
+  let caption = "";
+  function fitCaption() {
+    const diameter = Math.min(stage.clientWidth, stage.clientHeight);
+    readout.classList.remove("yk-snug", "yk-stacked");
+    en.textContent = caption;
+    if (diameter < 170) return;
+    const room = Math.floor(diameter * 0.41);
+    if (en.offsetWidth > room) readout.classList.add("yk-snug");
+    if (caption === "ready · mic closed" && en.offsetWidth > room) {
+      en.textContent = "ready\nmic closed";
+      readout.classList.add("yk-stacked");
+    }
+  }
+
   // A screen with no keyboard in front of it has no talk key to name (the page marks its settings so).
   const keyless = () => $("settings").classList.contains("nokeys");
   function paint() {
     const st = K.st, p = st.presence, id = K.id || {};
     document.body.style.setProperty("--yk-p", HUE[p] || HUE.offline);
     paintWord(false);
-    en.textContent = (HOLON.desktop || HOLON.android) && p === "listening" ? (HOLON.android && document.body.hasAttribute("data-unwired") ? "set up" : "ready · mic closed") : p;
+    const label = (HOLON.desktop || HOLON.android) && p === "listening"
+      ? (HOLON.android && document.body.hasAttribute("data-unwired") ? "set up" : fallback ? "mic closed" : "ready · mic closed") : p;
+    if (label !== caption) { caption = label; fitCaption(); }
     for (const name in lamps) lamps[name].classList.toggle("on", name === p);
     const key = $("bind").textContent;
     sub.textContent = st.grabbing ? "キー選択 · press the key to talk with"
@@ -393,9 +411,11 @@
     ring.width = Math.round(W * dpr); ring.height = Math.round(H * dpr);
     document.body.style.setProperty("--yk-hit", Math.round(Math.min(W, H) * 0.6) + "px");
     readout.classList.toggle("yk-small", Math.min(W, H) < 440);
+    readout.classList.toggle("yk-short", Math.min(W, H) < 205);
     readout.classList.toggle("yk-tiny", Math.min(W, H) < 170);      // a ring this small holds the word and the microphone, no more
     readout.style.maxWidth = Math.round(Math.min(W, H) * 0.45) + "px";
     paintWord(false);
+    fitCaption();
     draw(performance.now());
   }
   function stroke(r, a0, a1, width, colour, glow) {
@@ -514,6 +534,7 @@
     requestAnimationFrame(loop);
   }
   if (window.ResizeObserver) new ResizeObserver(fit).observe(stage); else window.addEventListener("resize", fit);
+  if (document.fonts) document.fonts.ready.then(fitCaption);
   still.addEventListener("change", () => draw(performance.now()));
   fit(); paint();
   window.holon.refresh();       // the deck's identity, link or no link

@@ -3,6 +3,7 @@ package org.holon.deck
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
@@ -374,10 +375,42 @@ class DeckHands : AccessibilityService() {
     }
 
     /** The hands are in use this turn: say so on the screen, from before the first press. */
-    fun inUse() { if (working) Holon.main.post { if (working) showStrip() } }
+    fun inUse() {
+        val turn = control ?: return
+        Holon.main.post { if (control === turn && working && live === this) showStrip() }
+    }
 
     /** The turn is over: the strip goes. A ring stays for its own time (the mark of a press a moment, something pointed out long enough to read). */
     private fun rest() { take(strip); strip = null }
+
+    /** Bring back the existing conversation. Never recreate a dismissed task or close an
+     * activity sitting above it, such as a file picker or a draft awaiting the person. */
+    private fun returnToDeck(turn: ControlTurn) {
+        val home = Holon.activity ?: return
+        if (turn.taskId != home.taskId || home.isFinishing || home.isDestroyed || Holon.visible ||
+            !turn.returnAfterAction || taken() || !seen() || card != null || live !== this) return
+        if (!returnEnabled(this)) return
+        try {
+            val manager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            @Suppress("DEPRECATION")
+            val task = manager.appTasks.firstOrNull {
+                val info = it.taskInfo
+                val id = if (Build.VERSION.SDK_INT >= 29) info.taskId else info.id
+                id == turn.taskId && (Build.VERSION.SDK_INT < 23 || info.topActivity == home.componentName)
+            }
+            if (task != null && control === turn && !taken() && seen() && !Holon.visible) {
+                unglass.run()
+                task.moveToFront()
+            }
+        } catch (_: RuntimeException) {
+            // Some phones restrict task switches. Offer one tap back without retrying.
+        }
+        Holon.main.postDelayed({
+            if (control === turn && !Holon.visible && !taken() && seen()) {
+                try { DeckService.answered(this) } catch (_: RuntimeException) { }
+            }
+        }, 1200)
+    }
 
     /** A step that needs a yes, asked over whatever is in front. [pauseMs] > 0: it goes ahead by itself after that long unless it is stopped. */
     fun ask(id: String, tool: String, why: String, pauseMs: Long): Boolean {
@@ -457,21 +490,44 @@ class DeckHands : AccessibilityService() {
         const val AMBER = 0xFFFFB02E.toInt(); const val INK = 0xFFD9E4FF.toInt()
 
         /** Whether a turn has the hands, and when the person last touched the screen themselves during it. */
-        @Volatile private var working = false
+        private class ControlTurn(val taskId: Int?) {
+            @Volatile var returnAfterAction = false
+            @Volatile var finished = false
+        }
+        @Volatile private var control: ControlTurn? = null
+        private val working get() = control?.finished == false
         @Volatile private var takenAt = 0L
+        const val RETURN_AFTER_ACTIONS = "return-after-actions"
+        fun returnEnabled(context: Context) =
+            context.getSharedPreferences("control", Context.MODE_PRIVATE).getBoolean(RETURN_AFTER_ACTIONS, true)
 
         /** Can this Android draw the deck's ring, strip and questions over other apps? */
         val canShow: Boolean get() = Build.VERSION.SDK_INT >= OVERLAY_FROM
 
         /** A turn began: the hands are the deck's again. */
-        fun turnBegan() { live?.expectedOutside?.set(null); takenAt = 0; working = true }
+        fun turnBegan() {
+            live?.expectedOutside?.set(null)
+            takenAt = 0
+            control = ControlTurn(if (Holon.visible) Holon.activity?.taskId else null)
+        }
+
+        // A launch, a pointer or a draft may be the intended destination. Only an actual
+        // operation arms the return. Intermediate reads and waits leave that decision alone.
+        fun actionFinished(returnToConversation: Boolean) {
+            control?.takeUnless { it.finished }?.returnAfterAction = returnToConversation
+        }
 
         /** The turn is over: nothing of the deck's stays on the screen. */
-        fun turnEnded() {
-            working = false
+        fun turnEnded(cancelled: Boolean) {
+            val turn = control ?: return
+            turn.finished = true
             val hands = live ?: return
             hands.expectedOutside.set(null)
-            Holon.main.post { if (!working) hands.rest() }
+            Holon.main.post {
+                if (control !== turn) return@post
+                hands.rest()
+                if (!cancelled && turn.taskId != null) hands.returnToDeck(turn)
+            }
         }
 
         /** The person touched the screen during this turn: the hands are off it until they speak again. */
@@ -582,11 +638,15 @@ class AndroidHands(private val app: android.app.Application, private val apps: A
     }
 
     override fun look(): UiScreen { val h = hands(); h.inUse(); return h.look() }
-    override fun act(node: UiNode, what: String, text: String?): Boolean = hands().act(node, what, text)
-    override fun touch(points: List<Pair<Int, Int>>, ms: Long): Boolean = hands().touch(points, ms)
+    override fun act(node: UiNode, what: String, text: String?): Boolean =
+        hands().act(node, what, text).also { if (it) DeckHands.actionFinished(true) }
+    override fun touch(points: List<Pair<Int, Int>>, ms: Long): Boolean =
+        hands().touch(points, ms).also { if (it) DeckHands.actionFinished(true) }
 
     override val keys: List<String> get() = listOf("back", "home", "recents", "notifications", "quick_settings", "power") + (if (Build.VERSION.SDK_INT >= 28) listOf("lock") else emptyList())
-    override fun press(key: String): Boolean = hands().press(key)
+    override fun press(key: String): Boolean = hands().press(key).also {
+        if (it) DeckHands.actionFinished(key == "back")
+    }
 
     override fun open(name: String): String {
         val h = hands()
@@ -596,9 +656,13 @@ class AndroidHands(private val app: android.app.Application, private val apps: A
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (taken() || !Holon.controlling()) throw Refused("Control ended.")
         try { h.startActivity(launch) } catch (e: Exception) { throw Refused("Android would not open ${hit.name}") }
+        DeckHands.actionFinished(false)
         return hit.name
     }
 
-    override fun mark(box: Box?, words: String, ms: Long) { DeckHands.live?.mark(box, words, ms) }
+    override fun mark(box: Box?, words: String, ms: Long) {
+        DeckHands.actionFinished(false)
+        DeckHands.live?.mark(box, words, ms)
+    }
     override fun taken(): Boolean = DeckHands.taken()
 }

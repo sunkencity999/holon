@@ -145,6 +145,18 @@ class FieldActivity : Activity() {
         if (message.isNotBlank()) note(message)
         action("Log a reading") { field() }
         action("Draft a reply") { notice() }
+        page.addView(CheckBox(this).apply {
+            text = "Return to Holon after phone actions"
+            setTextColor(Color.rgb(216,229,245))
+            textSize = 16f
+            minHeight = (50*dp).toInt()
+            filterTouchesWhenObscured = true
+            isChecked = DeckHands.returnEnabled(context)
+            setOnCheckedChangeListener { _, enabled ->
+                context.getSharedPreferences("control", MODE_PRIVATE).edit()
+                    .putBoolean(DeckHands.RETURN_AFTER_ACTIONS, enabled).apply()
+            }
+        })
         action("Notification privacy") { privacy() }
         action("Recovery files") { recovery() }
         action("Show redacted status on another display") {

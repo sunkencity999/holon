@@ -263,6 +263,32 @@ const noticesOn = (on) => {
         check("a separate finger after a named click prevents the next click",
           interrupted && /^Error in step 4 of 4 \(tap\): the person touched/.test(r) && afterTouch.includes("Effects 5"),
           [r.slice(0, 260), afterTouch.slice(0, 100)]);
+        check("a turn started away from Holon leaves that app in front", front() === "org.holon.fixture", front());
+        await toFront();
+        const start = [{ action: "open", app: "Holon fixture" }, { action: "wait", seconds: 1 },
+          { action: "tap", on: "Confirm reading" }];
+        const previousTime = await p.ev("performance.timeOrigin || performance.timing.navigationStart");
+        r = await screen({ action: "run", steps: [...start, { action: "wait", seconds: 1 }, start[2], { action: "see" }] });
+        const returned = await within(() => front() === PKG, 5000);
+        check("Holon returns to the existing conversation after the final action",
+          returned && /3\. Tapped/.test(r) && /5\. Tapped/.test(r) && /6\. Screen: Holon fixture/.test(r) &&
+          previousTime === await p.ev("performance.timeOrigin || performance.timing.navigationStart") && await gone("holon-strip"),
+          [r.slice(0, 530), front()]);
+        if (!returned) await toFront();
+        let touched = false;
+        r = await screen({ action: "run", steps: [...start, { action: "wait", seconds: 4 }] }, {
+          during: async () => {
+            if (await within(() => overlay("holon-glass"), 14000, 100)) {
+              await sleep(1100);
+              finger(4, size.h * 0.78);
+              touched = true;
+            }
+          }
+        });
+        await sleep(700);
+        check("taking over during the final wait keeps the other app in front",
+          touched && /3\. Tapped/.test(r) && front() === "org.holon.fixture" && await gone("holon-strip"),
+          [r.slice(0, 300), front()]);
       }
       await toFront();
     }

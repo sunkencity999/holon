@@ -188,6 +188,34 @@ const firstLine = (stream) => new Promise((res, rej) => {
       await p.close();
     }
 
+    if (YAKO) {
+      // Reuse one window: the label must also expand again after a resize.
+      const p = await open(VIEWS[2]);
+      await p.goto(base + "/");
+      await until(p, "listening");
+      for (const [width, height, deviceScaleFactor] of [[412,915,3],[673,841,2],[1152,768,2.5],[1440,960,2],[1024,620,1.5],[1512,982,2]]) {
+        await p.setViewport({width, height, deviceScaleFactor, isMobile: true, hasTouch: true});
+        await p.evaluate(async () => {
+          // Exercise the wider type used when the condensed fonts aren't installed.
+          document.body.style.setProperty("--yk-tech", "Arial, sans-serif");
+          window.dispatchEvent(new Event("resize"));
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        });
+        const readout = await p.evaluate(() => {
+          const box = selector => document.querySelector(selector).getBoundingClientRect();
+          const stage = box(".yk-stage"), label = box("#yk-en"), icon = box("#mic svg");
+          const d = Math.min(stage.width, stage.height);
+          return { d, text: document.querySelector("#yk-en").innerText, width: label.width,
+            centered: Math.abs((label.left + label.right) - (stage.left + stage.right)) < 3,
+            gap: icon.top - label.bottom };
+        });
+        check("mic status stays centered and clear of the icon at " + width + "×" + height,
+          readout.d >= 170 && /^(READY( · |\n))?MIC CLOSED$/.test(readout.text) &&
+          readout.centered && readout.width <= readout.d * 0.45 + 1 && readout.gap >= 2, readout);
+      }
+      await p.close();
+    }
+
     // ── the deck's page, at every size ──
     for (const view of VIEWS) {
       const tag = view.name + " " + view.w + "×" + view.h + ": ";

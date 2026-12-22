@@ -113,7 +113,10 @@ private fun hand(ctx: ToolContext, intent: Intent, what: String) {
     onMain {
         try {
             ctx.check()
+            val clock = intent.action == AlarmClock.ACTION_SET_ALARM || intent.action == AlarmClock.ACTION_SET_TIMER
+            if (clock) hands?.inUse()
             if (window != null) window.startActivity(intent) else hands!!.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            DeckHands.actionFinished(clock)
         } catch (e: ActivityNotFoundException) { throw Refused("no app on this device can $what") }
     }
 }
