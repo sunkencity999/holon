@@ -119,9 +119,9 @@ test('the indicator is taken down for a picture, and put back', async t => {
   const tmp = scratch(t), file = path.join(tmp, 'presence.json');
   // A stand-in helper that answers a hide the way the Linux one does.
   const stand = path.join(tmp, 'helper.cjs');
-  fs.writeFileSync(stand, `const fs = require('fs'); setInterval(() => { try {
+  fs.writeFileSync(stand, `const fs = require('fs'); let told = ''; setInterval(() => { try {
     const s = JSON.parse(fs.readFileSync(${JSON.stringify(file)}, 'utf8'));
-    if (s.hide) fs.writeFileSync(${JSON.stringify(file + '.hidden')}, s.hide);
+    if (s.hide && s.hide !== told) { fs.writeFileSync(${JSON.stringify(file + '.hidden')}, s.hide); told = s.hide; }   // once, as the real one does
   } catch {} }, 10); setTimeout(() => process.exit(0), 6000);`);
   presence._configure({file, beat:1000, idle:100000, hide:true, hideWait:4000, helper:[process.execPath, stand]});
   t.after(() => { presence.done(); presence._configure({hide:process.platform === 'linux', hideWait:400}); });
