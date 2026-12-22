@@ -26,7 +26,7 @@
     stop.disabled = !(S.busy || S.asks.size || V.held || V.state !== "idle");
     if (S.asks.size && work.open) work.close();
     const d = status, missing = [], p = d.permissions || {};
-    if (p.accessibility === false) missing.push("Accessibility");
+    if (p.accessibility === false) missing.push("Accessibility for app control");
     if (p.screenRecording === false) missing.push("Screen Recording");
     const label = !S.link || !d.where ? "Desktop unknown" :
       d.where === "none" || d.bridge?.connected === false && d.where === "host" ?
@@ -278,11 +278,92 @@
   message.setAttribute("role","status");
   message.hidden = true;
   desk.before(message);
+  // Only the local Mac app offers this handler. No second microphone opens
+  // for previews. A take owns its replies even when release beats permission.
+  const mac = window.webkit?.messageHandlers?.holonMicrophone;
+  let browserMic;
+  if (mac) {
+    browserMic = option(voice, "browserMic", "Use the browser recorder instead of the Mac microphone", checked => {
+      try { localStorage.setItem("holon.browserMic", checked ? "1" : "0"); } catch {}
+      recorderOptions();
+    });
+    try { browserMic.checked = localStorage.getItem("holon.browserMic") === "1"; } catch {}
+    voice.append(el("p", "", "Holon uses the input selected in System Settings → Sound → Input. Browser recording supports tentative words."));
+    const meter = node("meter", "macLevel");
+    meter.setAttribute("aria-label", "Mac microphone level");
+    const post = (take, op) => mac.postMessage({op, id:take.macID});
+    let active, poll;
+    function hideLevel() {
+      clearTimeout(poll);
+      if (meter.isConnected) report();
+    }
+    async function level(take) {
+      try {
+        const peak = await post(take, "level");
+        if (active !== take) return;
+        meter.value = Math.min(1, Math.sqrt(peak * 2));
+        if (!meter.isConnected) {
+          report("Mac microphone ");
+          message.append(meter);
+        }
+        poll = setTimeout(() => level(take), 100);
+      } catch (err) {
+        if (active === take) { discardSpeech(); micWarning(err.message); }
+      }
+    }
+    window.holon.systemMic = {
+      enabled: () => !browserMic.checked,
+      async start(take) {
+        active = take;
+        take.macID = crypto.getRandomValues(new Uint32Array(4)).join("-");
+        V.state = "arming"; paint();
+        try {
+          await post(take, "start");
+          if (active !== take || speech !== take) return;
+          V.t0 = performance.now(); V.state = "recording";
+          V.cap = setTimeout(() => letGo(false), TALK_MAX);
+          note(""); paint(); level(take);
+        } catch (err) {
+          if (active !== take) return;
+          active = null;
+          discardSpeech();
+          micWarning(err.message || "Mac microphone unavailable. Check Sound → Input.");
+        }
+      },
+      stop(discard) {
+        if (!active) return false;
+        const take = active;
+        active = null;
+        hideLevel();
+        const opened = V.state === "recording";
+        if (discard || !opened || performance.now() - V.t0 < TALK_MIN) {
+          post(take, "cancel").catch(() => {});
+          V.state = "idle";
+          if (!discard) micWarning(opened ? "Hold the microphone while speaking, then release to finish."
+            : "Microphone still opening. After granting access, hold again until you see “hearing”.");
+          paint();
+          return true;
+        }
+        V.state = "transcribing"; paint();
+        tell("mic", {stream:null});
+        finishSpeech(take, async () => {
+          const encoded = await post(take, "stop");
+          if (speech !== take) return;
+          const data = atob(encoded), bytes = new Uint8Array(data.length);
+          for (let i=0; i<data.length; i++) bytes[i] = data.charCodeAt(i);
+          const pcm = Float32Array.from(new Int16Array(bytes.buffer), v => v / 32768);
+          return speechWav(pcm, 16000, "No signal from the Mac microphone. Check the input level in System Settings → Sound → Input.");
+        });
+        return true;
+      }
+    };
+  }
   const raw = option(voice, "rawMic", "Use unprocessed microphone input on this device", () => {
     try { localStorage.setItem("holon.rawMic",raw.checked ? "1" : "0"); } catch {}
   });
   try { raw.checked = localStorage.getItem("holon.rawMic") === "1"; } catch {}
-  voice.append(el("p","", "If recordings sound muted, enable unprocessed input and try again. Use headphones to avoid echoes."));
+  const rawHelp = el("p","", "If recordings sound muted, enable unprocessed input and try again. Use headphones to avoid echoes.");
+  voice.append(rawHelp);
   let pendingVoice = false;
   function report(text = "") {
     message.textContent = text;
@@ -311,7 +392,12 @@
   partial.setAttribute("aria-live","polite");
   desk.before(partial);
   const rolling = option(voice, "partials", "Tentative words while held · local recognizer only", () => {});
-  rolling.disabled = !["voice","localhost","127.0.0.1"].includes(HOLON.audio) || !window.AudioContext;
+  function recorderOptions() {
+    const native = !!mac && !browserMic.checked;
+    raw.disabled = rawHelp.hidden = native;
+    rolling.disabled = native || !["voice","localhost","127.0.0.1"].includes(HOLON.audio) || !window.AudioContext;
+  }
+  recorderOptions();
   const latch = button("latch", "Start dictation · draft only", () => {
     if (V.held || V.state !== "idle") return;
     work.close(); V.held = "latch"; talkStart();

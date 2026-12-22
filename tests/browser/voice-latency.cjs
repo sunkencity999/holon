@@ -28,7 +28,7 @@ const env = spawn('python3',[__dirname+'/dashboard_env.py'],{stdio:['ignore','pi
         navigator.mediaDevices.getUserMedia = async () => {
           const ac = new AudioContext(), source = ac.createBufferSource();
           source.buffer = await ac.decodeAudioData(Uint8Array.from(atob(data),c => c.charCodeAt(0)).buffer);
-          window.duration = source.buffer.duration;
+          window.played = new Promise(resolve => { source.onended = () => resolve(true); });
           const stream = ac.createMediaStreamDestination();
           source.connect(stream);
           source.start(ac.currentTime+0.08);
@@ -42,7 +42,8 @@ const env = spawn('python3',[__dirname+'/dashboard_env.py'],{stdio:['ignore','pi
       await page.hover('#mic');
       await page.mouse.down();
       await page.waitForFunction(() => window.holon.state().talk==='recording');
-      await wait(220+1000*await page.evaluate(() => window.duration));
+      await page.evaluate(() => window.played);
+      await wait(250);
       await page.mouse.up();
       await page.waitForFunction(() => Number.isFinite(window.elapsed) && window.holon.state().talk==='idle');
       const {ms,text} = await page.evaluate(() => ({ms:window.elapsed,text:document.getElementById('box').value}));

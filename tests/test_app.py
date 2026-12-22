@@ -14,6 +14,7 @@ them in tests/windows/icon.ps1 (a GitHub Actions Windows runner); the deck
 in WSL behind them has not been tried."""
 
 import json
+import math
 import os
 import plistlib
 import re
@@ -26,6 +27,7 @@ import sys
 import tempfile
 import unittest
 import urllib.request
+import wave
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -530,6 +532,31 @@ class OwnWindow(unittest.TestCase):
         self.assertIn("window=native", subprocess.run([BASH, self.installer, "--dry-run"], capture_output=True, text=True,
                                                       env=self.env).stdout)
 
+    def test_updater_refreshes_only_a_matching_native_app(self):
+        apps = os.path.join(self.tmp, "Applications-refresh")
+        app = os.path.join(apps, "Holon.app")
+        shutil.copytree(self.app, app)
+        folder = os.path.join(self.tmp, "upgrade")
+        os.makedirs(os.path.join(folder, "previous"))
+        archive = os.path.join(folder, "previous", "Holon.app.zip")
+        mark = os.path.join(app, "Contents", "Resources", "holon-home")
+        plist = os.path.join(app, "Contents", "Info.plist")
+        env = {**self.env, "HOLON_APPS_DIR": apps}
+        code = ("from deck.update import refresh_mac_app, ROOT, Path; "
+                f"refresh_mac_app(ROOT, Path({folder!r}))")
+        with open(plist, "w") as f:
+            f.write("older version")
+        with open(mark, "w") as f:
+            f.write("/some/other/checkout")
+        subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, check=True)
+        self.assertEqual(read(plist), "older version")
+        with open(mark, "w") as f:
+            f.write(ROOT)
+        subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, check=True)
+        self.assertTrue(os.path.isfile(archive))
+        self.assertIn("NSMicrophoneUsageDescription", read(plist))
+        subprocess.run(["codesign", "--verify", "--strict", app], check=True)
+
     def test_it_knows_where_holon_is_and_how_it_is_to_open(self):
         r = self.ask("--where")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -596,12 +623,7 @@ class OwnWindow(unittest.TestCase):
         self.assertIn("Holon is no longer at", r.stdout)
         self.assertIn("Run its installer again", r.stdout)
 
-    @unittest.skipUnless(SWIFT and subprocess.run(["launchctl", "managername"], capture_output=True, text=True).stdout.strip() == "Aqua",
-                         "needs a Mac desktop session")
-    def test_the_page_works_in_the_apps_own_web_view(self):
-        """The dashboard had only ever met Chromium. Here it is loaded by
-        the app's web view (WebKit) against a stand-in harness and ears,
-        and the talk key is held the way a keyboard holds it."""
+    def dashboard(self):
         env = subprocess.Popen([sys.executable, os.path.join(HERE, "browser", "dashboard_env.py")],
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         self.addCleanup(env.stdout.close)
@@ -614,6 +636,45 @@ class OwnWindow(unittest.TestCase):
             with urllib.request.urlopen(url, timeout=5) as resp:
                 return json.loads(resp.read().decode())
 
+        return base, spy, get
+
+    @unittest.skipUnless(SWIFT and subprocess.run(["launchctl", "managername"], capture_output=True, text=True).stdout.strip() == "Aqua",
+                         "needs a Mac desktop session")
+    def test_native_mac_speech_and_silent_input(self):
+        base, spy, get = self.dashboard()
+        out = os.path.join(self.tmp, "native.json")
+        fixture = os.path.join(self.tmp, "sample.wav")
+        for amplitude, interrupt in ((12000, False), (0, False), (12000, True)):
+            with wave.open(fixture, "wb") as f:
+                f.setparams((1, 2, 48000, 0, "NONE", ""))
+                f.writeframes(struct.pack("<48000h", *(round(amplitude * math.sin(i * math.pi / 48)) for i in range(48000))))
+            extra = ["--eval", "setTimeout(() => window.dispatchEvent(new Event('blur')), 700)"] if interrupt else []
+            result = self.ask("--probe", out, "--url", base + "/", "--native-fixture", fixture, "--talk", "--hold", "1", *extra)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(read(out))
+            self.assertNotIn("failure", report)
+            self.assertNotIn("microphoneAskedOf", report)
+            self.assertEqual(report["errors"], [])
+            self.assertEqual(report["talk"]["state"], "idle")
+            self.assertTrue(any("hearing you" in h for h in report["talk"]["hints"]), report)
+            if interrupt:
+                self.assertIn("Recording cancelled when focus changed", report["talk"]["hints"][-1])
+            if not amplitude:
+                self.assertIn("No signal from the Mac microphone", report["talk"]["hints"][-1])
+            heard = get(spy + "/ears")
+            self.assertEqual(len(heard), 1, heard)
+            self.assertEqual((heard[0]["rate"], heard[0]["channels"], heard[0]["bits"]), (16000, 1, 16))
+            self.assertAlmostEqual(heard[0]["seconds"], 1, places=2)
+            self.assertGreater(heard[0]["peak"], 0.3)
+            self.assertEqual([m.get("content") for m in get(spy) if m.get("type") == "message"], ["list the files here"])
+
+    @unittest.skipUnless(SWIFT and subprocess.run(["launchctl", "managername"], capture_output=True, text=True).stdout.strip() == "Aqua",
+                         "needs a Mac desktop session")
+    def test_the_page_works_in_the_apps_own_web_view(self):
+        """The dashboard had only ever met Chromium. Here it is loaded by
+        the app's web view (WebKit) against a stand-in harness and ears,
+        and the talk key is held the way a keyboard holds it."""
+        base, spy, get = self.dashboard()
         out = os.path.join(self.tmp, "probe.json")
         r = self.ask("--probe", out, "--url", base + "/", "--door", "--full", "--talk", "--hold", "2.2",
                      "--eval-engine", "document.getElementById('opened').textContent", timeout=120)

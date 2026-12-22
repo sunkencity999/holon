@@ -25,13 +25,14 @@
 //         --eval <js>            report what this says in the page
 //         --talk                 hold the talk key as a keyboard would, and report
 //         --hold <seconds>       … for this long (1.6)
+//         --native-fixture <wav> test the Mac recorder with a file instead of a mic
 //         --shot <png>           save a picture of the page
 //
 // The app brings the deck up when it is down (`holon start`), shows what
 // holon says while it does, and puts a failure in front of the person who
 // clicked. Closing the window quits the app; the deck keeps running.
 //
-// Two things the page cannot do for itself here, the window does for it:
+// The window handles native push-to-talk for the local deck, as well as
 // filling the screen (the page asks through `webkit.messageHandlers.holon`,
 // and is told the window's state as a `holon:window` event), and showing
 // PRE's own page — connections, memory, the schedule — which opens in a
@@ -41,6 +42,7 @@
 
 import Cocoa
 import WebKit
+import AVFoundation
 
 // ── where things are ───────────────────────────────────────────────────────
 
@@ -319,6 +321,183 @@ final class PageWords: NSObject, WKScriptMessageHandler {
     }
 }
 
+// Capture in the Mac app. WebKit can grant access and still hand MediaRecorder
+// silent samples. Keep the input in memory, bounded to one minute, and only
+// give the page the final mono recording on explicit release.
+final class MicSamples {
+    private let lock = NSLock()
+    private let limit: Int
+    private var samples = [Float]()
+    private var peak: Float = 0
+    private let rate: Double
+
+    init?(rate: Double) {
+        guard (8000...192000).contains(rate) else { return nil }
+        self.rate = rate
+        limit = Int(rate * 60)
+        samples.reserveCapacity(limit)
+    }
+
+    func append(_ input: AVAudioPCMBuffer) {
+        guard let channels = input.floatChannelData, input.format.sampleRate == rate else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        let count = min(Int(input.frameLength), limit - samples.count)
+        for i in 0..<count {
+            let value = channels[0][i * input.stride]
+            samples.append(value)
+            peak = max(peak, abs(value))
+        }
+    }
+
+    func level() -> Float {
+        lock.lock()
+        defer { lock.unlock() }
+        let result = peak
+        peak = 0
+        return result
+    }
+
+    func encoded() -> String? {
+        lock.lock()
+        let frames = samples
+        lock.unlock()
+        guard !frames.isEmpty,
+              let source = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
+              let target = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: false),
+              let converter = AVAudioConverter(from: source, to: target),
+              let input = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: AVAudioFrameCount(frames.count)),
+              let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: AVAudioFrameCount(Double(frames.count) * 16000 / rate) + 256)
+              else { return nil }
+        input.frameLength = input.frameCapacity
+        frames.withUnsafeBufferPointer { data in
+            input.floatChannelData![0].update(from: data.baseAddress!, count: data.count)
+        }
+        var sent = false
+        let status = converter.convert(to: output, error: nil) { _, state in
+            if sent { state.pointee = .endOfStream; return nil }
+            sent = true
+            state.pointee = .haveData
+            return input
+        }
+        guard status != .error, output.frameLength > 0, let pcm = output.int16ChannelData else { return nil }
+        return Data(bytes: pcm[0], count: Int(output.frameLength) * 2).base64EncodedString()
+    }
+}
+
+@available(macOS 11.0, *)
+final class MacMicrophone: NSObject, WKScriptMessageHandlerWithReply {
+    private let fixture: URL?
+    private var gesture: TimeInterval = 0
+    private var monitor: Any?
+    private var engine: AVAudioEngine?
+    private var samples: MicSamples?
+    private var active: String?
+    private var timeout: Timer?
+
+    init(web: WKWebView, fixture: URL? = nil) {
+        self.fixture = fixture
+        super.init()
+        guard pageURL.scheme == "http", pageURL.host == "127.0.0.1",
+              fixture != nil || pageURL.port == Int(deckPort) else { return }
+        web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "holonMicrophone")
+        if fixture == nil {
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .keyDown, .flagsChanged]) { [weak self, weak web] event in
+                if let window = web?.window, window.isKeyWindow,
+                   event.window === window || (event.type == .flagsChanged && event.window == nil) {
+                    self?.gesture = event.timestamp
+                }
+                return event
+            }
+        }
+    }
+
+    deinit { if let monitor = monitor { NSEvent.removeMonitor(monitor) } }
+
+    func cancel() {
+        timeout?.invalidate()
+        timeout = nil
+        engine?.inputNode.removeTap(onBus: 0)
+        engine?.stop()
+        engine = nil
+        active = nil
+        samples = nil
+        gesture = 0
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler reply: @escaping (Any?, String?) -> Void) {
+        let from = message.frameInfo.securityOrigin
+        guard message.frameInfo.isMainFrame,
+              isDeck(scheme: from.protocol, host: from.host, port: from.port),
+              let body = message.body as? [String: String], let id = body["id"], !id.isEmpty,
+              let op = body["op"] else { reply(nil, "Invalid microphone request."); return }
+        if op != "start" {
+            guard active == id, let audio = samples else { reply(nil, "Recording ended. Hold again to retry."); return }
+            if op == "level" { reply(audio.level(), nil); return }
+            cancel()
+            if op == "cancel" { reply(true, nil); return }
+            guard op == "stop", let pcm = audio.encoded() else {
+                reply(nil, "No audio arrived from the Mac. Check Sound → Input in System Settings."); return
+            }
+            reply(pcm, nil)
+            return
+        }
+        guard active == nil else { reply(nil, "A recording is already active."); return }
+        do {
+            if let url = fixture {
+                // Probe mode uses only its explicit test file, never a physical input.
+                let file = try AVAudioFile(forReading: url)
+                guard let audio = MicSamples(rate: file.processingFormat.sampleRate),
+                      let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 4096) else {
+                    reply(nil, "Unsupported test recording."); return
+                }
+                while file.framePosition < min(file.length, Int64(file.processingFormat.sampleRate * 60)) {
+                    try file.read(into: buffer)
+                    if buffer.frameLength == 0 { break }
+                    audio.append(buffer)
+                }
+                samples = audio
+            } else {
+                guard NSApp.isActive, message.webView?.window?.isKeyWindow == true,
+                      gesture > 0, ProcessInfo.processInfo.systemUptime - gesture < 1.5 else {
+                    reply(nil, "Focus Holon and hold the microphone again."); return
+                }
+                gesture = 0
+                let blocked = "Allow Holon in System Settings → Privacy & Security → Microphone, then hold again."
+                switch AVCaptureDevice.authorizationStatus(for: .audio) {
+                case .authorized: break
+                case .notDetermined:
+                    AVCaptureDevice.requestAccess(for: .audio) { granted in
+                        DispatchQueue.main.async {
+                            reply(nil, granted ? "Microphone allowed. Hold again to speak." : blocked)
+                        }
+                    }
+                    return
+                default: reply(nil, blocked); return
+                }
+                let capture = AVAudioEngine()
+                let node = capture.inputNode
+                let format = node.outputFormat(forBus: 0)
+                guard format.channelCount > 0, format.commonFormat == .pcmFormatFloat32,
+                      let audio = MicSamples(rate: format.sampleRate) else {
+                    reply(nil, "No Mac microphone available. Check System Settings → Sound → Input."); return
+                }
+                node.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, _ in audio.append(buffer) }
+                engine = capture
+                samples = audio
+                try capture.start()
+            }
+            active = id
+            timeout = Timer.scheduledTimer(withTimeInterval: 61, repeats: false) { [weak self] _ in self?.cancel() }
+            reply(true, nil)
+        } catch {
+            cancel()
+            reply(nil, "The Mac microphone could not start. Check Sound → Input or try the browser recorder in Work → Voice.")
+        }
+    }
+}
+
 /** The window's state, said to the page. */
 func tell(_ web: WKWebView, fullscreen: Bool, fixed: Bool) {
     web.evaluateJavaScript("window.dispatchEvent(new CustomEvent('holon:window', { detail: { fullscreen: \(fullscreen), fixed: \(fixed) } }))",
@@ -532,6 +711,7 @@ final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     var window: NSWindow!
     var web: WKWebView!
     var cover: Cover!
+    var cancelMic: (() -> Void)?
     var misses = 0
     var stopping = false
     var engine: EngineWindow?                      // PRE's own page, while its window is open
@@ -571,6 +751,10 @@ final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         let bounds = window.contentView!.bounds
         web = deckWebView(frame: bounds)
         web.configuration.userContentController.add(words, name: "holon")
+        if #available(macOS 11.0, *) {
+            let mic = MacMicrophone(web: web)
+            cancelMic = { mic.cancel() }
+        }
         web.navigationDelegate = self
         web.uiDelegate = self
         web.isHidden = true
@@ -608,8 +792,12 @@ final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     func windowDidEnterFullScreen(_ notification: Notification) { tellPage() }
     func windowDidExitFullScreen(_ notification: Notification) { tellPage() }
 
+    func windowDidResignKey(_ notification: Notification) { cancelMic?() }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { cancelMic?() }
+
     // Closing the deck's window quits the app: PRE's page does not stay behind on its own.
     func windowWillClose(_ notification: Notification) {
+        cancelMic?()
         engine?.window.close()
     }
 
@@ -706,6 +894,7 @@ final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        cancelMic?()
         log("the page's process ended; loading it again")
         bringUp()
     }
@@ -910,6 +1099,9 @@ final class Probe: NSObject, WKNavigationDelegate, WKUIDelegate {
         web = deckWebView(frame: window.contentView!.bounds, probing: true)
         super.init()
         web.configuration.userContentController.add(words, name: "holon")
+        if #available(macOS 11.0, *), let path = given("--native-fixture") {
+            _ = MacMicrophone(web: web, fixture: URL(fileURLWithPath: path))
+        }
         web.navigationDelegate = self
         web.uiDelegate = self
         window.contentView!.addSubview(web)

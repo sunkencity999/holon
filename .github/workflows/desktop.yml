@@ -4,6 +4,9 @@ on:
     branches: [main, codex/desktop-release]
     paths:
       - "app/companion/**"
+      - "app/macos/**"
+      - "app/install-app.sh"
+      - "tests/test_app.py"
       - "image/classes/deck-container/**"
       - "deck/update.py"
       - "tests/windows/window-controls.*"
@@ -32,7 +35,10 @@ jobs:
       - if: runner.os == 'Windows'
         run: node tests/windows/window-controls.cjs
       - if: runner.os == 'macOS'
-        run: swiftc -typecheck app/companion/scope.swift
+        run: |
+          swiftc -typecheck app/companion/scope.swift
+          swiftc -swift-version 5 -typecheck app/macos/holon-window.swift
+          python3 -m unittest tests.test_app.OwnWindow.test_native_mac_speech_and_silent_input tests.test_app.OwnWindow.test_updater_refreshes_only_a_matching_native_app
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update

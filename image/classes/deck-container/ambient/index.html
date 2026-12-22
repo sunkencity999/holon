@@ -796,11 +796,14 @@ async function toWav(blob) {
   const src = off.createBufferSource();
   src.buffer = audio; src.connect(off.destination); src.start();
   const pcm = (await off.startRendering()).getChannelData(0);
+  return speechWav(pcm, rate, "No microphone signal. Check the system input and try unprocessed input in Work.");
+}
+function speechWav(pcm, rate, silent) {
   if (HOLON.desktop) {
     // Keep a margin around even very quiet speech. WebKit may start a
     // recording with digital silence while switching audio devices.
     const first = pcm.findIndex(v => Math.abs(v) > 4 / 32768);
-    if (first < 0) throw new Error("No microphone signal. Check the system input and try unprocessed input in Work.");
+    if (first < 0) throw new Error(silent);
     let last = pcm.length-1;
     while (last > first && Math.abs(pcm[last]) <= 4 / 32768) last--;
     return pcmWav(pcm.subarray(Math.max(0,first-3200),last+3201),rate);
@@ -859,6 +862,7 @@ async function talkStart() {
     if (!V.ears.available) { note((V.ears.reason || "this deck has no ears") + " — typing only", "warn"); paint(); return; }
     if (!V.held) return;
   }
+  if (take && window.holon.systemMic && window.holon.systemMic.enabled()) return window.holon.systemMic.start(take);
   if (V.ears.how === "device") { deviceStart(); return; }
   if (!navigator.mediaDevices || !window.MediaRecorder) { note("this browser cannot record sound", "warn"); paint(); return; }
   V.state = "arming"; paint();
@@ -937,6 +941,7 @@ async function deviceStop(discard) {
 }
 function talkStop(discard) {
   clearTimeout(V.cap);
+  if (HOLON.desktop && window.holon.systemMic && window.holon.systemMic.stop(discard)) return;
   if (V.state !== "recording") {
     if (HOLON.desktop && !discard && V.state === "arming") {
       // A permission prompt may consume the release. Never send a later
@@ -955,24 +960,7 @@ function talkStop(discard) {
   if (take && !keep && !discard) micWarning("Hold the microphone while speaking, then release to finish.");
   rec.onstop = async () => {
     stream.getTracks().forEach((t) => t.stop());            // the microphone closes here
-    if (!keep || speech !== take) return;
-    try {
-      const wav = await toWav(new Blob(chunks, { type: rec.mimeType || "audio/webm" }));
-      if (speech !== take) return;
-      const r = await fetch("/transcribe", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav, signal: take ? take.controller.signal : undefined });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || "the deck's ears are not answering");
-      if (speech !== take) return;
-      if (!take || (take.session === talkingIn && box.value === take.draft)) {
-        heard(typeof d.text === "string" ? d.text : "", take);
-      } else voiceStatus("Draft or conversation changed. Recording discarded.");
-    } catch (err) {
-      if (speech !== take) return;
-      if (take && String(err.message).startsWith("No microphone signal")) tell("silent", {});
-      micWarning(String((err && err.message) || err));
-      hearCheck();                              // the ears may be gone; show it on the button
-    }
-    V.state = "idle"; paint();
+    if (keep && speech === take) await finishSpeech(take, () => toWav(new Blob(chunks, { type: rec.mimeType || "audio/webm" })));
   };
   if (rec.state !== "inactive") rec.stop();
   else {
@@ -982,10 +970,30 @@ function talkStop(discard) {
   }
   paint();
 }
+async function finishSpeech(take, makeWav) {
+  try {
+    const wav = await makeWav();
+    if (speech !== take) return;
+    const r = await fetch("/transcribe", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav, signal: take ? take.controller.signal : undefined });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "the deck's ears are not answering");
+    if (speech !== take) return;
+    if (!take || (take.session === talkingIn && box.value === take.draft)) {
+      heard(typeof d.text === "string" ? d.text : "", take);
+    } else voiceStatus("Draft or conversation changed. Recording discarded.");
+  } catch (err) {
+    if (speech !== take) return;
+    if (take && String(err.message).startsWith("No microphone signal")) tell("silent", {});
+    micWarning(String((err && err.message) || err));
+    hearCheck();                              // the ears may be gone; show it on the button
+  }
+  V.state = "idle"; paint();
+}
 function heard(text, take) {
   if (take) tell("transcript", {});
   if (!text) {
-    if (take) micWarning("heard nothing — check the microphone input or try unprocessed input in Work");
+    if (take) micWarning(take.macID ? "Sound detected but no words recognized. Try a full sentence closer to the Mac microphone."
+      : "heard nothing — check the microphone input or try unprocessed input in Work");
     else note("heard nothing — keep holding while you speak");
     return;
   }

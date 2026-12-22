@@ -20,8 +20,9 @@ For a one-minute practice run, open **Practice**, choose **Show me**, change Lin
 
 ### Voice and offline work
 
-On a Mac, grant microphone access to Holon. If the first permission dialog interrupts the press, hold the microphone again until it says **hearing**, speak, then release. Right Option also works with the default binding. The strip above the composer reports a discarded hold, silent input, a draft awaiting review, or receipt by PRE. If the system input meter moves but Holon hears nothing, try **Work → Voice → Use unprocessed microphone input**. That preference stays in this device's browser profile. Check for an unsent draft before pressing Send. Use Command+R in the Mac app after an upgrade to load the new dashboard.
+Holon.app uses the Mac input selected in **System Settings → Sound → Input**. Grant Holon microphone access when prompted. If the permission dialog interrupts the press, hold the microphone or Right Option again. Wait for **hearing**, speak and watch the **Mac microphone** meter. Release to finish. The recording stays in memory until release and is limited to one minute. The strip above the composer reports a silent input, a draft awaiting review or receipt by PRE.
 
+If the meter stays flat, check the selected device, hardware mute switch and input level. Check **System Settings → Privacy & Security → Microphone → Holon**. Accessibility is for controlling other apps. **Work → Voice** also offers the browser recorder, with optional unprocessed input and tentative words. These microphone preferences stay on this device.
 
 - Hold the talk key or microphone. Optional tentative words use a local speech service while held. The recognizer receives at most six seconds per preview and only one preview request at a time. Final recognition still uses the complete recording. Preview work can contend with final recognition on slow machines.
 - **Start dictation** latches the microphone until Finish or the normal talk timeout. It always leaves a draft. Edits, losing focus, Stop, a session switch or a lost link invalidate pending audio. No spoken word grants permission. Read-aloud needs a voice the browser reports as local.
@@ -88,11 +89,13 @@ The default targets are the current default branch heads on Holon's origin and t
 
 The updater refuses divergent histories, local Holon changes, changed service names or mounts, and published desktop control. It builds first, stops the previously running affected services, backs up their data, swaps generated code and restarts only those services. The existing `.env` stays in place. The upgraded startup keeps the PRE provider, router and context settings. Models, browser profiles, CLI memory, routines, token files and mounted data stay at their existing locations. Reopen clients after an upgrade to load the new page and companion.
 
+On macOS the updater also refreshes an existing native Holon.app for this checkout. Save drafts, quit with **⌘Q** and reopen Holon from Applications. If upgrading from a version older than Desktop 1.0.2, run `./holon app` once after updating to build the new window. Reloading the page alone keeps the old executable.
+
 ### Recovery
 
 Each upgrade prints a private directory under `image/classes/deck-container/data/upgrades/`. Protect it like the live installation. It can contain credentials, conversations, memory, history and settings. Keep enough space for both the archives and Docker's rollback images.
 
-- `pre.tar` holds the PRE data mount. `holon.tar` holds dashboard state. `previous/` retains the old generated code and a copy of the original environment. `images.json` lists the rollback tags.
+- `pre.tar` holds the PRE data mount. `holon.tar` holds dashboard state. `previous/` retains the old generated code and a copy of the original environment. `images.json` lists the rollback tags. A replaced native Mac app is archived as `previous/Holon.app.zip`.
 - If startup fails, the updater attempts to restore the previous code and image tags. It does not overwrite live data with an older snapshot. A PRE version may have started a migration before failing, so an automatic code rollback cannot guarantee schema compatibility.
 - For manual recovery, stop the deck and helper. Preserve a separate copy of the current data. Extract each archive into its own new empty directory with the original permissions and ownership. Inspect the contents before pointing `DATA_DIR` and `HOLON_STATE_DIR` in the backed-up environment at those restored directories. Use the matching previous build and image tags. Check the provider, conversation history and settings before resuming. Never run a volume purge as part of an update.
 

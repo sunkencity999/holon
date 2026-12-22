@@ -219,6 +219,48 @@ def activate(root, build, folder, target):
         raise
 
 
+def refresh_mac_app(root, folder):
+    """Stage and verify this checkout's existing native window before replacing it."""
+    if sys.platform != "darwin" or os.getenv("HOLON_APP_NATIVE") == "0":
+        return
+    import ctypes
+    custom = os.getenv("HOLON_APPS_DIR")
+    locations = [Path(custom)] if custom else [
+        Path(os.getenv("HOLON_SYSTEM_APPS_DIR", "/Applications")), Path.home() / "Applications"]
+
+    def matches(app):
+        res = app / "Contents/Resources"
+        return (not app.is_symlink() and (res / "holon-home").is_file()
+                and (res / "holon-home").read_text().strip() == str(root)
+                and (res / "window").is_file() and (res / "window").read_text().strip() == "native")
+
+    for apps in locations:
+        app = apps / "Holon.app"
+        if not matches(app):
+            continue
+        # Stage on the destination volume. The old process can keep running
+        # until the user saves any draft and relaunches it.
+        with tempfile.TemporaryDirectory(dir=apps, prefix=".holon-") as tmp:
+            staged = Path(tmp) / "Holon.app"
+            env = dict(os.environ, HOLON_APPS_DIR=tmp, HOLON_APP_NO_REGISTER="1", HOLON_APP_OS="Darwin")
+            run("/bin/bash", "-c", 'umask 022; exec "$@"', "refresh", root / "app/install-app.sh", "--quiet", env=env)
+            require(matches(staged), "Native build unavailable. The existing Mac app was left in place.")
+            run("/usr/bin/codesign", "--verify", "--deep", "--strict", staged)
+            if all((app / f).read_bytes() == (staged / f).read_bytes() for f in
+                   ("Contents/MacOS/holon", "Contents/Info.plist", "Contents/Resources/AppIcon.icns")):
+                return
+            backup = folder / "previous/Holon.app.zip"
+            run("/usr/bin/ditto", "-c", "-k", "--keepParent", app, backup)
+            require(matches(app), "The installed Mac app changed during upgrade.")
+            # Darwin RENAME_SWAP exchanges two directories in one operation.
+            swap = ctypes.CDLL(None, use_errno=True).renamex_np
+            if swap(os.fsencode(staged), os.fsencode(app), 0x00000002):
+                error = ctypes.get_errno()
+                raise OSError(error, os.strerror(error))
+            print("Updated Holon.app. Save drafts, quit Holon and reopen it to use the new window.")
+        return
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", "--check", action="store_true", help="fetch and check revisions only")
@@ -251,6 +293,10 @@ def main():
             for name in ("release", "pre", "candidate"):
                 shutil.rmtree(folder / name, ignore_errors=True)
         print("Updated Holon and PRE. Existing settings and data mounts retained.")
+        try:
+            refresh_mac_app(ROOT, folder)
+        except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+            sys.exit(f"Deck updated. Mac app refresh failed ({exc}). Check the build tools and run ./holon app.")
 
 
 if __name__ == "__main__":
