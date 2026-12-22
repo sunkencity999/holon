@@ -534,6 +534,159 @@ class Launcher(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("needs Node.js", r.stderr)
 
+    # ── help, the doctor, resume ──
+
+    def test_each_command_says_what_it_does(self):
+        r = self.run_it("help")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("holon — open the deck.", r.stdout)
+        self.assertIn("holon help [command]", r.stdout)
+        for name in ("open", "talk", "doctor", "resume", "look", "status", "start", "stop",
+                     "companion", "desktop", "app", "update", "install"):
+            r = self.run_it("help", name)
+            self.assertEqual(r.returncode, 0, name)
+            self.assertIn("holon", r.stdout.splitlines()[0], name)
+        # Asked of the command itself, where the command is this script's own.
+        for name in ("doctor", "resume", "status", "stop"):
+            self.assertEqual(self.run_it(name, "--help").stdout, self.run_it("help", name).stdout, name)
+        self.assertIn("--fix", self.run_it("doctor", "--help").stdout)
+        r = self.run_it("help", "frobnicate")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no such command", r.stderr)
+
+    def harness(self):
+        """Something that answers /api/health as PRE does, named in the deck's .env."""
+        import http.server
+        import threading
+
+        class Health(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200 if self.path == "/api/health" else 404)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *a):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Health)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with open(os.path.join(self.build, ".env"), "a") as f:
+            f.write(f"PRE_WEB_PORT={server.server_address[1]}\n")
+
+    def doctor_env(self, env):
+        """Nothing of this checkout's own companion, whatever state it is in."""
+        return dict(env, HOLON_COMPANION_DIR=os.path.join(self.tmp, "companion"))
+
+    def test_the_doctor_says_what_is_wrong_and_fix_repairs_it(self):
+        self.built()
+        self.harness()
+        log, env = self.docker(starts_deck=True)
+        env = self.doctor_env(env)
+        self.addCleanup(self.stop_started_deck)
+        r = self.run_it("doctor", "--quick", **env)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"FAIL\s+dashboard")
+        self.assertRegex(r.stdout, r"ok\s+harness")
+        self.assertIn("holon doctor --fix repairs", r.stdout)
+        self.assertIn("1 wrong", r.stdout)
+        self.assertFalse(self.answering())                            # looking changes nothing
+        with open(log) as f:
+            self.assertNotIn("compose up", f.read())
+        r = self.run_it("--doctor", "--quick", **env)                 # the short way to say doctor --fix
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"fixed\s+dashboard")
+        self.assertIn("in order (1 repaired)", r.stdout)
+        self.assertTrue(self.answering())
+        with open(log) as f:
+            self.assertIn(f"{os.path.realpath(self.build)} :: compose up -d", f.read())
+        r = self.run_it("doctor", "--quick", **env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"ok\s+dashboard")
+        self.assertIn("the deck is in order", r.stdout)
+        self.assertNotIn("repaired", r.stdout)
+
+    def test_the_doctor_says_what_it_could_not_repair(self):
+        self.built()
+        self.harness()
+        log, env = self.docker(starts_deck=False)
+        r = self.run_it("doctor", "--fix", "--quick", HOLON_WAIT="2", **self.doctor_env(env))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"FAIL\s+dashboard")
+        self.assertIn("docker compose logs", r.stdout)                # where to look
+        self.assertIn("still wrong", r.stdout)
+
+    def test_the_doctor_on_a_deck_that_was_never_built(self):
+        r = self.run_it("doctor", "--fix", **self.doctor_env({}))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("no deck has been built here yet", r.stdout)
+        self.assertIn("holon install", r.stdout)
+
+    def test_the_doctor_reinstalls_a_companion_that_is_behind(self):
+        self.built()
+        self.harness()
+        self.deck()
+        log, env = self.docker(starts_deck=False)
+        companion = os.path.join(self.tmp, "companion")
+        os.makedirs(os.path.join(companion, "node_modules", ".bin"))
+        script(os.path.join(companion, "node_modules", ".bin", "electron"), "#!/bin/sh\nexit 0\n")
+        with open(os.path.join(companion, "package-lock.json"), "w") as f:
+            f.write('{"new": true}\n')
+        with open(os.path.join(companion, "node_modules", ".holon-lock"), "w") as f:
+            f.write('{"old": true}\n')
+        npm = os.path.join(self.tmp, "npm.asked")
+        script(os.path.join(self.tmp, "bin", "npm"), f'#!/bin/sh\necho "$(pwd -P) :: $*" >> "{npm}"\nexit 0\n')
+        env = self.doctor_env(env)
+        r = self.run_it("doctor", "--quick", **env)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"FAIL\s+companion")
+        self.assertFalse(os.path.exists(npm))
+        r = self.run_it("doctor", "--fix", "--quick", **env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"fixed\s+companion")
+        with open(npm) as f:
+            self.assertIn(f"{os.path.realpath(companion)} :: ci", f.read())
+        self.assertRegex(self.run_it("doctor", "--quick", **env).stdout, r"ok\s+companion")
+
+    def test_the_doctors_own_words_and_the_clients_do_not_mix(self):
+        r = self.run_it("doctor", "--fix", "--url", "http://127.0.0.1:1")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("take no other words", r.stderr)
+        self.assertEqual(self.run_it("resume", "now").returncode, 1)
+
+    @unittest.skipUnless(shutil.which("node") and os.name == "posix", "needs Node.js, and a HOME of its own")
+    def test_resume_arms_desktop_actions_and_the_doctor_never_does(self):
+        self.built()
+        self.harness()
+        self.deck()
+        with open(os.path.join(self.build, ".env"), "a") as f:
+            f.write("HOLON_DESKTOP=on\n")
+        log, env = self.docker(starts_deck=False)
+        env = self.doctor_env(env)
+        gate = os.path.join(self.tmp, ".holon", "desktop-gate.json")      # HOME is self.tmp
+        self.assertRegex(self.run_it("doctor", "--quick", **env).stdout, r"ok\s+desktop")   # no latch yet: armed
+        os.makedirs(os.path.dirname(gate))
+        with open(gate, "w") as f:
+            json.dump({"paused": True, "epoch": "stopped"}, f)
+        r = self.run_it("doctor", "--fix", "--quick", **env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)        # a warning, not a failure
+        self.assertRegex(r.stdout, r"warn\s+desktop")
+        self.assertIn("holon resume", r.stdout)
+        with open(gate) as f:
+            self.assertTrue(json.load(f)["paused"])                   # --fix left it alone
+        r = self.run_it("resume", **env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("armed again", r.stdout)
+        with open(gate) as f:
+            now = json.load(f)
+        self.assertIs(now["paused"], False)
+        self.assertNotEqual(now["epoch"], "stopped")
+        self.assertEqual(os.listdir(os.path.dirname(gate)), ["desktop-gate.json"])   # nothing left beside it
+        self.assertRegex(self.run_it("doctor", "--quick", **env).stdout, r"ok\s+desktop")
+        self.assertIn("were not paused", self.run_it("resume", **env).stdout)
+
     def test_it_is_found_through_a_link(self):
         # The expected way onto the PATH: a link in ~/bin.
         link_dir = os.path.join(self.tmp, "links", "deep")

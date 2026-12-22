@@ -139,11 +139,14 @@ One command opens the deck. If the deck is down it starts it first; if it was ne
 ```sh
 ../../../holon             # the dashboard, full-screen, in a window of its own (F11 leaves full-screen; on a Mac, ⌃⌘F)
 ../../../holon talk        # or talk to it in this terminal
-../../../holon doctor      # what mind does this deck carry — and does a message come back?
+../../../holon doctor      # is the deck in order, what mind does it carry — and does a message come back?
+../../../holon --doctor    # the same, repairing what it can: Docker Desktop, the containers, the companion's packages
+../../../holon resume      # arm desktop actions again after a Stop (the doctor never does)
 ../../../holon look plain  # change what it wears (yako, plain); `holon look` says which
 ../../../holon desktop     # can the deck see and operate this computer's desktop (after install --desktop)
 ../../../holon app         # its icon among this machine's apps (the installer puts it there; see below)
 ../../../holon --help      # --window, --kiosk, --tab, --theme <name>, --dry-run; status, start, stop, install
+../../../holon help doctor # what one command does and takes (also: holon doctor --help)
 ```
 
 Link it into your `PATH` (`ln -s "$PWD/../../../holon" ~/bin/holon`) and it is just `holon`. On a Mac the window is the Holon app's own (below). Elsewhere — and on a Mac with `--browser` — it is a Chromium-family browser in app mode with a profile of its own (`~/.holon/browser`): it remembers that this one page may use the microphone, and nothing else about you. Without such a browser the page opens in your usual one; it is always at `http://127.0.0.1:7750`, and carries the deck's icon in whatever shows it. One window is enough — two would be two conversations with the same mind — so when the deck's window is already open, `holon` brings it to the front instead.

@@ -5,8 +5,10 @@
 #   holon                  bring the deck up if it is down, and open it full-screen;
 #                          if its window is already open, bring that to the front
 #   holon talk [words…]    talk to it in this terminal instead
-#   holon doctor           check it, end to end
+#   holon doctor           check it, end to end, and say what is wrong
+#   holon doctor --fix     the same, repairing what it can (also: holon --doctor)
 #   holon doctor --desktop   calibrate text guidance on synthetic tasks
+#   holon resume           arm desktop actions again after a Stop
 #   holon look [name]      say which look it wears, or change it (yako, plain)
 #   holon status           is it up, and where
 #   holon companion        summon window controls, workbook previews and Stop
@@ -19,6 +21,7 @@
 #                          icon opens it
 #   holon update [--dry-run]   refresh Holon and PRE, keeping deck data
 #   holon install […]      build or rebuild it (the class installer; see its --help)
+#   holon help [command]   this page, or what one command does and takes
 #
 # Opening:
 #   --fullscreen       full-screen in a window of its own (what holon does unasked)
@@ -41,6 +44,7 @@
 #      HOLON_BROWSER_ARGS (more words for that browser, separated by spaces)
 #      HOLON_WAIT (90: seconds to wait for a deck that is starting)
 #      HOLON_OS (Darwin, Linux: act as on that system; for tests)
+#      HOLON_COMPANION_DIR (app/companion: where the companion lives; for tests)
 #
 # Written for bash 3.2, because that is what macOS ships.
 # ─────────────────────────────────────────────────────────────────────
@@ -70,6 +74,128 @@ die()  { echo "[holon] $*" >&2; exit 1; }
 usage() { sed -n '2,/^# Written for bash/p' "$SELF" | sed 's/^# \{0,1\}//'; }
 case "$WAIT" in ""|*[!0-9]*) die "HOLON_WAIT must be a number of seconds: $WAIT" ;; esac
 
+# What one command does and takes: `holon help doctor`, `holon doctor --help`.
+help_for() {
+  case "$1" in
+    "") usage ;;
+    open) cat <<'EOF'
+holon [open] [--fullscreen|--window|--kiosk|--tab] [--browser] [--theme <name>] [--dry-run]
+
+Brings the deck up if it is down and opens it; if its window is already
+open, brings that to the front. With no option it opens full-screen.
+  --window    a window of its own, not full-screen
+  --kiosk     full-screen with no way out but closing it
+  --tab       in your usual browser
+  --browser   in a browser window of its own, on a Mac that has the Holon app
+  --theme     wear a look for this one opening
+  --dry-run   say what would be done, and do none of it
+EOF
+      ;;
+    talk) cat <<'EOF'
+holon talk [words…]
+
+Talks to the deck in this terminal: with words, one message and its answer;
+without, a conversation. `holon talk --help` lists the deck client's own
+options (a harness elsewhere, a reflex layer, --say, --thinking).
+EOF
+      ;;
+    doctor) cat <<'EOF'
+holon doctor [--fix] [--quick]
+holon --doctor                 the same as: holon doctor --fix
+holon doctor --desktop […]     calibrate text guidance on synthetic tasks
+holon doctor <client options>  only the mind check, against a harness elsewhere
+                               (--url, --token …: see holon talk --help)
+
+Checks the deck on this machine, one line each: the programs it needs, that
+it was built, Docker, the dashboard, PRE, its ears, the companion's packages
+and the desktop's Stop latch. Then it sends a real message through the mind.
+
+  --fix     repair what can be repaired: start Docker Desktop (on a Mac),
+            start or restart the deck's containers, reinstall the companion's
+            packages. It never arms desktop actions: that is `holon resume`.
+  --quick   skip the message through the mind
+
+Exit: 0 nothing is wrong (or all of it was repaired), 1 something still is,
+2 no deck has been built here.
+EOF
+      ;;
+    resume) cat <<'EOF'
+holon resume
+
+Arms desktop actions again after Stop (in the companion, or the Stop key)
+paused them. A turn that was stopped stays stopped: start a fresh one.
+Needs Node.js, which a deck that shares the desktop already has.
+EOF
+      ;;
+    look) cat <<'EOF'
+holon look [name]
+
+Without a name, says which look the deck wears. With one (yako, plain),
+changes it from the deck's next opening.
+EOF
+      ;;
+    status) cat <<'EOF'
+holon status
+
+Says whether the deck is up and where, which look it wears, whether it
+shares this computer's desktop, and how its containers stand.
+EOF
+      ;;
+    start) cat <<'EOF'
+holon start
+
+Brings the deck up and opens nothing.
+EOF
+      ;;
+    stop) cat <<'EOF'
+holon stop
+
+Stops the deck's containers. `holon` starts them again; nothing is deleted.
+EOF
+      ;;
+    companion) cat <<'EOF'
+holon companion
+
+Opens the companion: window controls, workbook previews and Stop. Its
+packages are installed on first use, and again when the checkout's lockfile
+changes.
+Under WSL it runs on the Windows side.
+EOF
+      ;;
+    desktop) cat <<'EOF'
+holon desktop [helper options]
+
+Says whether the deck can see and operate this computer's desktop, and what
+this machine still needs for that. Words after `desktop` go to PRE's host
+helper as they are (--status, --check, --stop, --json).
+To share the desktop:  holon install --desktop
+EOF
+      ;;
+    app) cat <<'EOF'
+holon app [--window|--kiosk|--tab] [--remove] [--dry-run]
+
+Puts the deck's icon among this machine's apps, or takes it away. The mode
+chooses how the icon opens the deck. `holon app --help` has the rest.
+EOF
+      ;;
+    update) cat <<'EOF'
+holon update [--dry-run]
+
+Refreshes Holon and PRE, keeping the deck's data. --dry-run only says which
+revisions it would move to. `holon update --help` has the rest.
+EOF
+      ;;
+    install) cat <<'EOF'
+holon install […]
+
+Builds or rebuilds the deck (the class installer). `holon install --help`
+lists its options: the mind's endpoint, voice, --desktop, --lan, --theme.
+EOF
+      ;;
+    *) die "no such command: $1 (holon help lists them)" ;;
+  esac
+}
+
 MODE="fullscreen" THEME="" DRY_RUN=0 CMD="" IN_BROWSER=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -80,14 +206,21 @@ while [[ $# -gt 0 ]]; do
     --tab)     MODE="tab"; shift ;;
     --theme)   [[ $# -ge 2 ]] || die "--theme needs a name"; THEME="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
-    -h|--help|help) usage; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
+    help)      help_for "${2:-}"; exit 0 ;;
     open)      [[ -z "$CMD" ]] || die "unknown argument: $1 (try --help)"; CMD="open"; shift ;;
-    talk|doctor|look|status|start|stop|install|update|companion|desktop|app)
+    --doctor)  [[ -z "$CMD" ]] || die "unknown argument: $1 (try --help)"; CMD="doctor"; shift; set -- --fix "$@"; break ;;
+    talk|doctor|look|status|start|stop|resume|install|update|companion|desktop|app)
                [[ -z "$CMD" ]] || die "unknown argument: $1 (try --help)"; CMD="$1"; shift; break ;;
     *) die "unknown argument: $1 (try --help)" ;;
   esac
 done
 CMD="${CMD:-open}"
+# The commands this script carries out itself explain themselves; the others
+# (talk, install, update, app, desktop) pass --help on to what they run.
+case "${1:-}" in
+  -h|--help) case "$CMD" in doctor|look|status|start|stop|resume|companion) help_for "$CMD"; exit 0 ;; esac ;;
+esac
 # A look's name goes into an address and into JSON: letters, digits, hyphens.
 look_name() { case "$1" in ""|*[!a-z0-9-]*|[!a-z]*) return 1 ;; esac; }
 [[ -z "$THEME" ]] || look_name "$THEME" || die "not a look's name: $THEME"
@@ -110,19 +243,23 @@ not_installed() {
   echo "[holon]     $ROOT/holon install" >&2
   exit 2
 }
+# On a Mac the engine is an app that may simply not be open yet. Elsewhere
+# starting it is the machine's owner's to do.
+start_docker() {
+  [[ "$OS" == "Darwin" && -d /Applications/Docker.app ]] || return 1
+  say "Docker Desktop is not running — starting it ..."
+  open -ga Docker || true
+  local waited=0
+  while [[ $waited -lt $WAIT ]]; do
+    docker info >/dev/null 2>&1 && return 0
+    sleep 2; waited=$((waited + 2))
+  done
+  return 1
+}
 docker_ready() {
   command -v docker >/dev/null 2>&1 || die "the deck runs in Docker, and docker is not on this machine's PATH."
   docker info >/dev/null 2>&1 && return 0
-  # On a Mac the engine is an app that may simply not be open yet.
-  if [[ "$OS" == "Darwin" && -d /Applications/Docker.app ]]; then
-    say "Docker Desktop is not running — starting it ..."
-    open -ga Docker || true
-    local waited=0
-    while [[ $waited -lt $WAIT ]]; do
-      docker info >/dev/null 2>&1 && return 0
-      sleep 2; waited=$((waited + 2))
-    done
-  fi
+  start_docker && return 0
   die "Docker is not running. Start it, then run holon again."
 }
 # The deck up and answering, or a plain statement of why not.
@@ -396,6 +533,241 @@ desktop() {
   [[ $attached -eq 1 ]]
 }
 
+# ── the companion's packages ─────────────────────────────────────────
+COMPANION="${HOLON_COMPANION_DIR:-$ROOT/app/companion}"
+# Installed, and from the lockfile this checkout carries now.
+companion_current() {
+  [[ -x "$COMPANION/node_modules/.bin/electron" && -f "$COMPANION/node_modules/.holon-lock" ]] \
+    && cmp -s "$COMPANION/package-lock.json" "$COMPANION/node_modules/.holon-lock"
+}
+install_companion() {
+  (cd "$COMPANION" && npm ci --no-audit --no-fund && cp package-lock.json node_modules/.holon-lock)
+}
+
+# ── the desktop's Stop latch ─────────────────────────────────────────
+# ~/.holon/desktop-gate.json in the account PRE's host helper runs in. It is
+# read and written with that helper's own Node, so that under WSL it is the
+# Windows account's file, and so that the write is the companion's own: a new
+# epoch, written beside the file and moved over it.
+NODE=""
+find_node() {
+  if [[ "$(env_of HOLON_DESKTOP off)" == windows ]]; then
+    command -v node.exe >/dev/null 2>&1 || return 1
+    NODE=node.exe
+  else
+    NODE="${HOLON_HOST_NODE-$(command -v node 2>/dev/null || true)}"
+    [[ -n "$NODE" ]]
+  fi
+}
+GATE_JS='const fs = require("fs"), path = require("path"), os = require("os"), crypto = require("crypto");
+const dir = path.join(os.homedir(), ".holon"), file = path.join(dir, "desktop-gate.json");
+let was = "armed";
+try {
+  const d = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (!(d.paused === false && typeof d.epoch === "string")) was = "paused";
+} catch (e) { if (e.code !== "ENOENT") was = "paused"; }
+if (process.argv[1] === "resume") {
+  fs.mkdirSync(dir, {recursive: true});
+  const epoch = crypto.randomUUID(), tmp = file + "." + epoch;
+  fs.writeFileSync(tmp, JSON.stringify({paused: false, epoch}), {mode: 0o600, flag: "wx"});
+  fs.renameSync(tmp, file);
+}
+console.log(was);'
+# armed or paused; with "resume", armed from now on, and says what it was.
+gate() { "$NODE" -e "$GATE_JS" "${1:-read}" 2>/dev/null | tr -d '\r'; }
+
+resume() {
+  find_node || die "holon resume needs Node.js (18 or newer), and node is not on this machine's PATH."
+  local was
+  was="$(gate resume || true)"
+  case "$was" in
+    paused) say "desktop actions are armed again. (A turn that was stopped stays stopped: start a fresh one.)" ;;
+    armed)  say "desktop actions were not paused; the latch has a new epoch all the same." ;;
+    *)      die "the Stop latch could not be written (~/.holon/desktop-gate.json)." ;;
+  esac
+}
+
+# ── doctor: is this machine's deck in order — and can it be put in order? ──
+FIX=0 QUICK=0 WRONG=0 FIXED=0 WARNED=0
+row()   { printf '  %-5s %-10s %s\n' "$1" "$2" "$3"; }
+more()  { printf '  %-5s %-10s %s\n' "" "" "$1"; }
+bad()   { WRONG=$((WRONG + 1)); row FAIL "$1" "$2"; if [[ -n "${3:-}" ]]; then more "$3"; fi; }
+warn()  { WARNED=$((WARNED + 1)); row warn "$1" "$2"; if [[ -n "${3:-}" ]]; then more "$3"; fi; }
+fixed() { FIXED=$((FIXED + 1)); row fixed "$1" "$2"; }
+# What to say under a failure the doctor could repair, when it was not asked to.
+can_fix() { if [[ $FIX -eq 0 ]]; then echo "holon doctor --fix repairs this"; else echo "$1"; fi; }
+wait_until() {
+  local waited=0
+  while [[ $waited -lt $WAIT ]]; do
+    "$@" && return 0
+    sleep 1; waited=$((waited + 1))
+  done
+  return 1
+}
+compose() { (cd "$BUILD" && docker compose "$@") >/dev/null 2>&1; }
+# PRE, where this machine reaches it. Any HTTP answer counts: a harness that
+# asks for a login is up.
+PRE_BASE=""
+harness_answers() {
+  local code
+  code="$(curl -s -m 3 -o /dev/null -w '%{http_code}' "$PRE_BASE/api/health" 2>/dev/null || true)"
+  [[ -n "$code" && "$code" != "000" ]]
+}
+verdict() {
+  local also=""
+  echo ""
+  if [[ $WRONG -eq 0 ]]; then
+    if [[ $FIXED -gt 0 ]]; then also=" ($FIXED repaired)"; fi
+    if [[ $WARNED -gt 0 ]]; then also="$also, $WARNED to look at"; fi
+    echo "  verdict   the deck is in order$also"
+  elif [[ $FIX -eq 0 ]]; then
+    echo "  verdict   $WRONG wrong. holon doctor --fix repairs what it can"
+  else
+    echo "  verdict   $WRONG still wrong: the lines marked FAIL need you"
+  fi
+}
+
+doctor() {
+  local arg passed=0
+  for arg in "$@"; do
+    case "$arg" in
+      --fix)   FIX=1 ;;
+      --quick) QUICK=1 ;;
+      *)       passed=1 ;;
+    esac
+  done
+  # Words of the deck client's own (--url, --token …): its mind check alone,
+  # against whatever harness they name. That is what `holon doctor` always was.
+  if [[ $passed -eq 1 ]]; then
+    [[ $FIX -eq 0 && $QUICK -eq 0 ]] \
+      || die "holon doctor --fix and --quick check this machine's deck, and take no other words (holon help doctor)"
+    exec python3 "$ROOT/deck/holon_deck.py" --doctor "$@"
+  fi
+
+  local title="holon doctor" missing="" tool engine=0 up=0 pre=0 host voice
+  if [[ $FIX -eq 1 ]]; then title="holon doctor --fix"; fi
+  echo ""
+  echo "  $title — the deck on this machine"
+  echo ""
+
+  for tool in python3 docker; do
+    command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+  done
+  if [[ -z "$missing" ]]; then row ok tools "curl, python3, docker"
+  else bad tools "not on this machine's PATH:$missing" "these are the machine's owner's to install"
+  fi
+
+  if ! installed; then
+    bad deck "no deck has been built here yet" "build one:  $ROOT/holon install"
+    verdict
+    exit 2
+  fi
+  row ok deck "built in $BUILD"
+
+  if command -v docker >/dev/null 2>&1; then
+    if docker info >/dev/null 2>&1; then
+      engine=1; row ok docker "the engine is running"
+    elif [[ $FIX -eq 1 ]] && start_docker; then
+      engine=1; fixed docker "Docker Desktop was not running; it is now"
+    elif [[ "$OS" == "Darwin" && -d /Applications/Docker.app ]]; then
+      bad docker "Docker Desktop is not running" "$(can_fix "it did not come up within ${WAIT}s: open it yourself")"
+    else
+      bad docker "Docker is not running" "start it (the doctor cannot), then run this again"
+    fi
+  fi
+
+  if answers; then
+    up=1; row ok dashboard "$BASE/"
+  elif [[ $FIX -eq 1 && $engine -eq 1 ]]; then
+    compose up -d || true
+    if wait_until answers; then
+      up=1; fixed dashboard "the dashboard did not answer; the deck's containers are started"
+    else
+      bad dashboard "the dashboard does not answer at $BASE, even after starting the deck" \
+          "look:  cd $BUILD && docker compose ps && docker compose logs --tail 30 ambient"
+    fi
+  elif [[ $engine -eq 1 ]]; then
+    bad dashboard "the dashboard does not answer at $BASE" "$(can_fix "")"
+  else
+    bad dashboard "the dashboard does not answer at $BASE" "it needs Docker first"
+  fi
+
+  host="$(env_of HOLON_BIND 127.0.0.1)"
+  if [[ "$host" == "0.0.0.0" ]]; then host="127.0.0.1"; fi
+  PRE_BASE="http://$host:$(env_of PRE_WEB_PORT "${PRE_WEB_PORT:-7749}")"
+  if harness_answers; then
+    pre=1; row ok harness "PRE answers at $PRE_BASE"
+  elif [[ $FIX -eq 1 && $engine -eq 1 ]]; then
+    compose up -d || true
+    if ! wait_until harness_answers; then
+      compose restart harness || true
+      wait_until harness_answers || true
+    fi
+    if harness_answers; then
+      pre=1; fixed harness "PRE did not answer; its container is started again"
+    else
+      bad harness "PRE does not answer at $PRE_BASE, even after a restart" \
+          "look:  cd $BUILD && docker compose logs --tail 30 harness"
+    fi
+  elif [[ $engine -eq 1 ]]; then
+    bad harness "PRE does not answer at $PRE_BASE" "$(can_fix "")"
+  else
+    bad harness "PRE does not answer at $PRE_BASE" "it needs Docker first"
+  fi
+
+  voice="$(env_of VOICE_NAME "")"
+  voice="${voice#\"}"; voice="${voice%\"}"
+  if [[ $up -eq 1 ]]; then
+    if curl -fsS -m 5 "$BASE/voice" 2>/dev/null | grep -q '"available": *true'; then
+      row ok ears "${voice:-listening}"
+    elif [[ -n "$voice" ]]; then
+      warn ears "this deck was built with ears ($voice), and they do not answer" \
+           "look:  cd $BUILD && docker compose ps"
+    else
+      row - ears "none: a deck you type to"
+    fi
+  fi
+
+  if [[ -n "${WSL_DISTRO_NAME:-}" ]]; then
+    row - companion "runs on the Windows side (holon companion starts it)"
+  elif [[ ! -d "$COMPANION/node_modules" ]]; then
+    row - companion "not installed yet (holon companion installs it on first use)"
+  elif companion_current; then
+    row ok companion "installed, from this checkout's lockfile"
+  elif [[ $FIX -eq 1 ]] && command -v npm >/dev/null 2>&1 && install_companion >/dev/null 2>&1 && companion_current; then
+    fixed companion "the companion's packages were behind this checkout; reinstalled"
+  else
+    bad companion "the companion's packages are behind this checkout" \
+        "$(can_fix "npm ci failed. See why:  cd $COMPANION && npm ci")"
+  fi
+
+  case "$(env_of HOLON_DESKTOP off)" in
+    on|windows)
+      if ! find_node; then
+        warn desktop "the Stop latch cannot be read: node is not on this machine's PATH"
+      elif [[ "$(gate)" == "armed" ]]; then
+        row ok desktop "desktop actions are armed"
+      else
+        warn desktop "desktop actions are paused" "holon resume arms them again (the doctor never does)"
+      fi ;;
+    *) row - desktop "not shared with the deck" ;;
+  esac
+
+  if [[ $QUICK -eq 1 ]]; then
+    row - mind "not checked (--quick)"
+  elif [[ $pre -eq 0 ]]; then
+    row - mind "not checked: PRE does not answer"
+  elif ! command -v python3 >/dev/null 2>&1; then
+    row - mind "not checked: the deck client needs python3"
+  else
+    echo ""
+    python3 "$ROOT/deck/holon_deck.py" --doctor || WRONG=$((WRONG + 1))
+  fi
+
+  verdict
+  [[ $WRONG -eq 0 ]]
+}
+
 case "$CMD" in
   open)    open_deck ;;
   talk)    exec python3 "$ROOT/deck/holon_deck.py" "$@" ;;
@@ -404,14 +776,12 @@ case "$CMD" in
              exec powershell.exe -NoProfile -File "$(wslpath -w "$ROOT/app/windows/companion.ps1")"
            fi
            command -v npm >/dev/null || die "Install Node.js and npm for the optional companion."
-           cd "$ROOT/app/companion"
-           if [[ ! -x node_modules/.bin/electron || ! -f node_modules/.holon-lock ]] || ! cmp -s package-lock.json node_modules/.holon-lock; then
-             npm ci --no-audit --no-fund
-             cp package-lock.json node_modules/.holon-lock
-           fi
+           companion_current || install_companion
+           cd "$COMPANION"
            exec node_modules/.bin/electron . "$@" ;;
   doctor)  if [[ "${1:-}" == --desktop ]]; then shift; exec python3 "$ROOT/deck/calibrate.py" "$@"; fi
-           exec python3 "$ROOT/deck/holon_deck.py" --doctor "$@" ;;
+           doctor "$@" ;;
+  resume)  [[ $# -eq 0 ]] || die "holon resume takes no arguments"; resume ;;
   look)    look "$@" ;;
   status)  [[ $# -eq 0 ]] || die "holon status takes no arguments"; status ;;
   desktop) desktop "$@" ;;
