@@ -50,6 +50,10 @@ class Launcher(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="holon-launch-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.port = spare_port()
+        # /identity looks up /api/provider. Use a local 404 from the threaded
+        # dashboard so a firewall dropping port 1 can't stall the readiness
+        # probe for the full client timeout on macOS runners.
+        self.no_provider = f"http://127.0.0.1:{self.port}"
         self.cls = os.path.join(self.tmp, "class")           # a deck class directory of our own
         self.build = os.path.join(self.cls, ".build")
         self.home = os.path.join(self.tmp, "home")
@@ -68,7 +72,7 @@ class Launcher(unittest.TestCase):
 
     def deck(self):
         """The real dashboard, on the spare port, with nothing behind it."""
-        env = dict(os.environ, AMBIENT_PORT=str(self.port), AMBIENT_BIND="127.0.0.1", AMBIENT_HARNESS="http://127.0.0.1:1",
+        env = dict(os.environ, AMBIENT_PORT=str(self.port), AMBIENT_BIND="127.0.0.1", AMBIENT_HARNESS=self.no_provider,
                    HOLON_TOKEN_FILE="/nonexistent", HOLON_IDENTITY_FILE="/nonexistent", HOLON_STT_URL="",
                    HOLON_SETTINGS_FILE=os.path.join(self.tmp, "state", "settings.json"))
         env.pop("HOLON_THEME", None)
@@ -363,7 +367,7 @@ class Launcher(unittest.TestCase):
         log = os.path.join(self.tmp, "docker.asked")
         start = ""
         if starts_deck:
-            start = (f'AMBIENT_PORT={self.port} AMBIENT_BIND=127.0.0.1 AMBIENT_HARNESS=http://127.0.0.1:1 HOLON_STT_URL= '
+            start = (f'AMBIENT_PORT={self.port} AMBIENT_BIND=127.0.0.1 AMBIENT_HARNESS={self.no_provider} HOLON_STT_URL= '
                      f'HOLON_TOKEN_FILE=/nonexistent HOLON_IDENTITY_FILE=/nonexistent '
                      f'HOLON_SETTINGS_FILE="{self.tmp}/state/settings.json" '
                      f'nohup "{sys.executable}" "{SERVER}" >/dev/null 2>&1 &\n  echo $! > "{self.tmp}/deck.pid"\n')
