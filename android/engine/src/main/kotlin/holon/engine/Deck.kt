@@ -59,7 +59,7 @@ class Deck(private val engine: Engine) : Site {
     private fun send(status: Int, type: String, body: ByteArray, csp: String = "default-src 'none'; frame-ancestors 'none'", cache: String = "no-store") =
         Response(status, type, body, mapOf(
             "Content-Security-Policy" to csp,
-            "Permissions-Policy" to "microphone=(self), camera=(), geolocation=()",
+            "Permissions-Policy" to "microphone=(self), camera=(self), geolocation=()",
             "X-Content-Type-Options" to "nosniff", "Referrer-Policy" to "no-referrer", "Cache-Control" to cache))
 
     private fun plain(status: Int, words: String) = send(status, "text/plain; charset=utf-8", (words + "\n").toByteArray())

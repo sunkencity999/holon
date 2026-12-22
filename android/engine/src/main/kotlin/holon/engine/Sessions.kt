@@ -26,6 +26,7 @@ class Msg(
     val raw: JsonElement? = null,
     val rawOf: String? = null,
     val ts: Long = System.currentTimeMillis(),
+    internal val photo: String? = null, // ephemeral, deliberately omitted by toJson
 ) {
     fun toJson(): JsonObject = json(
         "role" to role, "content" to content, "ts" to ts,

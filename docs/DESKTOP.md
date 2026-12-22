@@ -32,7 +32,24 @@ A server without the Holon protocol can run only the original PRE chat. A restri
 
 For a one-minute practice run, open **Practice**, choose **Show me**, change Line to Column, preview, apply once and restore. The simulated chart stays in the page. **Last observation** opts in to displaying PRE images during a turn. A marker shows a reported element or click. Images are transient on this surface. PRE may store explicit screenshots and chat artifacts. **Response times** shows measured browser intervals.
 
-### Voice and offline work
+## Look through the camera
+
+Use the Holon dashboard on macOS, Windows or Linux with a vision-capable
+model that supports tools. Ask “Use the camera to describe what’s on my desk.”
+In PRE or Step mode, the camera tool opens a request for review. Show me is
+text only. The browser or Mac app may ask for camera access the first time.
+
+Choose **Open camera**, choose a camera if more than one appears, then
+**Take photo**. Holon closes the live feed. You can **Retake**, **Decline**
+or **Send photo**. Only the reviewed JPEG goes to the active model service,
+for the next model request. The provider can retain it. The Holon tool
+does not save the photo in PRE history or artifacts. The textual answer
+can be saved. Closing the page, hiding it or stopping the turn discards
+any unshared frame. This feature requires the updated PRE integration and
+a local dashboard window with camera support. It works independently of
+desktop control and screen recording.
+
+## Voice and offline work
 
 Holon.app uses the Mac input selected in **System Settings → Sound → Input**. Grant Holon microphone access when prompted. If the permission dialog interrupts the press, hold the microphone or Right Option again. Wait for **hearing**, speak and watch the **Mac microphone** meter. Release to finish. The recording stays in memory until release and is limited to one minute. The strip above the composer reports a silent input, a draft awaiting review or receipt by PRE.
 

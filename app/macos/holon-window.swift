@@ -923,7 +923,8 @@ final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
                  initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
                  decisionHandler: @escaping (WKPermissionDecision) -> Void) {
         let ours = isDeck(scheme: origin.protocol, host: origin.host, port: origin.port == 0 ? nil : origin.port)
-        decisionHandler(ours && type == .microphone ? .grant : .deny)
+        let camera = type == .camera && NSApp.isActive && webView.window?.isKeyWindow == true
+        decisionHandler(ours && frame.isMainFrame && (type == .microphone || camera) ? .grant : .deny)
     }
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,

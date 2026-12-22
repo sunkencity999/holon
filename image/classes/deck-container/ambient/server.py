@@ -741,7 +741,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Content-Security-Policy", csp)
         # The microphone is for this page alone, and only this page asks.
-        self.send_header("Permissions-Policy", "microphone=(self), camera=(), geolocation=()")
+        self.send_header("Permissions-Policy", "microphone=(self), camera=(self), geolocation=()")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cache-Control", cache)

@@ -199,13 +199,27 @@ class MainActivity : Activity() {
     }
 
     private val chrome = object : WebChromeClient() {
-        /** The page asks for the microphone only where the deck's ears are a speech server (it records, and sends). */
+        private var pending: PermissionRequest? = null
+        override fun onPermissionRequestCanceled(request: PermissionRequest) {
+            if (pending === request) pending = null
+        }
         override fun onPermissionRequest(request: PermissionRequest) {
-            val microphone = arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
-            if (!mine(request.origin) || PermissionRequest.RESOURCE_AUDIO_CAPTURE !in request.resources) { request.deny(); return }
-            if (Holon.platform.granted("microphone")) { request.grant(microphone); return }
-            ask("microphone", listOf(android.Manifest.permission.RECORD_AUDIO)) {
-                if (Holon.platform.granted("microphone")) request.grant(microphone) else request.deny()
+            val resource = request.resources.singleOrNull()
+            val (name, permission) = when (resource) {
+                PermissionRequest.RESOURCE_VIDEO_CAPTURE -> "camera" to android.Manifest.permission.CAMERA
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE -> "microphone" to android.Manifest.permission.RECORD_AUDIO
+                else -> { request.deny(); return }
+            }
+            fun allowed() = Holon.visible && Holon.platform.unlocked() && mine(request.origin) &&
+                web?.url?.let(Uri::parse)?.let { mine(it) && it.path in listOf("/", "/index.html") } == true
+            if (pending != null || !allowed()) { request.deny(); return }
+            if (Holon.platform.granted(name)) { request.grant(request.resources); return }
+            pending = request
+            ask(name, listOf(permission)) {
+                if (pending === request) {
+                    pending = null
+                    if (allowed() && Holon.platform.granted(name)) request.grant(request.resources) else request.deny()
+                }
             }
         }
     }
@@ -219,7 +233,10 @@ class MainActivity : Activity() {
                 if (!mine(web?.url?.let { Uri.parse(it) })) return@runOnUiThread
                 when {
                     said["ask"].str() == "window" -> tellWindow()
-                    said["do"].str() == "stop" -> { Guide.cancel(); Holon.stopTurns() }
+                    said["do"].str() == "stop" -> { stopReadback(); Guide.cancel(); Holon.stopTurns() }
+                    said["do"].str() == "loop" && Holon.visible -> startLoop(said["mode"].str() == "wake")
+                    said["do"].str() == "readback" && Holon.visible -> readback(said["text"].str().orEmpty())
+                    said["do"].str() == "voiceState" -> VoiceService.report(this@MainActivity)
                     said["do"].str() == "work" && Holon.visible -> sheet(said["sheet"].str().orEmpty())
                     said["do"].str() == "summary" && Holon.visible -> {
                         val id=said["receipt"].str().orEmpty()
@@ -238,6 +255,48 @@ class MainActivity : Activity() {
                         }
                     }
                     said["do"].str() == "fullscreen" -> fill(!full)
+                }
+            }
+        }
+    }
+
+    fun loopState(state: String, message: String) {
+        if (!mine(web?.url?.let(Uri::parse))) return
+        val args = JSONObject.quote(state) + "," + JSONObject.quote(message)
+        web?.evaluateJavascript("window.holonLoop && holonLoop($args)",null)
+    }
+
+    private fun startLoop(wake: Boolean) {
+        if (web?.url?.let(Uri::parse)?.path !in listOf("/", "/index.html")) return
+        if (!hasWindowFocus() || !Holon.platform.unlocked() || Holon.busy() || reading != null) return
+        if (!Holon.engine.config.mind.configured) return loopState("","Choose a model in Connections first.")
+        if (wake && !Holon.platform.listener().hasOnDevice) return loopState("","Hey Holon requires on-device speech.")
+        for (permission in listOf("microphone","notifications")) {
+            if (!Holon.platform.granted(permission)) {
+                Holon.platform.askPermission(permission)
+                return loopState("","Allow $permission and start the loop again.")
+            }
+        }
+        if (!VoiceService.canNotify(this)) return loopState("","Enable Holon notifications so Stop is always available.")
+        Holon.platform.listener().cancel()
+        VoiceService.start(this,wake)
+    }
+
+    private var reading: holon.engine.Abort? = null
+    private fun stopReadback() { reading?.fire() }
+    private fun readback(text: String) {
+        if (reading != null || VoiceService.active() || text.isBlank() || !Holon.platform.unlocked()) return
+        val abort = holon.engine.Abort()
+        reading = abort
+        loopState("speaking","Speaking · tap Stop to interrupt")
+        val voice = Voice(application)
+        kotlin.concurrent.thread(name="holon-readback") {
+            val ok = runCatching { voice.say(text.take(3800),abort) }.isSuccess
+            voice.release()
+            runOnUiThread {
+                if (reading === abort) {
+                    reading = null
+                    loopState("",if (ok) "Ready · microphone off" else "Check Android text-to-speech.")
                 }
             }
         }
@@ -465,10 +524,12 @@ class MainActivity : Activity() {
         Holon.activity = this
         (getSystemService(INPUT_SERVICE) as InputManager).registerInputDeviceListener(inputListener,Holon.main)
         Holon.shown(true)
+        VoiceService.report(this)
         DeckService.keep(this)
     }
 
     override fun onStop() {
+        stopReadback()
         releaseController()
         web?.evaluateJavascript("window.holonKey && holonKey('cancel')",null)
         Holon.platform.listener().cancel()

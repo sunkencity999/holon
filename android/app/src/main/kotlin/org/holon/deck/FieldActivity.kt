@@ -307,7 +307,12 @@ class FieldActivity : Activity() {
             if (Build.VERSION.SDK_INT >= 33) { waitingFor=2; startActivityForResult(Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*"),2) }
             else pick(2,"image/*")
         }
-        action("Camera preview") { remember(); waitingFor=3; startActivityForResult(Intent(MediaStore.ACTION_IMAGE_CAPTURE),3) }
+        action("Camera preview") {
+            remember()
+            if (Build.VERSION.SDK_INT >= 23 && !Holon.platform.granted("camera"))
+                requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 11)
+            else cameraPreview()
+        }
         photo?.let { bitmap ->
             note("Drag a tight box around one seven-segment digit at a time. Check each suggested digit.")
             val hint = note("Or type the reading above.")
@@ -367,6 +372,16 @@ class FieldActivity : Activity() {
     }
     private fun summary(data: Map<String,ByteArray>) = data.size.toString()+" files · "+data.values.sumOf { it.size }+" bytes\n"+
         data.keys.take(40).joinToString("\n") + if(data.size>40) "\n…" else ""
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code,permissions,results)
+        if (code == 11 && Holon.platform.granted("camera")) cameraPreview()
+    }
+    private fun cameraPreview() {
+        waitingFor = 3
+        try { startActivityForResult(Intent(MediaStore.ACTION_IMAGE_CAPTURE),3) }
+        catch (_: RuntimeException) { waitingFor = 0; note("Camera unavailable. Choose a photo instead.") }
+    }
+
     @Deprecated("Platform activity results for Android 5+")
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         super.onActivityResult(code,result,data)

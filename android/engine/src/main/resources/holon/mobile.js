@@ -76,6 +76,7 @@
   window.addEventListener("pagehide",() => { draft(); discardSpeech(); });
   api.newJob = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), n => ("0"+n.toString(16)).slice(-2)).join("");
   api.canSubmit = () => {
+    if (S.voiceLoop) { status("Stop voice before sending. Draft kept."); return false; }
     if (S.busy && (S.mode === "guide" || !S.job)) {status("Stop first to revise guidance.");return false;}
     if (!S.busy && policies.indexOf(mode)<0) {status("Waiting for the selected mode. Draft kept.");return false;}
     S.mode = mode; return true;
@@ -87,12 +88,12 @@
     status(mode==="guide"?"Only this question · no tools or history":mode==="step"?"Review every step · one target window":"Phone tools · your approval settings");
   }));
   const work = button(bar,"Work",() => home());
-  const stop = button(bar,"Stop",() => {close();stopTurn();native("stop");status("Stopped · check any effect already handed off.");});
+  const stop = button(bar,"Stop",() => {close();stopTurn();if(!S.voiceLoop) native("stop");status("Stopped · check any effect already handed off.");});
   stop.id = "mobile-stop";
   function refresh() {
-    tabs.forEach((b,i) => { b.disabled = S.busy; b.setAttribute("aria-pressed",String(["pre","guide","step"][i]===mode)); });
-    bar.classList.toggle("active", S.busy || V.state !== "idle");
-    work.disabled = S.busy; stop.hidden = !S.busy && V.state === "idle";
+    tabs.forEach((b,i) => { b.disabled = S.busy || !!S.voiceLoop; b.setAttribute("aria-pressed",String(["pre","guide","step"][i]===mode)); });
+    bar.classList.toggle("active", !!S.voiceLoop || S.busy || V.state !== "idle");
+    work.disabled = S.busy || !!S.voiceLoop; stop.hidden = !S.voiceLoop && !S.busy && V.state === "idle";
     if (presence()==="listening") $("state").textContent = S.unwired ? "set up":"ready · mic off";
     if (S.asks.size) close();
   }
@@ -132,6 +133,73 @@
   document.addEventListener("holon:paint",()=>{finish.hidden=V.held!=="latch";});
   let sample=null;
   window.holonReport=status;
+  window.holonLoop=(phase,message)=>{
+    S.voiceLoop=phase;
+    status(message);
+    paint();
+  };
+  if (WINDOW) native("voiceState");
+  let readJob = "", answerText = "";
+  const clearReader=()=>{readJob=""; answerText="";};
+  document.addEventListener("holon:spoken",e=>{
+    if (storage.read("readback")==="yes") { readJob=e.detail.job; answerText=""; }
+  });
+  document.addEventListener("holon:disconnect",clearReader);
+  document.addEventListener("holon:stop",()=>{clearReader(); if(S.voiceLoop) native("stop");});
+  document.addEventListener("holon:event",e=>{
+    const m=e.detail;
+    if (!readJob || readJob!==m.job) return;
+    if (m.type==="token" && answerText.length<3800) answerText+=(m.content || "");
+    if (m.type==="tool_call") answerText="";
+    if (m.type==="error") clearReader();
+    if (m.type==="done") {
+      const reply=answerText.trim().replace(/```[\s\S]*?```/g," Code is in the chat. ").replace(/[*_`#]/g,"");
+      clearReader();
+      if (!document.hidden && !m.aborted && reply) native("readback",{text:reply.slice(0,3800)});
+    }
+  });
+  async function voiceOptions() {
+    open("Voice loop");
+    heading("Push to talk");
+    text("Use the ring or hold controller L1. In Send mode Holon can speak the final reply while you’re here. Your usual tools and approvals apply.");
+    const reader=button(group(),"",()=>{
+      storage.save("readback",storage.read("readback")==="yes"?"":"yes");
+      paintReader();
+    });
+    function paintReader() {
+      const on=storage.read("readback")==="yes";
+      reader.textContent=on?"Spoken replies · on":"Spoken replies · off";
+      reader.setAttribute("aria-pressed",String(on));
+      reader.className=on?"primary":"";
+    }
+    paintReader();
+    heading("Hands-free conversation");
+    const description=text("Checking speech services…");
+    try {
+      const d=await request("/api/state");
+      if(!description.isConnected) return;
+      const local=d.ears.offline;
+      description.textContent="Start here, then you can turn off the screen. Holon listens, thinks, speaks and listens again. Say “stop listening” or tap Stop in notifications. Sessions end after silence or 10 minutes.";
+      text("New conversation held in memory only. No access to tools, saved chats or notes. Anyone nearby can speak or hear answers. Questions go to your selected model. Android recognition and speech playback may use the network.");
+      if(!d.mind.configured) {
+        text("Choose a model to start.");
+        button(group(),"Connections",()=>{location.href="/connections";});
+        return;
+      }
+      text("Model · "+d.mind.model+"\nRecognition · "+(local?"on device only":"Android system service"));
+      const start=choice=>{
+        if(S.busy || S.voiceLoop || V.state!=="idle") return;
+        close(); status("Starting voice…"); native("loop",{mode:choice});
+      };
+      if(d.ears.device && !d.ears.device.unavailable) button(group(),"Start conversation",()=>start("open"),"primary");
+      else text(d.ears.device && d.ears.device.unavailable || "Open Holon for Android to start voice.");
+      heading("Wake phrase");
+      if (d.ears.onDevice) {
+        text("Say “Hey Holon” before each question. Only matching requests reach the model. Uses the installed on-device recognizer during this session.");
+        button(group(),"Start with Hey Holon",()=>start("wake"));
+      } else text("Hey Holon needs the dedicated on-device speech service and an installed language.");
+    } catch(err) { description.textContent=err.message; }
+  }
   window.holonVoice=(id,kind,value)=>{
     if (!speech || speech.id!==id || !V.held) return;
     if(kind==="partial") status("Tentative · "+value);
@@ -171,6 +239,7 @@
     button(row,"Practice",()=>practice(0),"primary");
     button(row,"Log a reading",()=>native("work",{sheet:"field"}));
     button(row,"Dictate",dictate);
+    button(row,"Voice loop",voiceOptions);
     button(row,"Local work",()=>native("work"));
     button(row,"Paired PRE",()=>window.holonPair(""));
     button(row,"Saved notes",()=>lookup(false));
@@ -179,6 +248,7 @@
       status("Private guidance · no local transcript or tools. Provider may retain text. Tap a mode to leave.");
     });
     button(row,"Connections",()=>{ location.href="/connections"; });
+    text("Camera · Ask a vision model to look around. Preview and send one photo per request.");
     const info=text("Checking capabilities…");
     text("Ask · phone tools under your approval settings\nShow me · text only\nStep · review every action");
     try {

@@ -152,7 +152,10 @@ object Minds {
                     json("id" to it.id, "type" to "function", "function" to json("name" to it.name, "arguments" to it.args.compact()))
                 }))
             "tool" -> json("role" to "tool", "tool_call_id" to (m.callId ?: ""), "content" to m.content)
-            else -> json("role" to m.role, "content" to m.content)
+            else -> json("role" to m.role, "content" to (m.photo?.let {
+                listOf(json("type" to "text", "text" to m.content), json("type" to "image_url",
+                    "image_url" to json("url" to "data:image/jpeg;base64,$it")))
+            } ?: m.content))
         })
         return JsonArray(out)
     }
@@ -234,7 +237,7 @@ object Minds {
             "assistant" -> json("role" to "assistant", "content" to m.content,
                 "tool_calls" to (if (m.calls.isEmpty()) Skip else m.calls.map { json("function" to json("name" to it.name, "arguments" to it.args)) }))
             "tool" -> json("role" to "tool", "content" to m.content, "tool_name" to (m.name ?: Skip))
-            else -> json("role" to m.role, "content" to m.content)
+            else -> json("role" to m.role, "content" to m.content, "images" to (m.photo?.let { listOf(it) } ?: Skip))
         })
         val options = LinkedHashMap<String, Any?>()
         cfg.context?.let { options["num_ctx"] = it }
@@ -291,7 +294,8 @@ object Minds {
             else out.add(json("role" to role, "content" to blocks))
         }
         for (m in messages) when (m.role) {
-            "user" -> if (m.content.isNotBlank()) add("user", listOf(json("type" to "text", "text" to m.content)))
+            "user" -> if (m.content.isNotBlank()) add("user", listOfNotNull(json("type" to "text", "text" to m.content),
+                m.photo?.let { json("type" to "image", "source" to json("type" to "base64", "media_type" to "image/jpeg", "data" to it)) }))
             "tool" -> add("user", listOf(json("type" to "tool_result", "tool_use_id" to (m.callId ?: ""), "content" to m.content.ifEmpty { "(no output)" },
                 "is_error" to (if (m.failed) true else Skip))))
             "assistant" -> {

@@ -68,6 +68,7 @@ class Speech(private val app: Application, private val platform: AndroidPlatform
 
     override fun start() = start("legacy")
     override fun start(utterance: String) {
+        if (VoiceService.active()) throw Refused("Stop the voice loop before using push-to-talk.")
         if (!platform.granted("microphone")) {
             // Android asks now. Its dialog takes the ring out from under the finger, so this
             // press ends here; the next one finds the microphone allowed (or not).

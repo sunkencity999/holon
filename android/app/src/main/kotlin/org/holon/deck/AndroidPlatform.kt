@@ -170,9 +170,10 @@ class AndroidPlatform(private val app: Application) : Platform {
     private val phone = app.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
 
     private val asks = listOf(
-        Ask("microphone", "Microphone", "to hear you while you hold the ring", listOf(Manifest.permission.RECORD_AUDIO)),
+        Ask("microphone", "Microphone", "to hear you while you hold the ring or run a voice session", listOf(Manifest.permission.RECORD_AUDIO)),
         Ask("notifications", "Its own notifications", "to tell you an answer is ready, or ask you about a step, when the deck is not on screen",
             listOf("android.permission.POST_NOTIFICATIONS"), since = 33),
+        Ask("camera", "Camera", "to preview a photo and let you decide whether to share it with the model", listOf(Manifest.permission.CAMERA)),
         Ask("calendar", "Calendar", "to read what is on your calendar when you ask", listOf(Manifest.permission.READ_CALENDAR)),
         Ask("contacts", "Contacts", "to look up a person's number or address when you ask", listOf(Manifest.permission.READ_CONTACTS)),
         Ask("location", "Location", "to know where you are when you ask",
@@ -190,7 +191,7 @@ class AndroidPlatform(private val app: Application) : Platform {
 
     fun granted(name: String): Boolean {
         when (name) {
-            HANDS -> return DeckHands.allowed(app)
+            HANDS -> return DeckHands.live != null && DeckHands.allowed(app)
             NOTICES -> return DeckNotices.allowed(app)
         }
         val ask = asks.firstOrNull { it.name == name } ?: return false
@@ -208,7 +209,7 @@ class AndroidPlatform(private val app: Application) : Platform {
         val switched = listOf(
             Permission(HANDS, "The deck's hands", "to see what is on the screen and press, type and scroll in your other apps, when you ask it to do something on this device",
                 granted(HANDS), how = "settings",
-                steps = "Android opens its Accessibility settings. Find Holon there (it may be under \"Installed apps\" or \"Downloaded apps\") and switch it on." + restricted),
+                steps = "Android opens its Accessibility settings. Find Holon there (it may be under \"Installed apps\" or \"Downloaded apps\") and switch it on. If it is already on but disconnected, switch Holon off and back on." + restricted),
             Permission(NOTICES, "Other apps' notifications", "to read what your apps tell you, and to answer or clear it, when you ask",
                 granted(NOTICES), how = "settings",
                 steps = "Android opens its notification access settings. Switch Holon on there." + restricted),

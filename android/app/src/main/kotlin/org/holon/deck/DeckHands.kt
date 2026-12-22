@@ -633,7 +633,7 @@ class AndroidHands(private val app: android.app.Application, private val apps: A
 
     override fun unavailable(): String? = when {
         DeckHands.live != null -> null
-        DeckHands.allowed(app) -> "the deck's hands are switched on but Android has not started them yet. Try again in a moment"
+        DeckHands.allowed(app) -> "Holon Accessibility is enabled but disconnected. If it stays disconnected, switch Holon off and back on in Android Accessibility settings"
         else -> "the deck has not been given its hands on this device. The person can give them under connections, in \"this device\" (Android's settings: Accessibility, then Holon)"
     }
 

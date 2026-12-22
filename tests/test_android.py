@@ -542,7 +542,7 @@ class WhatTheAppAsksOfADevice(unittest.TestCase):
             "android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE",
             "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
             "android.permission.POST_NOTIFICATIONS", "android.permission.WAKE_LOCK",
-            "android.permission.RECORD_AUDIO", "android.permission.MODIFY_AUDIO_SETTINGS",
+            "android.permission.FOREGROUND_SERVICE_MICROPHONE", "android.permission.CAMERA", "android.permission.RECORD_AUDIO", "android.permission.MODIFY_AUDIO_SETTINGS",
             "android.permission.READ_CALENDAR", "android.permission.READ_CONTACTS",
             "android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_FINE_LOCATION",
             "com.android.alarm.permission.SET_ALARM",
@@ -560,10 +560,10 @@ class WhatTheAppAsksOfADevice(unittest.TestCase):
     def test_what_it_still_has_no_way_to_do(self):
         # Its hands and its ear for notifications are switches in Android's own settings; nothing here
         # lets it draw over other apps by itself, install anything, write the person's calendar or
-        # contacts, take pictures, read their files, follow them in the background, or run the device.
+        # contacts, read their files, follow them in the background, or run the device.
         text = read(os.path.join(ANDROID, "app", "src", "main", "AndroidManifest.xml"))
         for never in ("WRITE_CALENDAR", "WRITE_CONTACTS", "WRITE_CALL_LOG", "RECEIVE_SMS", "RECEIVE_MMS", "ANSWER_PHONE_CALLS",
-                      "PROCESS_OUTGOING_CALLS", "CAMERA", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE",
+                      "PROCESS_OUTGOING_CALLS", "FOREGROUND_SERVICE_CAMERA", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE",
                       "MANAGE_EXTERNAL_STORAGE", "READ_MEDIA_", "SYSTEM_ALERT_WINDOW", "REQUEST_INSTALL_PACKAGES",
                       "REQUEST_DELETE_PACKAGES", "ACCESS_BACKGROUND_LOCATION", "QUERY_ALL_PACKAGES", "WRITE_SETTINGS",
                       "WRITE_SECURE_SETTINGS", "BIND_DEVICE_ADMIN", "RECEIVE_BOOT_COMPLETED", "PACKAGE_USAGE_STATS",

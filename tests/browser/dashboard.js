@@ -620,6 +620,45 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
     page = linux;
     await page.bringToFront();
 
+    // Use the real page, CSP and Chromium fake video track. Intercept the
+    // camera reply locally so the PRE fixture never stores a frame.
+    page = await open("Win32", {touch:true});
+    await page.setViewport({width:390,height:820,isMobile:true,hasTouch:true});
+    await page.goto(base + "/");
+    await until("listening");
+    await page.evaluate(() => {
+      const send = ws.send.bind(ws);
+      window.reviews = [];
+      ws.send = text => {
+        const m = JSON.parse(text);
+        if (m.type !== "holon_camera_result") return send(text);
+        window.reviews.push([m.job,m.id,m.image.startsWith("/9j/"),m.image.length]);
+      };
+      S.busy = true; S.job = "lens"; S.mode = "pre";
+      onEvent({type:"holon_camera",job:"other",id:"wrong"});
+    });
+    check("camera ignores a different turn", !(await page.$("#camera-review")));
+    const lens = () => page.evaluate(() => onEvent({type:"holon_camera",job:"lens",id:"one"}));
+    const primary = "#camera-review button:first-child";
+    await lens();
+    check("a request opens no lens", await page.$eval("#camera-review video",v=>!v.srcObject));
+    await page.click(primary);
+    await page.waitForFunction(() => document.querySelector("#camera-review video").videoWidth > 0);
+    await page.evaluate(() => { window.track=document.querySelector("#camera-review video").srcObject.getTracks()[0]; });
+    await page.click(primary);
+    check("capture closes the lens before sharing", await page.evaluate(() => track.readyState==="ended" && reviews.length===0));
+    await page.click(primary);
+    check("send shares a single bounded JPEG",await page.evaluate(()=>reviews.length===1 && reviews[0][0]==="lens" && reviews[0][1]==="one" && reviews[0][2] && reviews[0][3]<=1400000));
+    await lens();
+    await page.click(primary);
+    await page.waitForFunction(() => document.querySelector("#camera-review video").videoWidth > 0);
+    await page.evaluate(()=>{window.track=document.querySelector("#camera-review video").srcObject.getTracks()[0];});
+    await page.click("#camera-review button:last-child");
+    check("decline stops the track and shares no image",await page.evaluate(()=>track.readyState==="ended" && reviews.length===2 && reviews[1][3]===0));
+    await page.close();
+    page = linux;
+    await page.bringToFront();
+
     // The browser logs the one failed request the vanished-ears check causes on purpose.
     const unexpected = errors.filter((e) => !/status of 503/.test(e));
     check("no page or CSP errors", unexpected.length === 0, unexpected);

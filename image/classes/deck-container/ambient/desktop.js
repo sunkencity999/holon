@@ -224,6 +224,7 @@
   mode.add(new Option("Step · review each PRE tool", "step"));
   const controls = node("div","controls");
   controls.append(mode,protocol);
+  controls.append(el("p","","Camera · Ask a vision model to look around. You can open a live preview, retake a photo or decline. Only Send photo shares a still with the model."));
   work.insertBefore(controls,view);
   const boundary = section("Data and permissions");
   boundary.append(el("p","","PRE can retain history and screenshots. Its tools can reach external services. Some approvals cover a category for the turn. The image switch controls this view. Explicit screenshots may still go to the model."));

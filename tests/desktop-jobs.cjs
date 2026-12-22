@@ -92,3 +92,48 @@ test('the native latch aborts current work and survives a quick resume', async t
   assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).reason,'pointer');
   assert.equal(await pointer.check(async () => ({x:200,y:100}),signal),false);
 });
+
+test('camera requires its own turn and review, and the still never enters history',async () => {
+  const job = id(), photo = Buffer.from([255,216,255,1,2,3,4,255,217]).toString('base64');
+  let camera, result;
+  const c = connect({routeAndRespond:async ({signal}) => {
+    camera=signal.holon.camera;
+    result=await camera.request();
+    const next=camera.take();
+    assert.deepEqual(next.images,[photo]);
+    assert.equal(camera.take(),undefined);
+    assert.match(await camera.request(),/Error/);
+  }});
+  c.dispatch({type:'holon_start',mode:'pre',id:job,content:'look',camera:true});
+  const event=c.events.at(-1);
+  assert.equal(event.type,'holon_camera');
+  const msg={type:'holon_camera_result',job,id:event.id,image:photo};
+  c.dispatch({...msg,job:id()});
+  c.dispatch({...msg,id:id()});
+  c.dispatch({type:'confirm',job,id:event.id,approved:true});
+  await tick();
+  assert.equal(result,undefined);
+  c.dispatch(msg);
+  await tick();
+  assert.match(result,/attached/);
+  assert.equal(c.events.at(-1).type,'done');
+  assert.ok(!JSON.stringify([c.events,c.history]).includes(photo));
+});
+
+test('revocation closes the camera request, invalid pixels are discarded',async () => {
+  for (const stop of [true,false]) {
+    const job=id();
+    let result, frame;
+    const c=connect({routeAndRespond:async ({signal}) => {
+      const camera=signal.holon.camera;
+      result=await camera.request();
+      frame=camera.take();
+    }});
+    c.dispatch({type:'holon_start',mode:'step',id:job,content:'look',camera:true});
+    if (stop) c.socket.emit('close');
+    c.dispatch({type:'holon_camera_result',job,id:c.events.at(-1).id,image:'not a JPEG'});
+    await tick();
+    assert.match(result,/Error/);
+    assert.equal(frame,undefined);
+  }
+});

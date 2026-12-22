@@ -704,10 +704,16 @@ private fun sendText(app: Application, to: String, what: String, ctx: ToolContex
 }
 
 /** The device's own voice. Made when first needed; one thing said at a time. */
-private class Voice(private val app: Application) {
+internal class Voice(private val app: Application) {
     private var engine: TextToSpeech? = null
 
+    @Synchronized fun release() {
+        engine?.shutdown()
+        engine = null
+    }
+
     @Synchronized fun say(text: String, abort: Abort): String {
+        if (abort.on) return "Stopped."
         val tts = engine ?: run {
             val up = CountDownLatch(1)
             var ok = false
@@ -730,6 +736,7 @@ private class Voice(private val app: Application) {
             override fun onStop(utteranceId: String?, interrupted: Boolean) { if (utteranceId == id) done.countDown() }
         })
         val said = text.take(TextToSpeech.getMaxSpeechInputLength() - 100)
+        if (abort.on) return "Stopped."
         if (tts.speak(said, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) throw Refused("the device's voice would not speak")
         val unhook = abort.hook { tts.stop(); done.countDown() }
         val finished = done.await(180, TimeUnit.SECONDS)

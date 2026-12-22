@@ -51,13 +51,13 @@ Download the launcher for your desktop, then open it to start setup. **PRE is in
 
 | System | Download | Start setup |
 |---|---|---|
-| macOS | [Holon for Mac](https://github.com/sunkencity999/holon/releases/download/desktop-v1.0.4/Holon-macOS.zip) | Extract the ZIP and open **Install Holon.command**. |
-| Windows | [Holon for Windows](https://github.com/sunkencity999/holon/releases/download/desktop-v1.0.4/Holon-Windows.zip) | Extract both files together and open **Install-Holon.cmd**. The deck runs inside your default WSL 2 Linux distribution. |
-| Linux | [Holon for Linux](https://github.com/sunkencity999/holon/releases/download/desktop-v1.0.4/Holon-Linux.sh) | Run `bash ~/Downloads/Holon-Linux.sh` in a terminal. |
+| macOS | [Holon for Mac](https://github.com/sunkencity999/holon/releases/download/desktop-v1.1.0/Holon-macOS.zip) | Extract the ZIP and open **Install Holon.command**. |
+| Windows | [Holon for Windows](https://github.com/sunkencity999/holon/releases/download/desktop-v1.1.0/Holon-Windows.zip) | Extract both files together and open **Install-Holon.cmd**. The deck runs inside your default WSL 2 Linux distribution. |
+| Linux | [Holon for Linux](https://github.com/sunkencity999/holon/releases/download/desktop-v1.1.0/Holon-Linux.sh) | Run `bash ~/Downloads/Holon-Linux.sh` in a terminal. |
 
 Start Docker with Compose and make sure Git, Python 3, curl and tar are available. Windows needs these tools inside WSL and Docker integration enabled for that distribution. Choose whether to enable desktop control during setup. Host control requires Node.js 18+ and separate OS permissions. To get answers, start a local model server or configure a provider in **Connections**.
 
-[Setup details and developer options](docs/DESKTOP.md#install-the-desktop-deck) · [Checksums](https://github.com/sunkencity999/holon/releases/download/desktop-v1.0.4/SHA256SUMS) · [Android app](android/README.md)
+[Setup details and developer options](docs/DESKTOP.md#install-the-desktop-deck) · [Checksums](https://github.com/sunkencity999/holon/releases/download/desktop-v1.1.0/SHA256SUMS) · [Android app](android/README.md)
 
 Already installed? Use `./holon update` from your checkout to preserve your settings and history.
 
@@ -101,9 +101,17 @@ Before it calls the deck ready, the installer checks **from inside the container
 
 The deck comes with a small speech model: whisper.cpp with `base.en` (148 MB; `tiny.en`, 78 MB, on a thin deck). It is fetched once from Hugging Face, checked against its published SHA-256, and run as a container of its own that only the dashboard can reach. What you say never leaves the machine. `--voice-model small.en` picks another model (`tiny`, `base` and `small` without `.en` hear any language), `--voice-endpoint <url>` uses a transcription service you already run, and `--no-voice` gives a deck you type to.
 
-In the dashboard, hold the talk key, speak, and let go: what you said is sent. Until you choose one, the key is **Ctrl+Space** — and on a Mac the **right-hand Option key**, held on its own. macOS keeps Ctrl+Space for itself (it switches input sources with it whenever more than one is set up), so a page there never sees that key at all; the dashboard always says which key it is listening for, in the names on the keyboard in front of you (Control, Option and Command on a Mac; Ctrl, Alt and Win on Windows; Ctrl, Alt and Super on Linux). On a phone or tablet, where there is no key to hold, it offers the microphone button instead. Open *settings*, press *change*, then press what you want — a single key (`F9`, or the `F13` a macro pad or foot pedal sends), a combination (`Ctrl+Shift+T`), or a modifier on its own. The deck keeps the choice, not the browser, and a chosen key is the same on every machine that opens the deck; *use the default* gives the choice back. Choose a key the system in front of you keeps for itself — ⌘Space on a Mac, Alt+Space on Windows, Super+Space on most Linux desktops — and the dashboard says so instead of leaving you holding a key that does nothing. A modifier that talks is still a modifier: Option+L types its `@` on a German keyboard, and the microphone does not open for it. *On release* can put your words in the box instead, to read before you send them. The microphone is open only while the key is down, and the dashboard says `hearing` only while it is. A held key with nothing said sends nothing.
+In the dashboard, hold the talk key, speak, and let go: what you said is sent. Until you choose one, the key is **Ctrl+Space** — and on a Mac the **right-hand Option key**, held on its own. macOS keeps Ctrl+Space for itself (it switches input sources with it whenever more than one is set up), so a page there never sees that key at all; the dashboard always says which key it is listening for, in the names on the keyboard in front of you (Control, Option and Command on a Mac; Ctrl, Alt and Win on Windows; Ctrl, Alt and Super on Linux). On a phone or tablet, where there is no key to hold, it offers the microphone button instead. Open *settings*, press *change*, then press what you want — a single key (`F9`, or the `F13` a macro pad or foot pedal sends), a combination (`Ctrl+Shift+T`), or a modifier on its own. The deck keeps the choice, not the browser, and a chosen key is the same on every machine that opens the deck; *use the default* gives the choice back. Choose a key the system in front of you keeps for itself — ⌘Space on a Mac, Alt+Space on Windows, Super+Space on most Linux desktops — and the dashboard says so instead of leaving you holding a key that does nothing. A modifier that talks is still a modifier: Option+L types its `@` on a German keyboard, and the microphone does not open for it. *On release* can put your words in the box instead, to read before you send them. In push-to-talk mode the microphone is open only while the key is down, and the dashboard says `hearing` only while it is. A held key with nothing said sends nothing.
 
 The harness binds to `127.0.0.1:7749` by default. That binding is sovereignty as a default, and it is also the whole of the access control: local PRE does not authenticate its clients, and the agent behind it can run shell commands. `--bind <addr>` publishes the harness on one more address beside loopback (a wired link to your own hub) and `--lan` on all of them; either hands that agent to anyone who can reach the port. Use them only on a wire you own end to end, or keep the default and bring a second device in through an SSH tunnel. The wire-you-own has a name, and the installer knows it: `--tailnet` publishes the harness on this machine's tailnet address and nowhere else — membership in the tailnet is the credential, and the tailscale daemon, not the deck, decides who holds it. See [`docs/ANDROID.md`](docs/ANDROID.md) for the second device this was made for.
+
+### Camera and voice
+
+Ask a vision model to use the [camera](docs/DESKTOP.md#look-through-the-camera)
+on macOS, Windows, Linux or [Android](android/V1.md#seeing-with-the-camera).
+Review one still before sharing it. Android also has a [voice loop](android/V1.md#talking-without-the-screen)
+in Work for screen-off conversation, “Hey Holon” on supported devices and
+spoken push-to-talk replies.
 
 ### Hands: the desktop of the machine it stands on
 
@@ -206,7 +214,7 @@ It speaks the harness's WebSocket protocol directly. Replies stream as text; too
 
 ## On Android — the deck as an app
 
-**[Download Android 1.0.2](https://github.com/sunkencity999/holon/releases/download/android-v1.0.2/holon-deck-1.0.2.apk)** · [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.0.2/holon-deck-1.0.2-lite.apk) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/android-v1.0.2/SHA256SUMS-1.0.2) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/android-v1.0.2)
+**[Download Android 1.1.0](https://github.com/sunkencity999/holon/releases/download/android-v1.1.0/holon-deck-1.1.0.apk)** · [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.1.0/holon-deck-1.1.0-lite.apk) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/android-v1.1.0/SHA256SUMS-1.1.0) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/android-v1.1.0)
 
 Choose the full APK for ARM64 phones or Lite for other processors. Save any unsent draft before upgrading. Open the APK and choose **Update** to keep your data. If Android reports a signing conflict, keep the installed app and use an update from the same signer.
 

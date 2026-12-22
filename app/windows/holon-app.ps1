@@ -13,7 +13,7 @@
 #   2. If the deck's window is already open it is brought to the front.
 #   3. Otherwise the dashboard opens in a Chromium-family browser in app mode,
 #      with a profile of its own (%LOCALAPPDATA%\Holon\browser): it remembers
-#      that this one page may use the microphone, and nothing else about you.
+#      that this one page may use the microphone and camera when requested.
 #      HOLON_BROWSER names a browser; without one the page opens in the usual
 #      browser. -Mode tab asks for that. HOLON_BROWSER_ARGS: more words for
 #      the browser, separated by spaces.

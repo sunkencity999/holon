@@ -1,4 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Android checks the recognizer's permission even for synthetic callbacks. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <queries><package android:name="org.holon.deck"/></queries>
     <application android:label="Holon fixture" android:allowBackup="false">
         <activity android:name=".Fixture" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -6,5 +9,12 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <service android:name=".ScriptedSpeech" android:exported="true"
+            android:permission="android.permission.BIND_SPEECH_RECOGNITION_SERVICE">
+            <intent-filter><action android:name="android.speech.RecognitionService"/></intent-filter>
+        </service>
+        <service android:name=".SilentVoice" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.TTS_SERVICE"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
+        </service>
     </application>
 </manifest>

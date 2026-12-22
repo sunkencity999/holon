@@ -111,6 +111,7 @@ object Holon {
     /** Stop the turn under way (and only that: a model on this device, or a download, goes on). */
     fun controlling(): Boolean = made?.harness?.hasControl() == true
     fun stopTurns() {
+        VoiceService.stop()
         thread(name = "holon-stop") { made?.harness?.stopAll() }
     }
 
@@ -123,7 +124,7 @@ object Holon {
     }
 
     /** Is there anything under way that should go on while the deck is not on screen? */
-    fun busy(): Boolean = made?.harness?.busy() == true || platform.local?.fetching() == true
+    fun busy(): Boolean = made?.harness?.busy() == true || platform.local?.fetching() == true || VoiceService.active()
 
     /** What is under way, in a few words, for the notification. */
     fun doing(): String = when {
@@ -135,6 +136,7 @@ object Holon {
 
     /** Stop everything under way: the turn, the download, the model. */
     fun quiet() {
+        VoiceService.stop()
         made?.harness?.stopAll()
         platform.local?.cancelDownload()
         platform.local?.stop()

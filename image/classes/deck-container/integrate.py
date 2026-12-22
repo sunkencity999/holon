@@ -22,6 +22,18 @@ for (const o of ALLOWED_WS_ORIGINS) {"""),
         ("    if (msg.type === 'switch_session') {", """    if (!msg || typeof msg.type !== 'string' || holonJob(msg)) return;
     if (msg.type === 'switch_session') {""")],
     "src/tools.js": [
+        # PRE's fast tier does not offer tools. Route explicit camera requests
+        # the same way as an image, respecting user-pinned tier overrides.
+        ("const hasImages = !!(lastUserMsg", r"""const hasImages = !!(signal?.holon?.camera &&
+    /\b(camera|webcam|look through (my|the) lens|what (can |do )?you see)\b/i.test(userMessage || '')) || !!(lastUserMsg"""),
+        ("cachedTools = buildToolDefs({ activeDomains });", """cachedTools = buildToolDefs({ activeDomains });
+      if (signal?.holon?.camera) cachedTools = [...cachedTools, require('../holon-jobs.cjs').cameraTool];"""),
+        ("const lastAllowedTurn = turn === turnLimit - 1;", """const photo = signal?.holon?.camera?.take();
+    if (photo) messages.push(photo);
+    const lastAllowedTurn = turn === turnLimit - 1;"""),
+        ("'request_tools', 'computer', 'browser', 'screenshot',", "'request_tools', 'computer', 'browser', 'screenshot', 'camera',"),
+        ("case 'system_info': return systemTool.systemInfo();", """case 'camera': return opts?.signal?.holon?.camera?.request() ?? 'Error: no Holon camera review window';
+    case 'system_info': return systemTool.systemInfo();"""),
         ("const steers = pendingSteers.get(sessionId);", "const steers = signal?.holon?.steers || pendingSteers.get(sessionId);"),
         ("const joined = steers.join('\\n');", "const joined = steers.splice(0).join('\\n');"),
         ("const canParallelize = resolvedCalls.length", "const canParallelize = signal?.holon?.mode !== 'step' && resolvedCalls.length"),
@@ -32,6 +44,24 @@ for (const o of ALLOWED_WS_ORIGINS) {"""),
       // Run pre_tool hooks (can block)"""),
         ("type: 'browser_screenshot', id: toolId,", "type: 'browser_screenshot', forModel: !!parsed.screenshot, id: toolId,"),
         ("desktop.run('computer', args, { confirm:", "desktop.run('computer', args, { preview: opts?.signal?.holon?.preview, confirm:")],
+    # Ollama accepts images directly. Only adapt our transient photo for
+    # the other providers, leaving ordinary PRE messages unchanged.
+    "src/ollama.js": [
+        ("normalizedMessages.push(msg);", """if (msg[Symbol.for('holon.camera')]) {
+          normalizedMessages.push({role:'user',content:[{type:'text',text:msg.content},
+            {type:'image_url',image_url:{url:'data:image/jpeg;base64,'+msg.images[0]}}]});
+        } else normalizedMessages.push(msg);"""),
+        ("// Convert tool results from OpenAI format to Anthropic format", """if (msg[Symbol.for('holon.camera')]) {
+          anthropicMessages.push({role:'user',content:[{type:'text',text:msg.content},
+            {type:'image',source:{type:'base64',media_type:'image/jpeg',data:msg.images[0]}}]});
+          continue;
+        }
+        // Convert tool results from OpenAI format to Anthropic format"""),
+        ("contents.push({ role: 'user', parts: [{ text: typeof msg.content", """if (msg[Symbol.for('holon.camera')]) {
+          contents.push({role:'user',parts:[{text:msg.content},{inlineData:{mimeType:'image/jpeg',data:msg.images[0]}}]});
+          continue;
+        }
+        contents.push({ role: 'user', parts: [{ text: typeof msg.content""")],
     "src/host-bridge-agent.js": [
         ("    this.queue = [];\n    this.busy", "    this.holonWatch = require('../holon-gate.cjs').watch(this);\n    this.queue = [];\n    this.busy"),
         ("      case 'reset':", "      case 'reset':\n        this.holonEpoch = require('../holon-gate.cjs').read();\n        this.holonPointer = new (require('../holon-gate.cjs').Pointer)();"),

@@ -162,7 +162,20 @@
 </style>
 <!-- A theme, when the deck wears one. Empty on the plain page. -->
 <style id="theme">/*HOLON_THEME_CSS*/</style>
-<style>/*HOLON_DESKTOP_CSS*/</style>
+<style>/*HOLON_DESKTOP_CSS*/
+  #camera-review { background:#07141e; color:#e9f6ff; border:1px solid #458497; border-radius:16px; width:32rem;
+    max-width:90vw; max-height:90vh; padding:1.15rem; box-sizing:border-box; margin:auto; overflow:auto; font:1rem/1.45 system-ui,sans-serif; }
+  #camera-review::backdrop { background:rgba(1,7,14,.86); }
+  #camera-review h2 { font:600 1.22rem system-ui,sans-serif; margin:0; color:#75ede6; }
+  #camera-review p { margin:.65rem 0; overflow-wrap:anywhere; }
+  #camera-review [hidden] { display:none !important; }
+  #camera-review video, #camera-review canvas { width:100%; max-height:44vh; object-fit:contain; background:#010709; display:block; }
+  #camera-review div { display:flex; flex-wrap:wrap; gap:.55rem; margin-top:.9rem; }
+  #camera-review button, #camera-review select { flex:auto; padding:.6rem; font:inherit; background:#142b39; color:#e9f6ff;
+    border:1px solid #458497; border-radius:.55rem; max-width:100%; min-height:44px; }
+  #camera-review select { margin-bottom:.65rem; }
+  #camera-review button:first-child { color:#021a21; background:#75ede6; font-weight:600; }
+</style>
 </head>
 <body data-presence="offline">
 <header>
@@ -213,6 +226,7 @@ let talkingIn = HOLON.session;
 // hearing: the talk key is down, the microphone is open, and the deck is
 // taking in what you say. (Not before: speak when the dot says so.)
 function presence() {
+  if (MOBILE && S.voiceLoop) return S.voiceLoop === "starting" ? "thinking" : S.voiceLoop;
   if (V.state === "recording") return "hearing";
   if (!S.link) return "offline";
   if (S.asks.size) return "asking";
@@ -241,7 +255,7 @@ function paint() {
 const tell = (name, detail) => document.dispatchEvent(new CustomEvent("holon:" + name, { detail }));
 window.holon = {
   state: () => ({ presence: presence(), link: S.link, busy: S.busy, activity: S.activity, mind: S.mind,
-                  tier: S.tier, talk: V.state, held: V.held, ears: V.ears, settings: V.set, grabbing: !!V.grab,
+                  tier: S.tier, voiceLoop: S.voiceLoop, talk: S.voiceLoop === "hearing" ? "recording" : V.state, held: V.held, ears: V.ears, settings: V.set, grabbing: !!V.grab,
                   system: SYSTEM, touch: TOUCH, session: talkingIn }),
   identity: null,
   refresh: () => { identify(); hearCheck(); },
@@ -399,7 +413,116 @@ function closeAsk(id, verdict) {
 }
 
 // ── the link ───────────────────────────────────────────────────────────
+// A camera tool can request a review. Only this window can open a lens and
+// send a single reviewed frame back to the turn that requested it.
+let cameraReview = null;
+function cameraAvailable() {
+  return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && document.createElement("dialog").showModal);
+}
+function reviewCamera(m) {
+  if (!m.job || !m.id || m.job !== S.job || !S.busy || S.mode === "guide") return;
+  const link = ws, dialog = el("dialog"), previous = document.activeElement;
+  const title = el("h2","","Camera · one photo"), note = el("p"), video = el("video"), frame = el("canvas");
+  const buttons = el("div"), primary = el("button"), other = el("button"), cancel = el("button","","Decline");
+  const device = el("select");
+  let stream, timer, photo = "", attempt = 0;
+  function closeLens() {
+    ++attempt;
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null; video.srcObject = null; video.hidden = true;
+  }
+  function finish(image, notify = true) {
+    if (cameraReview !== review) return;
+    cameraReview = null;
+    clearTimeout(timer); closeLens();
+    frame.width = frame.height = 0; photo = "";
+    if (dialog.open) dialog.close();
+    dialog.remove();
+    if (previous && previous.isConnected && previous !== box) previous.focus();
+    if (notify && ws === link && link.readyState === 1 && S.busy && S.job === m.job)
+      link.send(JSON.stringify({type:"holon_camera_result",job:m.job,id:m.id,image:image || ""}));
+  }
+  const review = {id:m.id, finish};
+  if (cameraReview) cameraReview.finish();
+  cameraReview = review;
+  if (document.hidden || !cameraAvailable() || S.mode === "guide") return finish();
+  dialog.id = "camera-review";
+  dialog.setAttribute("aria-labelledby","camera-title"); title.id = "camera-title";
+  note.setAttribute("role","status");
+  video.muted = true; video.playsInline = true; video.autoplay = true;
+  device.setAttribute("aria-label","Camera");
+  device.hidden = video.hidden = frame.hidden = other.hidden = true;
+  cancel.onclick = () => finish();
+  dialog.oncancel = e => { e.preventDefault(); finish(); };
+  const dest = S.mind || "the active model";
+  dialog.append(title, el("p","","Preview locally. Send shares one still with "+dest+" through the active model service. The provider may retain it. A vision model is required."),note,device,video,frame,buttons);
+  buttons.append(primary,other,cancel);
+  function retry(why) {
+    closeLens();
+    note.textContent = why;
+    primary.disabled = false; primary.textContent = "Open camera"; primary.onclick = open;
+    other.hidden = true;
+  }
+  async function open() {
+    closeLens();
+    const ticket = attempt;
+    photo = ""; frame.hidden = true; frame.width = frame.height = 0;
+    primary.disabled = true; other.hidden = true;
+    note.textContent = "Opening camera…";
+    const options = {width:{ideal:1600},height:{ideal:1200}};
+    if (device.value) options.deviceId = {exact:device.value};
+    else if (MOBILE) options.facingMode = {ideal:"environment"};
+    try {
+      const feed = await navigator.mediaDevices.getUserMedia({video:options,audio:false});
+      if (ticket !== attempt || document.hidden) { feed.getTracks().forEach(t => t.stop()); return; }
+      stream = feed;
+      const track = feed.getVideoTracks()[0];
+      track.onended = () => { if (ticket === attempt) retry("Camera disconnected."); };
+      video.srcObject = feed; video.hidden = false;
+      await video.play();
+      if (ticket !== attempt) return;
+      note.textContent = "Live preview · nothing sent";
+      primary.disabled = false; primary.textContent = "Take photo"; primary.onclick = capture;
+      const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+      if (ticket !== attempt) return;
+      device.textContent = "";
+      devices.filter(d => d.kind === "videoinput" && d.deviceId).forEach((d,i) =>
+        device.add(new Option(d.label || "Camera "+(i+1),d.deviceId)));
+      if (track.getSettings) device.value = track.getSettings().deviceId || "";
+      device.hidden = device.length < 2;
+    } catch (e) {
+      if (ticket === attempt) retry(e.name === "NotAllowedError" ? "Camera access denied. Check the app or browser permission." : "Camera unavailable. Close other camera apps or try another lens.");
+    }
+  }
+  function capture() {
+    if (document.hidden || !stream || !video.videoWidth || !video.videoHeight) return retry("No image yet. Try again.");
+    try {
+      const scale = Math.min(1,1280 / Math.max(video.videoWidth,video.videoHeight));
+      frame.width = Math.round(video.videoWidth * scale); frame.height = Math.round(video.videoHeight * scale);
+      frame.getContext("2d").drawImage(video,0,0,frame.width,frame.height);
+      closeLens(); device.hidden = true;
+      for (const quality of [.86,.67,.48]) {
+        photo = frame.toDataURL("image/jpeg",quality).split(",")[1] || "";
+        if (photo.length <= 1400000) break;
+      }
+      if (!photo || !photo.startsWith("/9j/") || photo.length > 1400000) throw Error();
+      frame.hidden = false;
+      note.textContent = "Camera off · review before sharing";
+      primary.textContent = "Send photo"; primary.onclick = () => finish(document.hidden ? "" : photo);
+      other.hidden = false; other.textContent = "Retake"; other.onclick = open;
+    } catch (_) { retry("Could not capture this frame. Try again."); }
+  }
+  device.onchange = open;
+  retry("The agent requested a photo. Open the camera to preview.");
+  document.body.appendChild(dialog); dialog.showModal();
+  timer = setTimeout(() => finish(), 88000);
+}
+window.holon.closers.unshift(() => { if (!cameraReview) return false; cameraReview.finish(); return true; });
+document.addEventListener("visibilitychange", () => { if (document.hidden && cameraReview) cameraReview.finish(); });
+window.addEventListener("pagehide", () => { if (cameraReview) cameraReview.finish(); });
+
 function endTurn() {
+  if (cameraReview) cameraReview.finish("",false);
   settle();
   for (const id of [...S.asks.keys()]) closeAsk(id, "no longer pending");
   S.busy = false; S.activity = "idle"; if (MOBILE) S.job = null;
@@ -433,6 +556,8 @@ function onEvent(m) {
   if (MOBILE && m.type === "turn_state") S.job = m.job;
   if ((HOLON.desktop || MOBILE) && m.job && m.job !== S.job) return;
   switch (m.type) {
+    case "holon_camera": reviewCamera(m); break;
+    case "holon_camera_closed": if (cameraReview && cameraReview.id === m.id) cameraReview.finish("",false); break;
     case "token": S.activity = "speaking"; speak(m.content || ""); break;
     case "thinking": if (S.busy) S.activity = "thinking"; break;
     case "route":   // broadcast to every client; only ours matters
@@ -582,7 +707,7 @@ function submit() {
     if (MOBILE) S.job = window.holon.newJob();
     S.busy = true; S.activity = "thinking";
     tell("turn", {});
-    ws.send(JSON.stringify(S.job ? { type:"holon_start", id:S.job, mode:S.mode, private:MOBILE && window.holon.privateGuide, preview:S.preview, content:text } : { type: "message", content: text }));
+    ws.send(JSON.stringify(S.job ? { type:"holon_start", id:S.job, mode:S.mode, private:MOBILE && window.holon.privateGuide, preview:S.preview, camera:S.mode !== "guide" && cameraAvailable(), content:text } : { type: "message", content: text }));
   }
   box.value = ""; if (MOBILE) tell("sent", {}); grow(); paint();
 }
@@ -741,7 +866,8 @@ function note(text, cls) {
 function paintTalk() {
   const hint = $("talkhint"), panel = $("settings");
   let line = null;
-  if (V.grab) line = ["press a key, or a combination — Esc keeps the current one", "live"];
+  if (S.voiceLoop) line = [S.voiceLoop === "hearing" ? "voice loop · listening" : "voice · microphone off", "live"];
+  else if (V.grab) line = ["press a key, or a combination — Esc keeps the current one", "live"];
   else if (V.state === "arming") line = ["opening the microphone…", "live"];
   else if (V.state === "recording") line = [V.set.ptt_release === "send" ? "hearing you — let go to send" : "hearing you — let go when you are done", "live"];
   else if (V.state === "transcribing") line = ["turning that into words…", ""];
@@ -752,7 +878,7 @@ function paintTalk() {
   if (line) hint.textContent = line[0];
   else if (TOUCH) hint.textContent = "hold the microphone to talk";
   else { hint.append("hold "); showKeys(hint, V.set.ptt); hint.append(" to talk"); }
-  mic.classList.toggle("live", V.state === "recording");
+  mic.classList.toggle("live", V.state === "recording" || S.voiceLoop === "hearing");
   mic.classList.toggle("deaf", !V.ears.available);
 
   panel.classList.toggle("grabbing", !!V.grab);
@@ -850,12 +976,14 @@ function discardSpeech() {
   paint();
 }
 function stopTurn() {
+  if (cameraReview) cameraReview.finish("",false);
   discardSpeech();
   tell("stop", {});
   if (S.busy && ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "cancel", job: S.job }));
   if (HOLON.desktop || MOBILE) for (const id of [...S.asks.keys()]) answer(id, false);
 }
 async function talkStart() {
+  if (MOBILE && S.voiceLoop) { V.held = false; return; }
   if (V.state !== "idle") return;
   voiceStatus("");
   const take = speech = (HOLON.desktop || MOBILE) ? { id: Date.now()+"-"+Math.random(), job:S.job, controller: new AbortController(), draft: box.value,
@@ -1019,6 +1147,7 @@ function heard(text, take) {
   if (V.set.ptt_release === "send" && ws && ws.readyState === 1) {
     const steering = S.busy;
     submit();
+    if (MOBILE && !steering && !box.value.trim() && S.job) tell("spoken", {job:S.job});
     if (box.value.trim()) voiceStatus("Voice prompt kept in the composer. Review and press Send.");
     else voiceStatus(steering ? "Voice update sent to the current turn" : "Voice prompt sent · waiting for PRE", true);
     return;

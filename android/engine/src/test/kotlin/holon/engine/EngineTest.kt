@@ -26,6 +26,74 @@ class EngineTest {
     }
 
     private val chat = "/v1/chat/completions"
+    @Test fun photoIsBoundToTheReviewAndNeverSaved() = deck("review") { engine,w,fake ->
+        engine.config.confirm = "never"
+        fake.say(chat, Answer(Openai.call("lens","camera","{}")), Answer(Openai.words("A book")), Answer(Openai.words("next")))
+        val job = "a".repeat(32)
+        w.connect()
+        w.send(json("type" to "holon_start","id" to job,"mode" to "pre","content" to "look","camera" to true))
+        val review = w.await("holon_camera")!!["id"].str()!!
+        val frame = B64.encode(byteArrayOf(-1,-40,-1,1,2,3,4,5,6,-1,-39))
+        assertTrue(PhotoRequest.valid(frame))
+        assertFalse(PhotoRequest.valid(frame.dropLast(4)))
+        val reply = json("type" to "holon_camera_result","job" to job,"id" to review,"image" to frame)
+        w.send(reply.with("job" to "wrong","image" to ""))
+        w.send(reply.with("id" to "wrong","image" to ""))
+        w.send(reply)
+        assertEquals("A book", w.turn().first)
+        w.say("next")
+        w.turn()
+        val requests = fake.posts(chat)
+        assertEquals(3, requests.size)
+        assertTrue(requests[1].json!!["messages"].arr()!!.last().compact().contains("data:image/jpeg;base64,$frame"))
+        assertFalse(requests.last().body.contains(frame))
+        assertFalse(engine.sessions.read(Sessions.FIRST).any { it.toJson().compact().contains(frame) })
+        assertFalse(w.seen.any { it.compact().contains(frame) })
+    }
+
+    @Test fun stoppingDuringPreviewSendsNothing() = deck("stop-photo") { _,w,fake ->
+        fake.say(chat, Answer(Openai.call("lens","camera","{}")))
+        val job = "e".repeat(32)
+        w.connect()
+        w.send(json("type" to "holon_start","id" to job,"mode" to "step","content" to "look","camera" to true))
+        assertNotNull(w.await("holon_camera"))
+        w.send(json("type" to "cancel","job" to job))
+        assertTrue(w.turn().second!!["aborted"].bool() == true)
+        assertEquals(1, fake.posts(chat).size)
+    }
+
+    @Test fun wakePhraseFiltersUnrelatedSpeechAndExpires() {
+        val wake = VoiceGate(true)
+        assertEquals(VoiceGate.Result.Ignore,wake.hear("tell Hey Holon later", 100))
+        assertEquals(VoiceGate.Result.Ignore,wake.hear("Hey Holonic", 105))
+        assertEquals("read this", (wake.hear("Hey, Holon! read this",110) as VoiceGate.Result.Ask).question)
+        assertEquals(VoiceGate.Result.Ignore,wake.hear("another person",111))
+        assertEquals(VoiceGate.Result.Ready,wake.hear("Hey Holon",120))
+        assertEquals(VoiceGate.Result.Ignore,wake.hear("too late",8120))
+        assertEquals(VoiceGate.Result.Ready,wake.hear("HEY HOLON.",8200))
+        assertEquals("test", (wake.hear("test",8300) as VoiceGate.Result.Ask).question)
+        assertEquals(VoiceGate.Result.Ignore,wake.hear("again",8400))
+        assertEquals(VoiceGate.Result.Stop,wake.hear("Stop listening!",8500))
+        assertEquals(VoiceGate.Result.Stop,VoiceGate(false).hear("Hey Holon, stop listening.",8600))
+    }
+
+    @Test fun voiceSessionKeepsItsOwnContextWithoutChatOrTools() = deck("voice-session") { engine,_,fake ->
+        engine.sessions.append(Sessions.FIRST,Msg("user","private message"))
+        engine.memory.save("old fact","private description","secret")
+        fake.say(chat, Answer(Openai.words("Hello")), Answer(Openai.words("World")))
+        val session = VoiceConversation(engine)
+        assertEquals("Hello",session.answer("First"))
+        assertEquals("World",session.answer("Second"))
+        val sent = fake.posts(chat).last().json!!
+        assertTrue(sent["tools"].arr().isNullOrEmpty())
+        assertTrue(sent.compact().contains("Hello"))
+        assertFalse(sent.compact().contains("private"))
+        assertEquals("private message",engine.sessions.read(Sessions.FIRST).single().content)
+        session.abort.fire()
+        kotlin.test.assertFailsWith<Refused> { session.answer("late") }
+        assertEquals(2,fake.posts(chat).size)
+    }
+
     @Test fun privateGuideIsStatelessAndCannotCallTools() = deck("no-tools") { engine,w,fake ->
         engine.memory.save("old fact","private description","secret")
         fake.say(chat,Answer(Openai.call("x","memory_delete","""{"name":"old fact"}""")))

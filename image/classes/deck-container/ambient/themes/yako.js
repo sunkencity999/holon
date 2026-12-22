@@ -257,6 +257,7 @@
     for (const name in lamps) lamps[name].classList.toggle("on", name === p);
     const key = $("bind").textContent;
     sub.textContent = st.grabbing ? "キー選択 · press the key to talk with"
+      : st.voiceLoop ? (st.voiceLoop === "hearing" ? "聴取中 · voice loop" : "音声 · voice")
       : st.talk === "arming" ? "マイク起動中 · opening the microphone"
       : st.talk === "recording" ? "聴取中 · let go when you are done"
       : st.talk === "transcribing" ? "文字起こし中 · turning that into words"

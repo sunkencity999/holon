@@ -57,6 +57,12 @@ function fakeMind(host) {
         send({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call_" + Date.now(), type: "function", function: { name, arguments: JSON.stringify(args) } }] } }] });
         return end("tool_calls");
       };
+      if (last.role === "user" && Array.isArray(last.content)) {
+        const frame = last.content.find(x=>x.type==="image_url");
+        server.photo = frame && /^data:image\/jpeg;base64,\/9j\//.test(frame.image_url.url);
+        send({choices:[{delta:{content:server.photo?"Reviewed photo received.":"Image missing."}}]});
+        return end("stop");
+      }
       if (last.role === "tool") {
         server.results.push(typeof last.content === "string" ? last.content : JSON.stringify(last.content));
         send({ choices: [{ delta: { content: "That is done." } }] });

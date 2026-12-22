@@ -21,7 +21,7 @@ another machine, is still there: [`docs/ANDROID.md`](../docs/ANDROID.md).
 
 ## Put it on a device
 
-Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.0.2/holon-deck-1.0.2.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.0.2/holon-deck-1.0.2-lite.apk) for other processors. The [Android 1.0.2 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.0.2) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
+Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.1.0/holon-deck-1.1.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.1.0/holon-deck-1.1.0-lite.apk) for other processors. The [Android 1.1.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.1.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
 
 To install the download or a build of your own, choose either method below.
 
@@ -120,7 +120,8 @@ careful it is, and the conversations.
 | The web | `web_search` (Brave with a key, otherwise DuckDuckGo) and `web_fetch`, which loads a page built by scripts in a hidden browser. Cloud-metadata addresses and the deck's own port are always refused. |
 | Files | read, write, edit, list, delete: inside the deck's own folder only. |
 | The device | see below: its own tools, the other apps through the deck's hands, notifications, texts and calls. |
-| Voice | hold the microphone: the device's own recognition, or a server you name. `speak` says a reply aloud. |
+| Voice | Hold the ring or controller L1 to ask. [Voice loop](V1.md#talking-without-the-screen) adds spoken replies, screen-off conversations and optional on-device “Hey Holon” recognition. |
+| Camera | Ask a vision model to look at a physical object. [Review and send one still](V1.md#seeing-with-the-camera) from the full dashboard. |
 | Itself | the `deck` tool: what it is and how it is set up on this device, its settings, its tools and why one is missing, and the source it was built from, which the app carries. See *It can look at itself*, below. |
 
 Not carried, because they belong to a computer or are not built here: PRE's desktop
@@ -137,7 +138,7 @@ starts with none of them: each is a switch of Android's own, flipped by you.
 
 | Group | Tools | Needs |
 |---|---|---|
-| device | `device_status`, `clipboard_write`, `clipboard_read`*, `notify`, `torch`, `speak`, `set_volume`, `media_key`, `location`, `list_apps`, `open_app`, `open_url`*, `open_map`, `share`, `set_alarm`*, `set_timer`* | Android's dialog, the first time, where there is one |
+| device | `device_status`, `clipboard_write`, `clipboard_read`*, `notify`, `torch`, `camera`, `speak`, `set_volume`, `media_key`, `location`, `list_apps`, `open_app`, `open_url`*, `open_map`, `share`, `set_alarm`*, `set_timer`* | Android's dialog, the first time, where there is one |
 | people | `calendar_events`, `calendar_add` (opens the entry to save), `contacts_find` | the same |
 | drafts | `compose_message`, `compose_email`, `dial`: opened in your own app, for you to send | nothing |
 | texts and calls | `send_message`*, `read_messages`, `place_call`*, `call_history` | Android's dialog, the first time |
@@ -192,7 +193,7 @@ asks. *Pace* is how long each step is shown before the next: slow, normal or fas
 **What stays out of its reach.** It works through the screen, as you would: what
 Android wants a fingerprint, a face or a PIN for is still yours to give, and what a
 person cannot do from the screen it cannot do either. The app itself asks for no
-permission to draw over other apps by itself, to read your files, to use the camera,
+permission to draw over other apps by itself, to read your files,
 to install apps, to start at boot or to follow your location in the background
 (`tests.test_android` holds it to that list). Force-stopping the app switches its
 hands off: that is Android's rule, and a quick way to take them back.
