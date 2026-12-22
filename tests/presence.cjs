@@ -103,6 +103,9 @@ test('while the Stop latch is set a desktop call is refused, and the screen is t
   assert.match(await presence.before('clipboard_read', {}), /paused/);       // every desktop tool, not only the acting ones
 
   setGate(file, false);                                                      // holon resume
+  assert.equal(await presence.before('display_info', {}), '');               // any call that goes through ends "paused"
+  presence.after();
+  assert.equal(state(file).state, 'working');
   assert.equal(await presence.before('computer', {action:'click'}), '');
   presence.after();
   assert.equal(state(file).state, 'working');

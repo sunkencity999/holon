@@ -49,7 +49,12 @@ for (const o of ALLOWED_WS_ORIGINS) {"""),
         ("      // Run pre_tool hooks (can block)", """      if (signal?.aborted || signal?.holon?.mode === 'guide') return null;
       // Run pre_tool hooks (can block)"""),
         ("type: 'browser_screenshot', id: toolId,", "type: 'browser_screenshot', forModel: !!parsed.screenshot, id: toolId,"),
-        ("desktop.run('computer', args, { confirm:", "desktop.run('computer', args, { preview: opts?.signal?.holon?.preview, confirm:")],
+        ("desktop.run('computer', args, { confirm:", "desktop.run('computer', args, { preview: opts?.signal?.holon?.preview, confirm:"),
+        # PRE says the turn is done only after its computer tool was used.
+        # Opening an app or a screenshot alone also put the indicator up:
+        # tell the desktop at the end of every reply (once counts).
+        ("      if (usedComputerUse) {", """      if (!usedComputerUse) { try { desktop.turnDone(); } catch { /* nothing to hand back */ } }
+      if (usedComputerUse) {""")],
     # Ollama accepts images directly. Only adapt our transient photo for
     # the other providers, leaving ordinary PRE messages unchanged.
     "src/ollama.js": [

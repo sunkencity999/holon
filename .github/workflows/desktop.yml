@@ -134,6 +134,7 @@ jobs:
           grep -q "async function holonRun(name, args, ctx = {}) {" "$web/src/tools/desktop-local.js"
           grep -q "holon-presence.cjs').done" "$web/src/tools/desktop-local.js"
           grep -q "holon-presence.cjs').blocked" "$web/src/host-bridge-agent.js"
+          grep -q "if (!usedComputerUse) { try { desktop.turnDone(); }" "$web/src/tools.js"
           for f in server.js src/tools.js src/host-bridge-agent.js src/tools/computer.js src/tools/desktop-local.js \
                    holon-jobs.cjs holon-gate.cjs holon-presence.cjs; do node --check "$web/$f"; done
           for f in holon-presence.ps1 holon-presence.jxa holon-presence.py; do test -f "$web/$f"; done

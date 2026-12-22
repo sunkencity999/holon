@@ -146,6 +146,8 @@ async function before(tool, args) {
   try {
     if (paused()) { blocked(); return REFUSED; }
     calls++;
+    // Armed again in the middle of a turn: whatever this call is, the screen stops saying paused.
+    if (state === 'paused' && setting() !== 'off') hold('working');
     if (!working(tool, args) || !conf.hide) return '';
     // Take the indicator down for the picture this call may take, and wait
     // until the helper says it has: a helper still starting comes up hidden.
