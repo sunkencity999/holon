@@ -150,12 +150,21 @@ class DeckService : Service() {
             else @Suppress("DEPRECATION") Notification.Builder(context)
 
         private fun button(builder: Notification.Builder, label: String, does: PendingIntent): Notification.Builder =
-            if (Build.VERSION.SDK_INT >= 23) builder.addAction(Notification.Action.Builder(null, label, does).build())
+            if (Build.VERSION.SDK_INT >= 23) builder.addAction(Notification.Action.Builder(null, label, does).apply {
+                if (Build.VERSION.SDK_INT >= 31 && label in setOf("Allow","Go now")) setAuthenticationRequired(true)
+            }.build())
             else @Suppress("DEPRECATION") builder.addAction(0, label, does)
 
         fun toDeck(context: Context): PendingIntent = PendingIntent.getActivity(context, 0,
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK),
             KEPT or PendingIntent.FLAG_UPDATE_CURRENT)
+
+        fun reviewAvailable(context: Context): Boolean {
+            if (!Holon.platform.granted("notifications")) return false
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= 24 && !nm.areNotificationsEnabled()) return false
+            return Build.VERSION.SDK_INT < 26 || nm.getNotificationChannel(CHANNEL_ASKS)?.importance != NotificationManager.IMPORTANCE_NONE
+        }
 
         private fun mayTell(context: Context): NotificationManager? {
             if (!Holon.platform.granted("notifications")) return null
@@ -202,6 +211,7 @@ class DeckService : Service() {
             var b = builder(context, CHANNEL_ASKS)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setColor(0xFFFF4438.toInt())
+                .setVisibility(Notification.VISIBILITY_SECRET)
                 .setContentTitle(if (pauseMs > 0) "Holon goes ahead in ${pauseMs / 1000} seconds" else "Holon asks first")
                 .setContentText(text)
                 .setStyle(Notification.BigTextStyle().bigText(text))

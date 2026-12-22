@@ -105,13 +105,14 @@ private fun <T> onMain(body: () -> T): T {
  * Hand something to another app. Android lets the app in front open another, and an app the person has
  * given its hands (the accessibility service); a deck that is behind and has no hands can open nothing.
  */
-private fun hand(intent: Intent, what: String) {
+private fun hand(ctx: ToolContext, intent: Intent, what: String) {
     val window = Holon.activity?.takeIf { Holon.visible }
     val hands = DeckHands.live
     if (window == null && hands == null)
         throw Refused("the deck is not on screen, and Android only lets the app in front open another (or a deck that has been given its hands). Ask again with the deck in front")
     onMain {
         try {
+            ctx.check()
             if (window != null) window.startActivity(intent) else hands!!.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: ActivityNotFoundException) { throw Refused("no app on this device can $what") }
     }
@@ -237,7 +238,7 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
         object : Tool("clipboard_write", "Copy text, so the person can paste it into another app.", params(listOf("text"), "text" to text("What to copy")), "device") {
             override fun run(args: JsonObject, ctx: ToolContext) = guard {
                 val what = args["text"].str()?.takeIf { it.isNotEmpty() } ?: throw Refused("text is what to copy")
-                onMain { (app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Holon", what)) }
+                onMain { ctx.check(); (app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Holon", what)) }
                 "Copied (${what.length} characters). It can be pasted anywhere now."
             }
         },
@@ -246,6 +247,7 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
             override fun run(args: JsonObject, ctx: ToolContext) = guard {
                 val what = args["text"].str()?.trim()?.takeIf { it.isNotEmpty() } ?: throw Refused("text is what the notification says")
                 if (!platform.allow("notifications")) return@guard platform.notAllowed("notifications")
+                ctx.check()
                 if (!DeckService.tell(app, notes.incrementAndGet(), args["title"].str()?.trim()?.takeIf { it.isNotEmpty() } ?: "Holon", what.take(1000)))
                     throw Refused("notifications from the deck are switched off in this device's settings")
                 "Shown."
@@ -296,6 +298,7 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
             override fun unavailable() = if (pm.hasSystemFeature(PackageManager.FEATURE_LOCATION)) null else "this device does not know where it is"
             override fun run(args: JsonObject, ctx: ToolContext) = guard {
                 if (!platform.allow("location")) return@guard platform.notAllowed("location")
+                ctx.check()
                 val at = whereNow(app, ctx.abort) ?: throw Refused("this device could not tell where it is just now")
                 val age = ((System.currentTimeMillis() - at.time) / 60_000).coerceAtLeast(0)
                 val place = try {
@@ -322,7 +325,7 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
         object : Tool("open_app", "Open an app on this device, by its name.", params(listOf("name"), "name" to text("The app's name, as the person would say it")), "device", core = true) {
             override fun run(args: JsonObject, ctx: ToolContext) = guard {
                 val hit = apps.find(args["name"].str() ?: throw Refused("name is the app to open"))
-                hand(pm.getLaunchIntentForPackage(hit.pkg) ?: throw Refused("${hit.name} cannot be opened"), "open ${hit.name}")
+                hand(ctx, pm.getLaunchIntentForPackage(hit.pkg) ?: throw Refused("${hit.name} cannot be opened"), "open ${hit.name}")
                 "Opened ${hit.name}. The deck is behind it now."
             }
         },
@@ -331,14 +334,14 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
             override fun risk(args: JsonObject) = "this opens ${args["url"].str()?.take(120) ?: "a web address"} in your browser"
             override fun run(args: JsonObject, ctx: ToolContext) = guard {
                 val url = args["url"].str()?.trim()?.takeIf { Regex("^https?://\\S+$").matches(it) } ?: throw Refused("url is an address starting http:// or https://")
-                hand(Intent(Intent.ACTION_VIEW, Uri.parse(url)), "open a web address")
+                hand(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(url)), "open a web address")
                 "Opened in the browser. The deck is behind it now."
             }
         },
         object : Tool("open_map", "Show a place, or what is near, in the person's maps app.", params(listOf("place"), "place" to text("A place, an address, or what to look for (\"coffee near me\")")), "device") {
             override fun run(args: JsonObject, ctx: ToolContext) = guard {
                 val place = args["place"].str()?.trim()?.takeIf { it.isNotEmpty() } ?: throw Refused("place is what to show")
-                hand(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place))), "show a map")
+                hand(ctx, Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place))), "show a map")
                 "Opened the maps app at \"$place\"."
             }
         },
@@ -348,7 +351,7 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
                 val what = args["text"].str()?.takeIf { it.isNotBlank() } ?: throw Refused("text is what to share")
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, what)
                 args["subject"].str()?.takeIf { it.isNotBlank() }?.let { send.putExtra(Intent.EXTRA_SUBJECT, it) }
-                hand(Intent.createChooser(send, null), "take shared text")
+                hand(ctx, Intent.createChooser(send, null), "take shared text")
                 "The share sheet is open. Nothing has gone anywhere yet: the person chooses the app."
             }
         },
@@ -361,7 +364,7 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
                 if (hour > 23 || minute > 59) throw Refused("time is a time of day like 07:30 or 18:05")
                 val set = Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, hour).putExtra(AlarmClock.EXTRA_MINUTES, minute).putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                 args["label"].str()?.trim()?.takeIf { it.isNotEmpty() }?.let { set.putExtra(AlarmClock.EXTRA_MESSAGE, it.take(80)) }
-                hand(set, "set an alarm")
+                hand(ctx, set, "set an alarm")
                 "The clock app was asked to set an alarm for %02d:%02d. It shows there.".format(hour, minute)
             }
         },
@@ -372,7 +375,7 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
                 val seconds = args["seconds"].int()?.takeIf { it in 1..86_400 } ?: throw Refused("seconds is a whole number from 1 to 86400 (a day)")
                 val set = Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, seconds).putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                 args["label"].str()?.trim()?.takeIf { it.isNotEmpty() }?.let { set.putExtra(AlarmClock.EXTRA_MESSAGE, it.take(80)) }
-                hand(set, "start a timer")
+                hand(ctx, set, "start a timer")
                 val said = if (seconds >= 120 && seconds % 60 == 0) "${seconds / 60} minutes" else "$seconds seconds"
                 "The clock app was asked to start a timer for $said."
             }
@@ -388,7 +391,8 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
                 val to = number(args["to"].str()) ?: throw Refused("to is a phone number (contacts_find gives a person's)")
                 val what = args["text"].str()?.takeIf { it.isNotBlank() } ?: throw Refused("text is the message")
                 if (!platform.allow("texts")) return@guard platform.notAllowed("texts")
-                sendText(app, to, what, ctx.abort)
+                ctx.check()
+                sendText(app, to, what, ctx)
             }
         },
         object : Tool("read_messages", "Read the text messages (SMS) kept on this device, newest first: all of them, or those with one person or number, or those containing some words.",
@@ -398,6 +402,7 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
             override fun unavailable() = if (calls) null else "this device keeps no text messages"
             override fun run(args: JsonObject, ctx: ToolContext) = guard {
                 if (!platform.allow("texts")) return@guard platform.notAllowed("texts")
+                ctx.check()
                 val with = args["with"].str()?.trim()?.lowercase().orEmpty()
                 val digits = with.filter { it.isDigit() }
                 val q = args["query"].str()?.trim()?.lowercase().orEmpty()
@@ -437,8 +442,9 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
             override fun run(args: JsonObject, ctx: ToolContext) = guard {
                 val to = number(args["number"].str()) ?: throw Refused("number is a phone number (contacts_find gives a person's)")
                 if (!platform.allow("calls")) return@guard platform.notAllowed("calls")
+                ctx.check()
                 if (Build.VERSION.SDK_INT >= 23) (app.getSystemService(Context.TELECOM_SERVICE) as TelecomManager).placeCall(Uri.fromParts("tel", to, null), Bundle())
-                else hand(Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(to))), "place a call")
+                else hand(ctx, Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(to))), "place a call")
                 "Calling $to. The phone's own call screen is up; the person ends the call there."
             }
         },
@@ -448,6 +454,7 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
             override fun unavailable() = if (calls) null else "this device makes no calls"
             override fun run(args: JsonObject, ctx: ToolContext) = guard {
                 if (!platform.allow("call_history")) return@guard platform.notAllowed("call_history")
+                ctx.check()
                 val kind = args["kind"].str() ?: "all"
                 val count = (args["count"].int() ?: 12).coerceIn(1, 40)
                 val lines = ArrayList<String>()
@@ -482,7 +489,7 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
                 val to = number(args["to"].str()) ?: throw Refused("to is a phone number (contacts_find gives a person's)")
                 val what = args["text"].str()?.takeIf { it.isNotBlank() } ?: throw Refused("text is the message")
                 // The words go both ways an app may read them: in the address (Google's Messages reads only that) and beside it.
-                hand(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(to) + "?body=" + Uri.encode(what))).putExtra("sms_body", what), "write a text message")
+                hand(ctx, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(to) + "?body=" + Uri.encode(what))).putExtra("sms_body", what), "write a text message")
                 "The messages app is open with the message to $to written. It is not sent: the person sends it there."
             }
         },
@@ -495,7 +502,7 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
                     .putExtra(Intent.EXTRA_EMAIL, to.toTypedArray())
                     .putExtra(Intent.EXTRA_SUBJECT, args["subject"].str().orEmpty())
                     .putExtra(Intent.EXTRA_TEXT, args["body"].str().orEmpty())
-                hand(mail, "write a mail")
+                hand(ctx, mail, "write a mail")
                 "The mail app is open with the message written" + (if (to.isEmpty()) "" else " to ${to.joinToString(", ")}") + ". It is not sent: the person sends it there."
             }
         },
@@ -504,7 +511,7 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
             override fun unavailable() = if (calls) null else "this device makes no calls"
             override fun run(args: JsonObject, ctx: ToolContext) = guard {
                 val to = number(args["number"].str()) ?: throw Refused("number is a phone number (contacts_find gives a person's)")
-                hand(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(to))), "dial a number")
+                hand(ctx, Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(to))), "dial a number")
                 "The dialler is open with $to entered. No call is placed until the person presses call."
             }
         },
@@ -516,6 +523,7 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
             override val harmless get() = true
             override fun run(args: JsonObject, ctx: ToolContext) = guard {
                 if (!platform.allow("calendar")) return@guard platform.notAllowed("calendar")
+                ctx.check()
                 val from = args["from"].str()?.takeIf { it.isNotBlank() }?.let { moment(it) ?: throw Refused("from is $MOMENT") } ?: ZonedDateTime.now()
                 val days = (args["days"].int() ?: 7).coerceIn(1, 60)
                 val q = args["query"].str()?.trim()?.lowercase().orEmpty()
@@ -564,7 +572,7 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
                     .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, allDay)
                 args["place"].str()?.takeIf { it.isNotBlank() }?.let { add.putExtra(CalendarContract.Events.EVENT_LOCATION, it) }
                 args["notes"].str()?.takeIf { it.isNotBlank() }?.let { add.putExtra(CalendarContract.Events.DESCRIPTION, it) }
-                hand(add, "add a calendar event")
+                hand(ctx, add, "add a calendar event")
                 "The calendar app is open with \"$title\" on ${DAY.format(start)}" + (if (allDay) "" else " at ${CLOCK.format(start)}") + " filled in. It is not saved until the person saves it there."
             }
         },
@@ -574,6 +582,7 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
             override fun run(args: JsonObject, ctx: ToolContext) = guard {
                 val name = args["name"].str()?.trim()?.takeIf { it.length >= 2 } ?: throw Refused("name is at least two letters of the person's name")
                 if (!platform.allow("contacts")) return@guard platform.notAllowed("contacts")
+                ctx.check()
                 val people = ArrayList<Pair<String, String>>()
                 app.contentResolver.query(Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_FILTER_URI, Uri.encode(name)),
                     arrayOf(ContactsContract.Contacts._ID, ContactsContract.Contacts.DISPLAY_NAME_PRIMARY), null, null,
@@ -648,7 +657,8 @@ private fun whereNow(app: Application, abort: Abort): Location? {
  * A long one goes as the several parts the network needs.
  */
 @SuppressLint("MissingPermission", "UnspecifiedRegisterReceiverFlag")          // asked of the person by the step that calls this
-private fun sendText(app: Application, to: String, what: String, abort: Abort): String {
+private fun sendText(app: Application, to: String, what: String, ctx: ToolContext): String {
+    val abort=ctx.abort
     @Suppress("DEPRECATION")
     val sms: SmsManager = (if (Build.VERSION.SDK_INT >= 31) app.getSystemService(SmsManager::class.java) else SmsManager.getDefault())
         ?: throw Refused("this device has no way to send a text message")
@@ -668,6 +678,8 @@ private fun sendText(app: Application, to: String, what: String, abort: Abort): 
         val flags = PendingIntent.FLAG_ONE_SHOT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
         val told = ArrayList<PendingIntent>()
         for (i in parts.indices) told.add(PendingIntent.getBroadcast(app, i, Intent(action).setPackage(app.packageName), flags))
+        ctx.check()
+        if (!Holon.platform.granted("texts")) throw Refused("Text permission lost.")
         sms.sendMultipartTextMessage(to, null, parts, told, null)
         val unhook = abort.hook { repeat(parts.size) { left.countDown() } }
         val all = left.await(45, TimeUnit.SECONDS)

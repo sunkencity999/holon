@@ -38,7 +38,13 @@ abstract class Tool(val name: String, val description: String, val parameters: J
  * [turn] names the turn the step belongs to; [paceMs] is how long the deck shows
  * where it is about to act before it does.
  */
-class ToolContext(val abort: Abort, val session: String, val confirm: (String) -> Boolean = { true }, val turn: String = "", val paceMs: Long = 0)
+class ToolContext @JvmOverloads constructor(val abort: Abort, val session: String, val confirm: (String) -> Boolean = { true }, val turn: String = "", val paceMs: Long = 0,
+    val step: Boolean = false, val allowed: () -> Boolean = { true }) {
+    var scope: String? = null
+    fun check() {
+        if (abort.on || !allowed()) throw Refused("Stopped or permission lost. Start a new review.")
+    }
+}
 
 fun failedResult(text: String): Boolean = FAILURE.containsMatchIn(text)
 private val FAILURE = Regex("^\\s*Error( [^:\\n]{0,80})?:")

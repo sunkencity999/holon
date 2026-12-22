@@ -5,7 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Looper
 import android.speech.RecognitionListener
-import android.speech.RecognitionService
+import android.os.Build
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import holon.engine.Listener
@@ -34,17 +34,28 @@ class Speech(private val app: Application, private val platform: AndroidPlatform
     private var failure: String? = null
     private var waiting: CountDownLatch? = null
 
-    override val name: String by lazy {
-        try {
-            @Suppress("DEPRECATION")
-            app.packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
-                .firstOrNull()?.loadLabel(app.packageManager)?.toString()?.takeIf { it.isNotBlank() }
-        } catch (e: Exception) { null } ?: "Android speech recognition"
+    private val options = app.getSharedPreferences("voice",0)
+    override val strictOffline: Boolean get() = options.getBoolean("local",false)
+    override val hasOnDevice: Boolean get() = Build.VERSION.SDK_INT >= 31 &&
+        runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(app) }.getOrDefault(false)
+    override fun offline(enabled: Boolean) {
+        onMain { drop() }
+        options.edit().putBoolean("local",enabled).apply()
     }
-
-    override fun unavailable(): String? =
-        if (SpeechRecognizer.isRecognitionAvailable(app)) null
-        else "this device has no speech recognition service (on most phones it comes with the Google app)"
+    override val name: String get() = if (strictOffline) "On device" else "System service · network possible"
+    override fun unavailable(): String? = when {
+        strictOffline -> if (hasOnDevice) null else "On-device speech unavailable. Install a recognition service and language pack, or type."
+        SpeechRecognizer.isRecognitionAvailable(app) -> null
+        else -> "No system speech recognition service. Type instead."
+    }
+    private var token = ""
+    private var ready = false
+    private var signal = false
+    private var between = false
+    private var levelAt = 0L
+    private fun event(kind: String, value: String = "") {
+        Holon.activity?.voice(token,kind,value)
+    }
 
     private fun <T> onMain(body: () -> T): T {
         if (Looper.myLooper() == Looper.getMainLooper()) return body()
@@ -55,7 +66,8 @@ class Speech(private val app: Application, private val platform: AndroidPlatform
         return out!!.getOrThrow()
     }
 
-    override fun start() {
+    override fun start() = start("legacy")
+    override fun start(utterance: String) {
         if (!platform.granted("microphone")) {
             // Android asks now. Its dialog takes the ring out from under the finger, so this
             // press ends here; the next one finds the microphone allowed (or not).
@@ -66,14 +78,20 @@ class Speech(private val app: Application, private val platform: AndroidPlatform
             drop()
             pieces.clear(); partial = ""; failure = null; restarts = 0
             held = true
-            val made = SpeechRecognizer.createSpeechRecognizer(app)
-            made.setRecognitionListener(heard)
+            token = utterance
+            ready = false; signal = false; between = false; offline = true
+            val made = if (strictOffline) {
+                if (Build.VERSION.SDK_INT < 31 || !hasOnDevice) throw Refused("On-device recognition unavailable")
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(app)
+            } else SpeechRecognizer.createSpeechRecognizer(app)
+            made.setRecognitionListener(heard(made))
             recognizer = made
             listen()
         }
     }
 
     private fun listen() {
+        between = false
         val ask = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
@@ -85,31 +103,44 @@ class Speech(private val app: Application, private val platform: AndroidPlatform
 
     private fun again(afterMs: Long) {
         if (!held || ++restarts > 60) { waiting?.countDown(); return }
+        between = true
         val now = recognizer
         Holon.main.postDelayed({ if (held && recognizer === now) listen() }, afterMs)
     }
 
-    private val heard = object : RecognitionListener {
-        override fun onReadyForSpeech(params: Bundle?) {}
-        override fun onBeginningOfSpeech() {}
-        override fun onRmsChanged(rmsdB: Float) {}
+    private fun heard(source: SpeechRecognizer) = object : RecognitionListener {
+        override fun onReadyForSpeech(params: Bundle?) {
+            if (recognizer === source) { ready = true; event("ready",name) }
+        }
+        override fun onBeginningOfSpeech() { if (recognizer === source) signal = true }
+        override fun onRmsChanged(rmsdB: Float) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (recognizer !== source || now-levelAt < 90 || partial.isNotBlank()) return
+            levelAt = now
+            event("level",rmsdB.toInt().coerceIn(0,12).toString())
+        }
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() {}
         override fun onEvent(eventType: Int, params: Bundle?) {}
 
         override fun onPartialResults(partialResults: Bundle?) {
+            if (recognizer !== source) return
             partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+            event("partial",partial.take(200))
         }
 
         override fun onResults(results: Bundle?) {
+            if (recognizer !== source) return
             val said = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
-            if (said.isNotEmpty()) pieces.add(said) else if (partial.isNotBlank()) pieces.add(partial.trim())
+            if (said.isNotEmpty()) pieces.add(said)
             partial = ""
             if (held) again(60) else waiting?.countDown()
         }
 
         override fun onError(error: Int) {
-            if (partial.isNotBlank()) { pieces.add(partial.trim()); partial = "" }
+            if (recognizer !== source) return
+            partial = ""
+            if (strictOffline && error in OFFLINE_MISSING) return fail("On-device language unavailable. Install the language pack or type.")
             when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> again(60)       // a silence: go on listening
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> again(250)
@@ -140,18 +171,23 @@ class Speech(private val app: Application, private val platform: AndroidPlatform
             waiting = wait
             val was = held
             held = false
-            if (was) recognizer?.stopListening() else wait.countDown()
+            if (was && !between) recognizer?.stopListening() else wait.countDown()
             true
         }
-        if (listening) wait.await(4, TimeUnit.SECONDS)
+        val completed = listening && wait.await(4, TimeUnit.SECONDS)
         val (text, why) = onMain {
-            if (partial.isNotBlank()) pieces.add(partial.trim())
             val all = pieces.joinToString(" ").trim()
-            val why = failure
+            val why = failure ?: when {
+                !completed -> "No final transcript. Try again."
+                all.isNotEmpty() -> null
+                !ready -> "Released before microphone was ready."
+                !signal -> "No microphone signal. Check input."
+                else -> "No match. Try another phrase."
+            }
             drop()
             all to why
         }
-        if (text.isEmpty() && why != null) throw Refused(why)
+        if (why != null) throw Refused(why)
         return text
     }
 
@@ -163,8 +199,9 @@ class Speech(private val app: Application, private val platform: AndroidPlatform
         held = false
         waiting?.countDown()
         waiting = null
-        recognizer?.let { try { it.cancel(); it.destroy() } catch (e: Exception) { } }
+        val old = recognizer
         recognizer = null
+        old?.let { try { it.cancel(); it.destroy() } catch (e: Exception) { } }
         pieces.clear(); partial = ""; failure = null
     }
 

@@ -2,6 +2,10 @@ package org.holon.deck
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.view.KeyEvent
+import android.hardware.input.InputManager
+import android.widget.Button
+import android.widget.LinearLayout
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -68,7 +72,12 @@ class MainActivity : Activity() {
         }
         Holon.activity = this
         words = wordsIn(intent)
-        Holon.whenReady { engine -> if (!isDestroyed) open(engine) }
+        Holon.whenReady { engine ->
+            if (isDestroyed) return@whenReady
+            if (intent.getBooleanExtra("offline_check",false)) {
+                offlineCheck(engine)
+            } else { open(engine); entry(intent) }
+        }
     }
 
     // ── the page ──
@@ -158,6 +167,7 @@ class MainActivity : Activity() {
 
         override fun onPageFinished(view: WebView, url: String) {
             retries = 0
+            if (mine(Uri.parse(url))) pairText?.let { pairText=null; openPair(it) }
             if (Uri.parse(url).path == "/") view.clearHistory()      // the deck's page is where the way back ends
             tellWindow()
         }
@@ -209,10 +219,34 @@ class MainActivity : Activity() {
                 if (!mine(web?.url?.let { Uri.parse(it) })) return@runOnUiThread
                 when {
                     said["ask"].str() == "window" -> tellWindow()
+                    said["do"].str() == "stop" -> { Guide.cancel(); Holon.stopTurns() }
+                    said["do"].str() == "work" && Holon.visible -> sheet(said["sheet"].str().orEmpty())
+                    said["do"].str() == "summary" && Holon.visible -> {
+                        val id=said["receipt"].str().orEmpty()
+                        kotlin.concurrent.thread {
+                            val verified=runCatching { holon.engine.PairedDeck(Holon.platform).request(
+                                holon.engine.json("action" to "status","id" to id))["state"].str()=="done" }.getOrDefault(false)
+                            if(verified) getSharedPreferences("routines",0).edit().putString("summary","Send a summary").apply()
+                            runOnUiThread {
+                                android.widget.Toast.makeText(this@MainActivity, if(verified) "Saved in Local work" else "Could not verify delivery",android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    said["do"].str() == "guide" && Holon.visible -> {
+                        Guide.point(said["pkg"].str().orEmpty(),said["label"].str().orEmpty()) {
+                            web?.evaluateJavascript("window.holonReport && holonReport("+JSONObject.quote(it)+")",null)
+                        }
+                    }
                     said["do"].str() == "fullscreen" -> fill(!full)
                 }
             }
         }
+    }
+
+    fun voice(id: String, kind: String, value: String) {
+        if (!Holon.visible || !mine(web?.url?.let(Uri::parse))) return
+        val args = listOf(id,kind,value).joinToString(",") { JSONObject.quote(it) }
+        web?.evaluateJavascript("window.holonVoice && window.holonVoice($args)",null)
     }
 
     private fun tellWindow() {
@@ -277,6 +311,110 @@ class MainActivity : Activity() {
     @SuppressLint("GestureBackNavigation")          // from Android 13 the way back comes through the callback registered in onCreate
     override fun onBackPressed() = back()
 
+    private var pairText: String? = null
+    fun openPair(value: String="") {
+        if (web == null) return
+        web?.evaluateJavascript("typeof window.holonPair === 'function'") { ready ->
+            if (ready=="true") web?.evaluateJavascript("window.holonPair("+JSONObject.quote(value)+")",null)
+            else pairText=value
+        }
+    }
+    fun insertDraft(answer: String, then: (Boolean)->Unit) {
+        val w=web ?: return then(false)
+        w.evaluateJavascript("(function(t){var b=document.getElementById('box');if(!b||b.value)return false;b.value=t;b.dispatchEvent(new Event('input'));return b.value===t})("+JSONObject.quote(answer)+")") { then(it=="true") }
+    }
+    private fun sheet(kind: String="") {
+        startActivity(Intent(this,FieldActivity::class.java).putExtra("sheet",kind))
+    }
+    private fun entry(request: Intent) {
+        if (request.action == Intent.ACTION_SEND && (request.type=="text/csv" || request.type?.startsWith("image/")==true)) {
+            @Suppress("DEPRECATION") val stream = request.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return
+            if (stream.scheme != "content" || request.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION==0 ||
+                checkUriPermission(stream,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED) return
+            startActivity(Intent(this,FieldActivity::class.java).setDataAndType(stream,request.type))
+        }
+        val id=when(request.action) {
+            "org.holon.deck.ROUTINE" -> request.getStringExtra("routine")
+            "android.nfc.action.NDEF_DISCOVERED" -> request.data?.takeIf { it.scheme=="holon" && it.host=="preview" }?.lastPathSegment
+            else -> null
+        }
+        if (id!=null && id in listOf("field","summary","reply") && getSharedPreferences("routines",0).contains(id)) {
+            if (id=="summary") openPair() else sheet(id)
+        }
+    }
+    private fun offlineCheck(engine: Engine) {
+        val layout=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(50,180,50,80) }
+        root.addView(layout)
+        val msg=TextView(this).apply { setTextColor(0xff72f0de.toInt()); textSize=19f; text="Checking local storage…" }
+        layout.addView(msg)
+        kotlin.concurrent.thread {
+            val ok=runCatching {
+                val p=holon.engine.FieldLog.practice()
+                val copy=java.io.File.createTempFile("practice-",".csv",cacheDir)
+                try {
+                    copy.writeBytes(p.output)
+                    check(p.prior==18 && p.verify(p.source,copy.readBytes()))
+                    check(!p.verify(p.output,copy.readBytes()))
+                    copy.writeBytes(p.source)
+                    check(copy.readBytes().contentEquals(p.source))
+                    engine.sessions.list()
+                    engine.memory.all()
+                    engine.settings.load()
+                    engine.config.mind
+                    val keys=java.io.File(filesDir,"keys.json")
+                    if(keys.isFile) {
+                        val fields=JSONObject(keys.readText()).keys()
+                        while(fields.hasNext()) check(Holon.platform.secrets.get(fields.next())!=null)
+                    }
+                } finally { copy.delete() }
+            }.isSuccess
+            android.util.Log.i("HolonUpgrade","offline read, copy, stale rejection, undo, key access="+ok)
+            runOnUiThread {
+                if(isDestroyed) return@runOnUiThread
+                msg.text=if(ok) "Offline check passed\n\nSaved data readable. Practice copy verified and undone." else "Local check incomplete. Keep existing app data."
+                layout.addView(Button(this).apply { text="Open Holon"; setOnClickListener { root.removeView(layout); open(engine) } })
+            }
+        }
+    }
+
+    private var controller=-1
+    private fun releaseController() {
+        if(controller != -1) web?.evaluateJavascript("window.holonKey && holonKey('cancel')",null)
+        controller=-1
+    }
+    private val inputListener=object: InputManager.InputDeviceListener {
+        override fun onInputDeviceRemoved(id: Int) { if(id==controller) releaseController() }
+        override fun onInputDeviceChanged(id: Int) = onInputDeviceRemoved(id)
+        override fun onInputDeviceAdded(id: Int) {}
+    }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if(!hasFocus) releaseController()
+    }
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (hasWindowFocus() && event.deviceId>=0 && web!=null) {
+            val command=when(event.keyCode) {
+                KeyEvent.KEYCODE_F9, KeyEvent.KEYCODE_BUTTON_X -> "preview"
+                KeyEvent.KEYCODE_F10, KeyEvent.KEYCODE_BUTTON_Y -> "stop"
+                KeyEvent.KEYCODE_BUTTON_L1 -> "talk"
+                else -> null
+            }
+            if (command!=null) {
+                if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0) when(command) {
+                    "preview" -> if(!Holon.busy()) sheet("field")
+                    "stop" -> { Guide.cancel(); Holon.stopTurns(); web?.evaluateJavascript("window.holonKey && holonKey('stop')",null) }
+                    else -> if(controller<0) { controller=event.deviceId; web?.evaluateJavascript("window.holonKey && holonKey('talk')",null) }
+                }
+                if(command=="talk" && event.action==KeyEvent.ACTION_UP && controller==event.deviceId) {
+                    if(event.isCanceled) releaseController()
+                    else { controller=-1; web?.evaluateJavascript("window.holonKey && holonKey('finish')",null) }
+                }
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     // ── words from another app ──
 
     private fun wordsIn(intent: Intent?): String? =
@@ -287,11 +425,12 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        entry(intent)
         val said = wordsIn(intent) ?: return
         val w = web
         if (w == null) { words = said; return }
         w.evaluateJavascript("(function(t){var b=document.getElementById('box');if(!b){location.href='/#say='+encodeURIComponent(t);return}" +
-            "b.value=t;b.dispatchEvent(new Event('input'))})(${JSONObject.quote(said)})", null)
+            "if(window.holonShare){window.holonShare(t);return}if(b.value){var n=document.createElement('button');n.className='key';n.textContent='Insert shared text';n.onclick=function(){b.value+=' '+t;b.dispatchEvent(new Event('input'));n.remove()};b.parentNode.parentNode.insertBefore(n,b.parentNode);return}b.value=t;b.dispatchEvent(new Event('input'))})(${JSONObject.quote(said)})", null)
     }
 
     // ── being allowed things ──
@@ -324,11 +463,16 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         Holon.activity = this
+        (getSystemService(INPUT_SERVICE) as InputManager).registerInputDeviceListener(inputListener,Holon.main)
         Holon.shown(true)
         DeckService.keep(this)
     }
 
     override fun onStop() {
+        releaseController()
+        web?.evaluateJavascript("window.holonKey && holonKey('cancel')",null)
+        Holon.platform.listener().cancel()
+        (getSystemService(INPUT_SERVICE) as InputManager).unregisterInputDeviceListener(inputListener)
         Holon.shown(false)
         super.onStop()
     }

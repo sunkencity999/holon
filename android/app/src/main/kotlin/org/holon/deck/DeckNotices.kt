@@ -28,14 +28,14 @@ import holon.engine.Refused
  */
 class DeckNotices : NotificationListenerService() {
     override fun onListenerConnected() { live = this }
-    override fun onListenerDisconnected() { if (live === this) live = null }
+    override fun onListenerDisconnected() { if (live === this) live = null; clearRecent() }
     override fun onDestroy() { if (live === this) live = null; super.onDestroy() }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) { }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         val n = sbn ?: return
-        if (!worth(n, this)) return
+        if (!eligible(n, this)) return
         val notice = notice(n, this)
         if (notice.title.isBlank() && notice.text.isBlank()) return
         synchronized(past) {
@@ -49,10 +49,20 @@ class DeckNotices : NotificationListenerService() {
 
     companion object {
         @Volatile var live: DeckNotices? = null
-        private const val KEPT = 40
+        private const val KEPT = 12
         private val past = java.util.ArrayDeque<Notice>()
 
-        fun gone(): List<Notice> = synchronized(past) { past.toList() }
+        fun clearRecent() = synchronized(past) { past.clear() }
+
+        fun eligible(sbn: StatusBarNotification, context: Context): Boolean {
+            if (!worth(sbn,context)) return false
+            val scope = context.getSharedPreferences("notice-scope",0).getString("scope",null) ?: return true
+            return scope==sbn.packageName+"\n"+notice(sbn,context).title
+        }
+
+        fun gone(): List<Notice> = synchronized(past) {
+            past.filter { System.currentTimeMillis()-it.at in 0..300000 }
+        }
 
         /** Is the listener allowed in Android's settings (whether or not Android has started it yet)? */
         fun allowed(context: Context): Boolean {
@@ -62,8 +72,15 @@ class DeckNotices : NotificationListenerService() {
         }
 
         /** The deck's own, and the line an app shows only to gather its others under, are not for the list. */
-        fun worth(sbn: StatusBarNotification, context: Context): Boolean =
-            sbn.packageName != context.packageName && sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
+        fun worth(sbn: StatusBarNotification, context: Context): Boolean {
+            val n=sbn.notification
+            if (sbn.user!=android.os.Process.myUserHandle() || sbn.packageName==context.packageName ||
+                n.flags and Notification.FLAG_GROUP_SUMMARY!=0 || n.visibility==Notification.VISIBILITY_SECRET ||
+                n.category in setOf(Notification.CATEGORY_CALL,Notification.CATEGORY_ALARM,Notification.CATEGORY_SYSTEM)) return false
+            val item=notice(sbn,context)
+            return !Regex("(?i)one[- ]time|verification code|passcode|password|\\bOTP\\b|\\b[0-9]{4,8}\\b")
+                .containsMatchIn(item.title+" "+item.text)
+        }
 
         private fun appName(context: Context, pkg: String): String = try {
             context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0)).toString()
@@ -113,12 +130,14 @@ class AndroidNotices(private val app: Application) : Notices {
     }
 
     override fun showing(): List<Notice> =
-        ear().now().filter { DeckNotices.worth(it, app) }.sortedByDescending { it.postTime }.map { DeckNotices.notice(it, app) }
+        ear().now().filter { DeckNotices.eligible(it, app) }.sortedByDescending { it.postTime }.map { DeckNotices.notice(it, app) }
             .filter { it.title.isNotBlank() || it.text.isNotBlank() }
 
     override fun gone(): List<Notice> = DeckNotices.gone()
 
-    private fun find(key: String): StatusBarNotification? = DeckNotices.live?.now()?.firstOrNull { it.key == key }
+    private fun find(key: String): StatusBarNotification? = DeckNotices.live?.now()?.firstOrNull {
+        it.key == key && Holon.controlling() && DeckNotices.eligible(it,app)
+    }
 
     /** Send what a notification carries. From Android 14 it must be said outright that this may bring an app to the front. */
     private fun send(intent: PendingIntent, fill: Intent? = null): Boolean = try {

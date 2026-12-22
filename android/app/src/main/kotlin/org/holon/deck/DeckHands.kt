@@ -73,7 +73,7 @@ class DeckHands : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) { }     // nothing is looked at here: the screen is read when a step asks
-    override fun onInterrupt() { }
+    override fun onInterrupt() { takenAt = SystemClock.uptimeMillis(); Holon.stopTurns() }
 
     override fun onUnbind(intent: Intent?): Boolean {
         if (live === this) live = null
@@ -104,7 +104,8 @@ class DeckHands : AccessibilityService() {
         val left = intArrayOf(MOST_NODES)
         val top = convert(root, 0, left)
         return UiScreen(appName(pkg), pkg, title, size.x, size.y, listOfNotNull(top), own = pkg == packageName,
-            keyboard = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD })
+            keyboard = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD },
+            window = "${if (Build.VERSION.SDK_INT >= 30) window?.displayId else 0}/${root.windowId}")
     }
 
     private fun appName(pkg: String): String = try {
@@ -180,8 +181,14 @@ class DeckHands : AccessibilityService() {
     // ── acting ──
 
     fun act(node: UiNode, what: String, text: String?): Boolean {
+        if (!seen() || taken() || !Holon.controlling()) return false
         val n = node.handle as? AccessibilityNodeInfo ?: return false
-        if (!try { n.refresh() } catch (e: Exception) { false }) return false       // it is no longer on the screen
+        val oldText=n.text?.toString()
+        val oldLabel=n.contentDescription?.toString()
+        val oldBox=Rect().also(n::getBoundsInScreen)
+        if (!try { n.refresh() } catch (e: Exception) { false }) return false
+        if (!Holon.controlling() || taken() || oldText!=n.text?.toString() || oldLabel!=n.contentDescription?.toString() ||
+            oldBox!=Rect().also(n::getBoundsInScreen) || !n.isEnabled || !n.isVisibleToUser) return false
         return try {
             when (what) {
                 "click" -> n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
@@ -191,6 +198,7 @@ class DeckHands : AccessibilityService() {
                 "scroll_backward" -> n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
                 "set_text" -> {
                     n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                    if (taken() || !Holon.controlling()) return false
                     n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
                         putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text ?: "")
                     })
@@ -213,6 +221,7 @@ class DeckHands : AccessibilityService() {
         val done = CountDownLatch(1)
         var ok = false
         // A touch seen while this is in flight is the deck's own; and its own strip must not be what it presses.
+        if (taken() || !Holon.controlling()) return false
         mineUntil = SystemClock.uptimeMillis() + took + 500
         Holon.main.post { letThrough(true) }
         val sent = try {
@@ -238,6 +247,7 @@ class DeckHands : AccessibilityService() {
             "lock" -> if (Build.VERSION.SDK_INT >= 28) GLOBAL_ACTION_LOCK_SCREEN else return false
             else -> return false
         }
+        if (taken() || !Holon.controlling()) return false
         return try { performGlobalAction(action) } catch (e: Exception) { false }
     }
 
@@ -555,6 +565,7 @@ class AndroidHands(private val app: android.app.Application, private val apps: A
         val hit = apps.find(name)
         val launch = app.packageManager.getLaunchIntentForPackage(hit.pkg) ?: throw Refused("${hit.name} cannot be opened")
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (taken() || !Holon.controlling()) throw Refused("Control ended.")
         try { h.startActivity(launch) } catch (e: Exception) { throw Refused("Android would not open ${hit.name}") }
         return hit.name
     }

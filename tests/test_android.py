@@ -573,14 +573,15 @@ class WhatTheAppAsksOfADevice(unittest.TestCase):
     def test_only_its_window_and_what_android_itself_binds_are_open(self):
         open_to_others = [n.get(NS + "name") for kind in ("activity", "service", "receiver", "provider")
                           for n in self.app.findall(kind) if n.get(NS + "exported") == "true"]
-        self.assertEqual(open_to_others, [".MainActivity", ".DeckHands", ".DeckNotices"])
-        # The two services are open to Android alone: each names a permission only the system holds.
+        self.assertEqual(open_to_others, [".MainActivity", ".DeckHands", ".DeckNotices", ".DeckTile"])
+        # The services are open to Android alone: each names a permission only the system holds.
         guards = {n.get(NS + "name"): n.get(NS + "permission") for n in self.app.findall("service")}
+        self.assertEqual(guards[".DeckTile"], "android.permission.BIND_QUICK_SETTINGS_TILE")
         self.assertEqual(guards[".DeckHands"], "android.permission.BIND_ACCESSIBILITY_SERVICE")
         self.assertEqual(guards[".DeckNotices"], "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE")
         for kind in ("service", "receiver", "provider"):
             for n in self.app.findall(kind):
-                if n.get(NS + "name") not in (".DeckHands", ".DeckNotices"):
+                if n.get(NS + "name") not in (".DeckHands", ".DeckNotices", ".DeckTile"):
                     self.assertEqual(n.get(NS + "exported"), "false", n.get(NS + "name"))
         # A yes or no pressed on the deck's notification reaches the deck and nobody else can send one.
         self.assertEqual([n.get(NS + "name") for n in self.app.findall("receiver")], [".DeckAnswers"])
@@ -680,6 +681,7 @@ class WhatAnOldPhoneIsGiven(unittest.TestCase):
         # the first thing it cannot read and shows nothing at all.
         files = [os.path.join(AMBIENT, "index.html"), os.path.join(AMBIENT, "themes", "yako.js"),
                  os.path.join(ANDROID, "engine", "src", "main", "resources", "holon", "connections.html"),
+                 os.path.join(ANDROID, "engine", "src", "main", "resources", "holon", "mobile.js"),
                  os.path.join(ANDROID, "engine", "src", "main", "resources", "holon", "basic.html")]
         r = subprocess.run(["node", os.path.join(HERE, "browser", "syntax.js")] + files,
                            capture_output=True, text=True, env=dict(os.environ, HOLON_ESPRIMA=ESPRIMA))

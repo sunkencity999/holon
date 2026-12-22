@@ -82,8 +82,13 @@ class AndroidPlatform(private val app: Application) : Platform {
     }
 
     /** Can the person see what the deck is about to do: is its page in front, or is the screen on and unlocked with the deck able to draw on it? */
-    override fun watched(): Boolean = Holon.visible || (DeckHands.canShow && DeckHands.live?.seen() == true)
+    override fun unlocked(): Boolean =
+        (app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive &&
+        !(app.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
+    override fun watched(): Boolean = unlocked() && (Holon.visible || (DeckHands.canShow && DeckHands.live?.seen() == true))
 
+    override fun supervised() = watched() || DeckService.reviewAvailable(app)
+    override fun nativeControl() = !Holon.visible && watched()
     private val speech: Speech by lazy { Speech(app, this) }
     override fun listener(): Listener = speech
 

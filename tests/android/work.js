@@ -1,0 +1,44 @@
+// Disposable contemporary emulator only. No network service, microphone or other grant.
+const {emulator,open,PKG,sleep}=require('./reach');
+const assert=require('node:assert/strict');
+const dev=emulator();
+const undo=[];
+const {adb,quiet}=dev;
+async function main() {
+  if(process.argv[2]) dev.install(process.argv[2],'-r');
+  adb('shell','pm','clear',PKG);
+  const page=await open(dev,undo);
+  assert(page);
+  undo.push(()=>page.close());
+  assert(await page.wait('!!window.holonPair',20000));
+  const work='[...document.querySelectorAll("#mobile-tools button")].find(b=>b.textContent==="Work")';
+  await page.ev('('+work+'.click(),true)');
+  assert(await page.wait('document.getElementById("mBody").textContent.includes("Action receipts")',8000));
+  const action=label=>page.ev('([...document.querySelectorAll("#mBody button")].find(b=>b.textContent==='+JSON.stringify(label)+').click(),true)');
+  await action('Practice');
+  for(const s of ['Preview change','Apply once']) await action(s);
+  assert(await page.wait('document.getElementById("mBody").textContent.includes("19 rows")',5000));
+  await action('Undo copy');
+  assert(await page.wait('document.getElementById("mBody").textContent.includes("Undone")',5000));
+  await page.ev('(document.getElementById("mClose").click(),true)');
+  console.log('Practice preview, copy and undo passed');
+  const text='do not submit this';
+  await page.ev('(function(){const b=document.getElementById("box");b.value="'+text+'";b.dispatchEvent(new Event("input"));return true})()');
+  await page.ev('(location.reload(),true)');
+  await sleep(900);
+  assert(await page.wait('document.getElementById("box").value==="'+text+'"',15000));
+  assert.equal((await page.ask("GET","/api/state")).body.sessions.some(s=>s.messages>0),false);
+  assert.equal((await page.ask("POST","/api/speech",{route:"local"})).body.ears.offline,true);
+  assert.equal((await page.ask("POST","/api/speech",{route:"configured"})).body.ears.offline,false);
+  console.log('Draft survived reload without submission. Speech preferences passed');
+  await page.ev('('+work+'.click(),true)');
+  await action('Log a reading');
+  await sleep(1000);
+  assert.match(quiet('dumpsys window windows')+quiet('dumpsys activity activities'),/org\.holon\.deck\/\.FieldActivity/);
+  adb('shell','input','keyevent','KEYCODE_ESCAPE');
+  await sleep(800);
+  assert.match(quiet('dumpsys activity activities'),/topResumedActivity[^\n]*org\.holon\.deck\/\.MainActivity/);
+  console.log('Field sheet opened and hardware Stop returned to the deck');
+  console.log('Offline Work passed');
+}
+main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>{for(const f of undo.reverse())try{f()}catch{}});

@@ -224,6 +224,18 @@ const noticesOn = (on) => {
     r = await screen({ action: "tap", x: Math.round(size.w / 2), y: Math.round(size.h / 2) });
     check("the deck does not operate itself: a press on its own window is refused", /^Error: .*does not operate itself/.test(r), r);
 
+    if (quiet("pm path org.holon.fixture")) {
+      adb("shell","am","start","-W","-n","org.holon.fixture/.Fixture");
+      await sleep(700);
+      r=await screen({action:"see"});
+      check("the fixture exposes two named controls and a reading but no canvas text", (r.match(/Details/g)||[]).length>=2 && r.includes("78") && !r.includes("Canvas only"),r.slice(0,480));
+      r=await screen({action:"tap",on:"Details"});
+      check("the duplicate label is refused",/Several targets/.test(r),r.slice(0,220));
+      r=await screen({action:"see"});
+      check("the controlled app recorded no effect",r.includes("Effects 0"));
+      await toFront();
+    }
+
     // ── another app: opened, seen, pressed, typed into ──
     let strip = null;
     r = await screen({ action: "run", steps: [{ action: "open", app: "Settings" }, { action: "wait", seconds: 2 }, { action: "see" }] },
@@ -359,22 +371,17 @@ const noticesOn = (on) => {
       handsOn(true);
       await within(async () => (perm(await state(), "hands") || {}).granted, 20000, 500);
 
-      // The other way of asking: show it, wait five seconds, go ahead unless stopped.
+      // Consequential actions must still wait for explicit approval in pause mode.
       const paused = await p.ask("PUT", "/api/prefs", { confirm: "pause" });
       await aboutDeck();
       await screen({ action: "see" });
-      let began = Date.now(), shown = null;
-      r = await screen({ action: "tap", on: "Uninstall" }, { during: onCard(null, async (c) => { shown = c; await sleep(600); picture("hands-going-ahead-in"); }) });
-      const took = Date.now() - began;
-      check("with the pause chosen, the step is shown for five seconds and then taken, with nobody touching anything",
-            paused.status === 200 && !!shown && /^Tapped \[\d+\] button "Uninstall"/i.test(r) && took >= 4500, [took, r.slice(0, 200)]);
-      const no2 = pressables(r).find((i) => /^cancel$/i.test(i.label));
-      if (no2) await screen({ action: "tap", on: "[" + no2.n + "]" }); else quiet("input keyevent 4");
-      await aboutDeck();
-      await screen({ action: "see" });
-      began = Date.now();
-      r = await screen({ action: "tap", on: "Uninstall" }, { during: onCard(false) });
-      check("and \"stop it\" within the five seconds stops it", /did not approve/.test(r) && Date.now() - began < 4500 + 3000, [Date.now() - began, r.slice(0, 200)]);
+      let shown = false;
+      r = await screen({ action: "tap", on: "Uninstall" }, { during: onCard(false, async () => {
+        await sleep(5700);
+        shown = !!overlay("holon-ask");
+      }) });
+      check("Uninstall cannot time out to approval", paused.status === 200 && shown, r);
+      check("sensitive presses are denied on refusal even in pause mode", /did not approve/.test(r), r);
       await p.ask("PUT", "/api/prefs", { confirm: "risky" });
     }
     await toFront();

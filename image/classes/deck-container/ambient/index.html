@@ -196,6 +196,7 @@
 <script nonce="__NONCE__">
 "use strict";
 const HOLON = /*HOLON_CONFIG*/null;
+const MOBILE = !!HOLON.android;
 const $ = (id) => document.getElementById(id);
 const log = $("log"), box = $("box"), go = $("go"), mic = $("mic");
 const CONFIRM_TTL = 60000;  // the harness denies an unanswered request after 60s
@@ -362,7 +363,7 @@ function ask(m) {
   yes.onclick = () => answer(m.id, true);
   no.onclick = () => answer(m.id, false);
   card.append(yes, no);
-  if (HOLON.desktop) {
+  if (HOLON.desktop || MOBILE) {
     card.setAttribute("role", "region");
     card.setAttribute("aria-label", "Review PRE request");
     dl.tabIndex = 0;
@@ -391,7 +392,7 @@ function closeAsk(id, verdict) {
   clearInterval(a.tick);
   S.asks.delete(id);
   a.card.classList.add("closed");
-  if (HOLON.desktop) add(a.card);
+  if (HOLON.desktop || MOBILE) add(a.card);
   a.card.querySelectorAll("button, .ttl").forEach((n) => n.remove());
   a.card.querySelector("h2").textContent = verdict;
   paint();
@@ -401,7 +402,7 @@ function closeAsk(id, verdict) {
 function endTurn() {
   settle();
   for (const id of [...S.asks.keys()]) closeAsk(id, "no longer pending");
-  S.busy = false; S.activity = "idle";
+  S.busy = false; S.activity = "idle"; if (MOBILE) S.job = null;
 }
 function identify() {
   fetch("/identity").then((r) => r.json()).then((id) => {
@@ -429,7 +430,8 @@ function showHistory(messages) {
   log.scrollTop = log.scrollHeight;
 }
 function onEvent(m) {
-  if (HOLON.desktop && m.job && m.job !== S.job) return;
+  if (MOBILE && m.type === "turn_state") S.job = m.job;
+  if ((HOLON.desktop || MOBILE) && m.job && m.job !== S.job) return;
   switch (m.type) {
     case "token": S.activity = "speaking"; speak(m.content || ""); break;
     case "thinking": if (S.busy) S.activity = "thinking"; break;
@@ -565,7 +567,7 @@ $("fresh").addEventListener("click", () => converse("new"));
 // ── the human ──────────────────────────────────────────────────────────
 function submit() {
   const text = box.value.trim();
-  if (HOLON.desktop && text && !window.holon.canSubmit(text)) return;
+  if ((HOLON.desktop || MOBILE) && text && !window.holon.canSubmit(text)) return;
   if (!ws || ws.readyState !== 1) return;
   if (!text) {                       // the button reads "stop" while the mind works
     if (S.busy && !HOLON.desktop) ws.send(JSON.stringify({ type: "cancel", job: S.job }));
@@ -577,11 +579,12 @@ function submit() {
   if (S.busy) {
     ws.send(JSON.stringify({ type: "steer", content: text, job: S.job }));   // a second message would race the first
   } else {
+    if (MOBILE) S.job = window.holon.newJob();
     S.busy = true; S.activity = "thinking";
     tell("turn", {});
-    ws.send(JSON.stringify(S.job ? { type:"holon_start", id:S.job, mode:S.mode, preview:S.preview, content:text } : { type: "message", content: text }));
+    ws.send(JSON.stringify(S.job ? { type:"holon_start", id:S.job, mode:S.mode, private:MOBILE && window.holon.privateGuide, preview:S.preview, content:text } : { type: "message", content: text }));
   }
-  box.value = ""; grow(); paint();
+  box.value = ""; if (MOBILE) tell("sent", {}); grow(); paint();
 }
 function grow() { box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight, window.innerHeight * 0.4) + "px"; }
 $("f").addEventListener("submit", (e) => { e.preventDefault(); submit(); });
@@ -837,8 +840,9 @@ function micWarning(text) {
   paintTalk();
 }
 function discardSpeech() {
-  if (!HOLON.desktop) return;
+  if (!HOLON.desktop && !MOBILE) return;
   const old = speech;
+  if (MOBILE && old && old.device) hear("cancel",old).catch(() => {});
   speech = null;
   if (old) old.controller.abort();
   letGo(true);
@@ -849,12 +853,12 @@ function stopTurn() {
   discardSpeech();
   tell("stop", {});
   if (S.busy && ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "cancel", job: S.job }));
-  if (HOLON.desktop) for (const id of [...S.asks.keys()]) answer(id, false);
+  if (HOLON.desktop || MOBILE) for (const id of [...S.asks.keys()]) answer(id, false);
 }
 async function talkStart() {
   if (V.state !== "idle") return;
   voiceStatus("");
-  const take = speech = HOLON.desktop ? { controller: new AbortController(), draft: box.value,
+  const take = speech = (HOLON.desktop || MOBILE) ? { id: Date.now()+"-"+Math.random(), job:S.job, controller: new AbortController(), draft: box.value,
     latched: V.held === "latch", busy: S.busy, session: talkingIn, linked: S.link } : null;
   if (!V.ears.available) {
     await hearCheck();
@@ -863,7 +867,7 @@ async function talkStart() {
     if (!V.held) return;
   }
   if (take && window.holon.systemMic && window.holon.systemMic.enabled()) return window.holon.systemMic.start(take);
-  if (V.ears.how === "device") { deviceStart(); return; }
+  if (V.ears.how === "device") { deviceStart(take); return; }
   if (!navigator.mediaDevices || !window.MediaRecorder) { note("this browser cannot record sound", "warn"); paint(); return; }
   V.state = "arming"; paint();
   let stream;
@@ -911,29 +915,35 @@ async function talkStart() {
 // Where the machine itself turns speech into words (a phone's own recognition), there
 // is no recording to make here: the page says when to listen and when to stop, and is
 // given the words. The act is the same — hold, speak, let go.
-async function hear(what) {
-  const r = await fetch("/hear", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ do: what }) });
+async function hear(what, take) {
+  const r = await fetch("/hear", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ do: what, id: take && take.id }) });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || "the deck's ears are not answering");
   return d;
 }
-async function deviceStart() {
+async function deviceStart(take) {
+  if (take) take.device = true;
   V.state = "arming"; paint();
-  try { await hear("start"); }
-  catch (err) { V.state = "idle"; note(String((err && err.message) || err), "warn"); hearCheck(); paint(); return; }
-  if (!V.held) { hear("cancel").catch(() => {}); V.state = "idle"; paint(); return; }     // let go before it was listening
+  try { await hear("start",take); }
+  catch (err) { if (take !== speech) return; V.state = "idle"; note(String((err && err.message) || err), "warn"); hearCheck(); paint(); return; }
+  if (take !== speech) { hear("cancel",take).catch(() => {}); return; }
+  if (!V.held) { hear("cancel",take).catch(() => {}); V.state = "idle"; paint(); return; }     // let go before it was listening
   V.device = true; V.t0 = performance.now(); V.state = "recording";
   V.cap = setTimeout(() => { V.held = false; talkStop(false); }, TALK_MAX);
   note(""); paint();
 }
 async function deviceStop(discard) {
+  const take = speech;
+  if (take) take.released = performance.now();
   const keep = !discard && performance.now() - V.t0 >= TALK_MIN;
   V.device = false;
   V.state = keep ? "transcribing" : "idle"; paint();
   try {
-    const d = await hear(keep ? "stop" : "cancel");
-    if (keep) heard(typeof d.text === "string" ? d.text : "");
+    const d = await hear(keep ? "stop" : "cancel",take);
+    if (take !== speech) return;
+    if (keep && (!take || (take.session === talkingIn && take.draft === box.value))) heard(typeof d.text === "string" ? d.text : "", take);
   } catch (err) {
+    if (take !== speech) return;
     note(String((err && err.message) || err), "warn");
     hearCheck();
   }
@@ -943,7 +953,7 @@ function talkStop(discard) {
   clearTimeout(V.cap);
   if (HOLON.desktop && window.holon.systemMic && window.holon.systemMic.stop(discard)) return;
   if (V.state !== "recording") {
-    if (HOLON.desktop && !discard && V.state === "arming") {
+    if ((HOLON.desktop || MOBILE) && !discard && V.state === "arming") {
       // A permission prompt may consume the release. Never send a later
       // recording from this request, even if the next hold has begun.
       discardSpeech();
@@ -990,17 +1000,18 @@ async function finishSpeech(take, makeWav) {
   V.state = "idle"; paint();
 }
 function heard(text, take) {
-  if (take) tell("transcript", {});
+
   if (!text) {
     if (take) micWarning(take.macID ? "Sound detected but no words recognized. Try a full sentence closer to the Mac microphone."
       : "heard nothing — check the microphone input or try unprocessed input in Work");
     else note("heard nothing — keep holding while you speak");
     return;
   }
+  if (take) tell("transcript", {released:take.released});
   const have = box.value.trim();
   box.value = have ? have + " " + text : text;
   grow();
-  if (take && (take.latched || take.busy !== S.busy || have || !take.linked || S.asks.size)) {
+  if (take && (take.latched || (MOBILE && take.job !== S.job) || take.busy !== S.busy || have || !take.linked || S.asks.size)) {
     note("speech added to draft — review before sending");
     voiceStatus("Speech added to draft · review and press Send.");
     box.focus(); return;
@@ -1046,7 +1057,7 @@ document.addEventListener("keydown", (e) => {
   if (V.grab) { grabDown(e); return; }
   if (e.code === "Escape" && !e.repeat) {
     const now = Date.now();
-    if (now - escapedAt < 700 && (HOLON.desktop || S.busy)) { stopTurn(); escapedAt = 0; }
+    if (now - escapedAt < 700 && (HOLON.desktop || MOBILE || S.busy)) { stopTurn(); escapedAt = 0; }
     else escapedAt = now;
   }
   const b = V.set.ptt;
@@ -1077,7 +1088,7 @@ document.addEventListener("keyup", (e) => {
 // If the window loses focus the release would never be seen. Nothing ships
 // without a release this page saw: drop what was recorded.
 window.addEventListener("blur", () => {
-  if (HOLON.desktop) {
+  if (HOLON.desktop || MOBILE) {
     const interrupted = V.state !== "idle";
     discardSpeech();
     if (interrupted) micWarning("Recording cancelled when focus changed. Return to Holon and hold again.");

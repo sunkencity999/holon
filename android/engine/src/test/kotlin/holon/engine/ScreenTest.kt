@@ -185,16 +185,17 @@ class ScreenTest {
             fake.say(chat, screen("a1", """{"action":"see"}"""), screen("a2", """{"action":"tap","on":"Send"}"""), Answer(Openai.words("Sent.")))
             w.connect().say("send it")
             val ask = w.await("confirm_request")!!
-            assertEquals("a2_c1", ask["id"].str())
+            val decision = ask["id"].str()!!
+            assertTrue(decision != "a2_c1")
             assertEquals("""this presses "Send" in Messages""", ask["summary"].str())
             assertTrue(engine.harness.asking())
             assertTrue(hands.did.isEmpty(), "nothing is pressed while the person is asked")
-            assertTrue(engine.harness.answer("a2_c1", true), "answered away from the page")
+            assertTrue(engine.harness.answer(decision, true), "answered away from the page")
             assertEquals(true, w.await("confirm_resolved")!!["approved"].bool(), "and the page is told, so its card closes")
             w.turn()
             assertEquals(listOf("click Send"), hands.did.toList())
-            assertEquals(listOf("""asked a2_c1 0: this presses "Send" in Messages""", "settled a2_c1"), elsewhere)
-            assertFalse(engine.harness.answer("a2_c1", true), "nothing by that name waits any more")
+            assertEquals(listOf("""asked $decision 0: this presses "Send" in Messages""", "settled $decision"), elsewhere)
+            assertFalse(engine.harness.answer(decision, true), "nothing by that name waits any more")
 
             // A no: nothing is pressed, and the mind is told not to find another way.
             hands.did.clear()
@@ -210,7 +211,7 @@ class ScreenTest {
         }
     }
 
-    @Test fun `set to pause, a step is shown for a moment and goes ahead - unless it is stopped, or nobody can see it`() {
+    @Test fun `sensitive steps require a person even with pause selected`() {
         var watching = true
         val hands = FakeHands(messages(typed = "On my way"))
         deck("pause", hands, watching = { watching }) { engine, w, fake, _ ->
@@ -219,8 +220,9 @@ class ScreenTest {
             fake.say(chat, screen("p0", """{"action":"see"}"""), screen("p1", """{"action":"tap","on":"Send"}"""), Answer(Openai.words("Sent.")))
             w.connect().say("send it")
             val ask = w.await("confirm_request")!!
-            assertEquals(1L, ask["pause"].long(), "the page is told it is a count, not a question")
-            assertEquals(true, w.await("confirm_resolved")!!["approved"].bool(), "nobody stopped it")
+            assertNull(ask["pause"])
+            w.send(json("type" to "confirm", "id" to ask["id"], "approved" to true))
+            assertEquals(true, w.await("confirm_resolved")!!["approved"].bool(), "explicit yes")
             w.turn()
             assertEquals(listOf("click Send"), hands.did.toList())
 
@@ -404,8 +406,8 @@ class ScreenTest {
             assertTrue(ask["summary"].str()!!.contains("Yes, 6 works"), ask["summary"].str())
             assertTrue(notices.did.isEmpty())
             w.send(json("type" to "confirm", "id" to ask["id"].str(), "approved" to true))
-            assertTrue(w.await("tool_result")!!["output"].str()!!.startsWith("Sent, in Messages"))
-            w.send(json("type" to "confirm", "id" to w.await("confirm_request")!!["id"].str(), "approved" to true))
+            assertTrue(w.await("tool_result")!!["output"].str()!!.startsWith("Handed off, in Messages"))
+            // Invalid buttons fail before a decision is presented.
             assertTrue(w.await("tool_result")!!["output"].str()!!.startsWith("Error: that notification has no button called \"Archive\". It has: Mark as read"))
             assertEquals("Cleared.", w.await("tool_result")!!["output"].str())
             w.turn()

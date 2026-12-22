@@ -1,0 +1,42 @@
+/* Android work surface. The composer and Stop stay outside the scrolling details. */
+#mobile-tools,#mobile-status,#mobile-work,#review {box-sizing:border-box;font:14px/1.45 system-ui,sans-serif;letter-spacing:normal}
+#mobile-tools,#mobile-status {width:100%;max-width:46rem;flex-shrink:0}
+#mobile-tools {display:flex;gap:4px;padding:4px 0;align-items:center}
+#mobile-tools button,#mobile-work button,#mobile-work input,#mobile-work select,#mobile-work textarea {font:inherit;color:#d8e8ff;background:#10182a;border:1px solid #344763;min-height:48px;border-radius:7px;padding:8px 11px;max-width:100%;text-transform:none;letter-spacing:normal;box-sizing:border-box}
+#mobile-tools button {font-size:13px;font-weight:600;padding:4px;flex:1;min-width:48px}
+#mobile-tools button[aria-pressed=true],#mobile-work .primary {background:#49eae6;color:#00171d;border-color:#49eae6;font-weight:650}
+#mobile-tools button:disabled,#mobile-work button:disabled {opacity:.55}
+#mobile-tools #mobile-stop,#mobile-work .danger {border-color:#ff7968;color:#ffc6bd;background:#381b25}
+#mobile-status {color:#95c8dd;font:12px/1.4 monospace;max-height:3.1em;overflow:auto;overflow-wrap:anywhere}
+#mobile-work {position:fixed;inset:0;z-index:130;overflow:auto;background:#03060bbd;display:flex;align-items:flex-end;justify-content:center}
+#mobile-work>div {width:min(100%,590px);max-height:94%;display:flex;flex-direction:column;border:1px solid #335474;border-radius:18px 18px 0 0;background:#080f1c;color:#e2eeff;box-shadow:0 0 70px #000c}
+#mobile-work .mHead,#mobile-work .mActions {display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#mobile-work .mHead {padding:10px 16px;flex:none;border-bottom:1px solid #233855}
+#mobile-work h2 {margin:0 auto 0 0;font:bold 18px/1.3 system-ui,sans-serif}
+#mBody {padding:0 18px 24px;overflow:auto;overflow-wrap:anywhere;white-space:pre-line}
+#mobile-work h3 {font:600 12px/1.4 monospace;color:#55ece8;letter-spacing:.11em;text-transform:uppercase;margin:21px 0 8px}
+#mobile-work p {margin:9px 0;color:#b6c7dc}
+#mobile-work input,#mobile-work select,#mobile-work textarea {display:block;width:100%;margin:5px 0 10px;font-size:16px}
+#mobile-work label {display:block;margin-top:12px}
+#mobile-work button:focus-visible,#mobile-tools button:focus-visible {outline:2px solid #ffbf68}
+#mobile-work [role=alert] {color:#ffc878}
+#mobile-work [hidden],#mobile-work[hidden],#mobile-tools [hidden],#mobile-status:empty {display:none!important}
+#review {position:fixed;z-index:120;bottom:min(32vh,160px);width:calc(100% - 24px);max-width:530px;left:50%;transform:translateX(-50%);pointer-events:none}
+#review .ask {background:#0a111f;color:#edf4ff;display:flex;flex-direction:column;box-shadow:0 6px 40px #000b;margin:0;width:100%;max-width:none;max-height:60vh;padding:15px 12px 10px;pointer-events:auto;box-sizing:border-box}
+#review .ask h2,#review .ask .what {margin:3px 0;flex:none}
+#review .ask dl {overflow:auto;min-height:0;overflow-wrap:anywhere;margin:6px 0}
+#review .choices {display:flex;gap:10px;flex:none}
+#review .choices button {min-height:48px;flex:1;padding:4px;margin:0;font-size:14px;letter-spacing:.02em}
+#review .choices button:before {display:none}
+@media(max-height:480px){#review{bottom:120px}#review .ask{max-height:calc(100vh - 127px);padding:8px}#mobile-tools{padding:0}#mobile-status{max-height:1.45em}}
+@media(min-width:900px){#mobile-work{justify-content:flex-end;align-items:stretch}#mobile-work>div{max-height:100%;border-radius:0;width:445px}}
+@media(prefers-reduced-motion:reduce){body * {animation:none!important;transition:none!important}}
+@media(max-height:395px){body.typing #mobile-tools:not(.active){display:none} body.typing #mobile-tools.active {position:fixed;top:3px;right:8px;z-index:125;width:auto}body.typing #mobile-tools.active button:not(#mobile-stop){display:none}}
+@media(max-width:62rem) and (min-height:30.01rem) and (max-height:42rem) {
+  body:not(.typing)[data-theme="yako"] .yk-stage {min-height:5.25rem}
+  body:not(.typing)[data-theme="yako"] #yk {grid-template-rows:auto minmax(min-content,27vh) minmax(0,1fr) auto}
+  body[data-theme="yako"] #talkhint:not(.warn):not(.live) {display:none}
+  body[data-theme="yako"] form {padding-top:.24rem}
+  #mobile-status {max-height:1.45em}
+}
+@media(max-width:360px){#mobile-tools.active button:disabled{display:none}}

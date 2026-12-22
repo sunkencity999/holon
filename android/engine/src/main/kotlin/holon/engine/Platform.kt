@@ -45,6 +45,9 @@ interface Platform {
 
     /** Can the person see what the deck is about to do, just now? A step is only ever let go ahead unanswered where they can. */
     fun watched(): Boolean = true
+    fun supervised(): Boolean = true
+    fun nativeControl(): Boolean = false
+    fun unlocked(): Boolean = true
 
     /** What the person has allowed, and what they could. Empty where nothing is asked. */
     fun permissions(): List<Permission> = emptyList()
@@ -73,6 +76,10 @@ interface Listener {
 
     /** Open the microphone. Throws [Refused] with a sentence when it cannot. */
     fun start()
+    fun start(utterance: String) = start()
+    val strictOffline: Boolean get() = false
+    val hasOnDevice: Boolean get() = false
+    fun offline(enabled: Boolean) { throw Refused("On-device recognition unavailable.") }
 
     /** Close it and give the words (blocking, a few seconds at most). */
     fun stop(): String

@@ -235,7 +235,7 @@
     const st = K.st, p = st.presence, id = K.id || {};
     document.body.style.setProperty("--yk-p", HUE[p] || HUE.offline);
     paintWord(false);
-    en.textContent = HOLON.desktop && p === "listening" ? "ready · mic closed" : p;
+    en.textContent = (HOLON.desktop || HOLON.android) && p === "listening" ? (HOLON.android && document.body.hasAttribute("data-unwired") ? "set up" : "ready · mic closed") : p;
     for (const name in lamps) lamps[name].classList.toggle("on", name === p);
     const key = $("bind").textContent;
     sub.textContent = st.grabbing ? "キー選択 · press the key to talk with"

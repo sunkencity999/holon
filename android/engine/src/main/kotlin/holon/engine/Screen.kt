@@ -56,10 +56,11 @@ class UiNode(
 }
 
 /** The screen at one moment: which app is in front, and what it shows. */
-class UiScreen(
+class UiScreen @JvmOverloads constructor(
     val app: String, val pkg: String, val title: String, val width: Int, val height: Int, val nodes: List<UiNode>,
     val own: Boolean = false,           // the deck's own window is what is in front
     val keyboard: Boolean = false,
+    val window: String = "",
 )
 
 /** The deck's hands, as a device gives them. */
@@ -124,7 +125,7 @@ class Outline(val screen: UiScreen, val items: List<Item>, val more: Int) {
         }
     }
 
-    val place: String get() = screen.pkg + "|" + screen.title
+    val place: String get() = screen.pkg + "|" + screen.title + "|" + screen.window
     val head: String get() = "Screen: " + screen.app + (if (screen.title.isNotBlank() && screen.title != screen.app) " — " + screen.title else "") +
         (if (screen.keyboard) "  (the keyboard is up)" else "")
 
@@ -145,10 +146,16 @@ class Outline(val screen: UiScreen, val items: List<Item>, val more: Int) {
         val w = want.lowercase()
         if (w.isEmpty()) return null
         val pool = items.filter { role == null || it.role == role }.sortedBy { if (it.n > 0) 0 else 1 }
-        return pool.firstOrNull { it.label.lowercase() == w }
-            ?: pool.firstOrNull { it.label.lowercase().startsWith(w) }
-            ?: pool.firstOrNull { it.label.lowercase().contains(w) }
-            ?: pool.firstOrNull { it.node.hint.lowercase().contains(w) }
+        fun unique(test: (Item) -> Boolean): Item? {
+            val candidates = pool.filter(test)
+            val best = candidates.filter { it.n > 0 }.ifEmpty { candidates }
+            if (best.size > 1) throw Refused("Several targets match. Inspect again and choose a unique number.")
+            return best.singleOrNull()
+        }
+        return unique { it.label.lowercase() == w }
+            ?: unique { it.label.lowercase().startsWith(w) }
+            ?: unique { it.label.lowercase().contains(w) }
+            ?: unique { it.node.hint.lowercase().contains(w) }
     }
 
     /** What is under a point: the smallest thing there that can be pressed, else the smallest thing there at all. */
@@ -388,7 +395,14 @@ fun screenTool(hands: Hands): Tool {
         }
 
         private fun after(done: String, before: Outline?, mine: Eyes, ctx: ToolContext, full: Boolean): String {
+            if (ctx.abort.on) return "Stopped. Check the last effect."
             val now = settled(mine, ctx.abort)
+            if (ctx.step) {
+                if (ctx.scope == null || ctx.scope != now.place) {
+                    mine.last = null
+                    return "Handed off. Select the new window with see before continuing."
+                }
+            }
             if (!full) return done
             val changed = before?.let { Outline.changes(it, now) }
             return done + "\n" + (changed?.also { mine.shown = now.place } ?: told(now, mine))
@@ -409,25 +423,50 @@ fun screenTool(hands: Hands): Tool {
         private fun hold(what: String, ctx: ToolContext) {
             if (hands.taken()) throw Refused("the person touched the screen, so the deck's hands are off it for the rest of this turn. " +
                 "Do not try again: say what was done so far, and ask before going on")
-            if (ctx.abort.on) throw Refused("stopped by the person before $what")
+            ctx.check()
         }
 
         private fun show(box: Box, ctx: ToolContext) {
             if (ctx.paceMs <= 0) return
             hands.mark(box, "", ctx.paceMs + 250)
             ctx.abort.sleep(ctx.paceMs)
+            hold("dispatch",ctx)
         }
+
+        private fun matches(old: Outline, fresh: Outline): Boolean =
+            old.place == fresh.place && old.screen.keyboard == fresh.screen.keyboard && old.screen.width == fresh.screen.width && old.screen.height == fresh.screen.height &&
+                old.items.size == fresh.items.size && old.items.indices.all { i ->
+                    val a = old.items[i]; val b = fresh.items[i]
+                    a.key == b.key && a.depth == b.depth && a.node.value == b.node.value &&
+                        a.node.flags == b.node.flags && a.node.box.toString() == b.node.box.toString()
+                }
 
         private fun step(args: JsonObject, ctx: ToolContext, mine: Eyes, full: Boolean, chained: Boolean = false): String {
             val action = args["action"].str() ?: throw Refused("action is what to do: see, open, tap, type, scroll, press, wait, read, point or run")
             val does = action in acting
             if (does) hold(action, ctx)
+            val previous = mine.last
+            if (ctx.step && action in setOf("press","swipe","long_press","wait"))
+                throw Refused("Step is limited to one named window. Use a named control or act manually.")
+            if (ctx.step && action == "open") {
+                if (ctx.scope != null || !ctx.confirm("Open the named app and inspect its controls?"))
+                    throw Refused("Start a fresh Step job to select a different app.")
+            }
 
             // Where the deck is, before anything is done there: a fresh look, every time.
             var before: Outline? = null
             if (action != "open" && action != "wait") {
                 before = look(mine, ctx.abort)
                 val screen = before.screen
+                if (ctx.step) {
+                    if (screen.own || Care.guarded(screen)) throw Refused("Choose an ordinary app for Step.")
+                    if (ctx.scope == null) {
+                        if (!ctx.confirm("Inspect only ${screen.app} · ${screen.title.take(80)} in this job?")) throw Refused("Window not selected.")
+                        ctx.scope = before.place
+                    }
+                    if (ctx.scope != before.place) throw Refused("The selected window has changed. Start a new job.")
+                    if (does && (previous == null || !matches(previous,before))) throw Refused("The target changed. Inspect again.")
+                }
                 if (does && action != "press" && screen.own)
                     throw Refused("the deck's own window is in front, and the deck does not operate itself. Open the app you mean first (action open)")
                 // An app that guards something is asked about once a turn, looking included.
@@ -441,6 +480,12 @@ fun screenTool(hands: Hands): Tool {
                     throw Refused("the screen is not where it was when you last looked, so nothing was done. This is what it shows now:\n" + told(before, mine))
             }
 
+            fun recheck() {
+                hold(action,ctx)
+                if (before != null && !matches(before, Outline.of(hands.look(), Refs())))
+                    throw Refused("Target changed before dispatch. Review again.")
+                hold(action,ctx)
+            }
             when (action) {
                 "see" -> return told(before!!, mine) + (if (before.screen.own) "\n(This is the deck's own window. Open an app to operate it.)" else "")
                 "read" -> {
@@ -477,12 +522,14 @@ fun screenTool(hands: Hands): Tool {
                 }
                 "open" -> {
                     val name = (args["app"].str() ?: args["on"].str() ?: args["text"].str())?.trim()?.takeIf { it.isNotEmpty() } ?: throw Refused("open needs the app's name (app)")
+                    hold(action,ctx)
                     val opened = hands.open(name)
                     return after("Opened $opened.", null, mine, ctx, full)
                 }
                 "press" -> {
                     val key = args["key"].str()?.trim()?.lowercase() ?: throw Refused("press needs a button (key): " + hands.keys.joinToString(", "))
                     if (key !in hands.keys) throw Refused("this device has no button called $key. It has: " + hands.keys.joinToString(", "))
+                    recheck()
                     if (!hands.press(key)) throw Refused("the device would not press $key")
                     return after("Pressed $key.", before, mine, ctx, full)
                 }
@@ -491,17 +538,19 @@ fun screenTool(hands: Hands): Tool {
                     val x = args["x"].int(); val y = args["y"].int()
                     val named = find(args, mine)
                     if (named == null && (x == null || y == null)) throw Refused("$action needs the thing to press (on), or a point (x, y)")
+                    if (ctx.step && named == null) throw Refused("Select a named control for Step.")
                     val item = named ?: before!!.at(x!!, y!!)
                     if (item != null) {
                         if (item.node.has(UiNode.DISABLED)) throw Refused("\"${item.label}\" is disabled just now and cannot be pressed")
-                        Care.pressing(item, before!!)?.let { why -> if (!ctx.confirm(why)) throw Refused("the person did not approve pressing \"${item.label}\", so it was not pressed. Do not try it another way") }
+                        (Care.pressing(item, before!!) ?: if (ctx.step) "Press ${item.label.take(100)} in ${before.screen.app} once?" else null)?.let { why -> if (!ctx.confirm(why)) throw Refused("the person did not approve pressing \"${item.label}\", so it was not pressed. Do not try it another way") }
                         hold(action, ctx)
                         show(item.node.box, ctx)
                     }
                     val name = item?.let { (if (it.n > 0) "[${it.n}] " else "") + it.role + " \"" + it.label + "\"" } ?: "the point $x, $y"
                     // A named thing by its own action where it has one; otherwise a finger where it is.
                     val ms = if (long) 650L else 60L
-                    val done = if (named != null) (named.n > 0 && hands.act(named.node, if (long) "long_click" else "click")) || hands.touch(listOf(named.node.box.x to named.node.box.y), ms)
+                    recheck()
+                    val done = if (named != null) (named.n > 0 && hands.act(named.node, if (long) "long_click" else "click"))
                         else hands.touch(listOf(x!! to y!!), ms)
                     if (!done) throw Refused("the device would not press $name")
                     return after((if (long) "Pressed and held " else "Tapped ") + name + ".", before, mine, ctx, full)
@@ -514,13 +563,19 @@ fun screenTool(hands: Hands): Tool {
                         ?: before!!.items.singleOrNull { it.node.editable }
                         ?: throw Refused("nothing has the keyboard. Name the field to type into (on), or tap it first")
                     if (!item.node.editable) throw Refused("\"${item.label}\" is not something that can be typed into")
-                    Care.typing(item, before!!, enter)?.let { why -> if (!ctx.confirm(why)) throw Refused("the person did not approve this, so nothing was typed. Do not try it another way") }
+                    if (item.node.has(UiNode.PASSWORD)) throw Refused("Enter credentials yourself.")
+                    if (ctx.step && enter) throw Refused("Use a separate reviewed action to submit.")
+                    (Care.typing(item, before!!, enter) ?: if (ctx.step) "Replace ${item.label.take(60)} in ${before.screen.app} with ${words.take(160)}?" else null)?.let { why -> if (!ctx.confirm(why)) throw Refused("the person did not approve this, so nothing was typed. Do not try it another way") }
                     hold(action, ctx)
                     show(item.node.box, ctx)
+                    recheck()
                     if (!hands.act(item.node, "set_text", words)) throw Refused("the device would not type into \"${item.label}\"")
                     var done = "Typed into [${item.n}] \"${item.label}\"."
                     if (enter) {
                         ctx.abort.sleep(150)
+                        hold("Enter",ctx)
+                        if (Outline.of(hands.look(),Refs()).place != before.place) throw Refused("Window changed before Enter.")
+                        hold("Enter",ctx)
                         done += if (hands.act(item.node, "enter")) " Pressed enter." else " This device has no enter to press here: press the app's own send or search button."
                     }
                     return after(done, before, mine, ctx, full)
@@ -534,8 +589,12 @@ fun screenTool(hands: Hands): Tool {
                         ?: named?.let { n -> lists.filter { it.node.box.holds(n.node.box.x, n.node.box.y) }.minByOrNull { it.node.box.area } }
                         ?: lists.maxByOrNull { it.node.box.area }
                     val forward = direction == "down" || direction == "right"
+                    if (ctx.step && !ctx.confirm("Scroll $direction in ${before.screen.app}?")) throw Refused("Scroll denied.")
+                    recheck()
                     val done = target != null && (direction == "down" || direction == "up") && hands.act(target.node, if (forward) "scroll_forward" else "scroll_backward")
                     if (!done) {
+                        if (ctx.step) throw Refused("The selected list cannot scroll.")
+                        recheck()
                         val box = target?.node?.box ?: Box(0, 0, before.screen.width, before.screen.height)
                         val (from, to) = when (direction) {
                             "down" -> (box.x to box.top + (box.bottom - box.top) * 3 / 4) to (box.x to box.top + (box.bottom - box.top) / 4)
@@ -550,6 +609,7 @@ fun screenTool(hands: Hands): Tool {
                 "swipe" -> {
                     val x = args["x"].int(); val y = args["y"].int(); val x2 = args["x2"].int(); val y2 = args["y2"].int()
                     if (x == null || y == null || x2 == null || y2 == null) throw Refused("swipe needs where the stroke begins (x, y) and ends (x2, y2)")
+                    recheck()
                     if (!hands.touch(listOf(x to y, x2 to y2), 320)) throw Refused("the device would not make that stroke")
                     return after("Swiped from $x, $y to $x2, $y2.", before, mine, ctx, full)
                 }
@@ -620,7 +680,10 @@ fun noticesTool(notices: Notices): Tool {
         private fun one(args: JsonObject, session: String): Notice {
             val n = args["n"].int() ?: throw Refused("n is which notification: its number in the last list")
             val list = lists[session] ?: throw Refused("list them first (action list): a notification is named by its number there")
-            return list.getOrNull(n - 1) ?: throw Refused("the last list has no number $n")
+            val previous = list.getOrNull(n - 1) ?: throw Refused("the last list has no number $n")
+            return notices.showing().singleOrNull { it.key == previous.key && it.at == previous.at && it.app == previous.app &&
+                it.title == previous.title && it.text == previous.text && it.buttons == previous.buttons && it.answerable == previous.answerable }
+                ?: throw Refused("Notification changed. List it again before acting.")
         }
 
         override fun risk(args: JsonObject): String? = when (args["action"].str()) {
@@ -643,21 +706,30 @@ fun noticesTool(notices: Notices): Tool {
                         else -> "Came and went (these can only be read, not opened):\n" + lines(all)
                     }
                 }
-                "open" -> { val n = one(args, ctx.session); if (notices.open(n.key)) "Opened ${n.app} from its notification." else "Error: that notification could not be opened (it may have gone, or Android did not let the deck open an app from behind)" }
+                "open" -> { val n = one(args, ctx.session); ctx.check(); if (notices.open(n.key)) "Opened ${n.app} from its notification." else "Error: that notification could not be opened (it may have gone, or Android did not let the deck open an app from behind)" }
                 "dismiss" -> if (args["all"].bool() == true) {
-                    val cleared = notices.showing().filter { !it.ongoing }.count { notices.dismiss(it.key) }
+                    if (ctx.step) throw Refused("In Step, dismiss one reviewed notification at a time.")
+                    val cleared = notices.showing().filter { !it.ongoing }.count { ctx.check(); notices.dismiss(it.key) }
                     "Cleared $cleared notifications."
-                } else { val n = one(args, ctx.session); if (notices.dismiss(n.key)) "Cleared." else "Error: that notification cannot be cleared (it is one an app keeps up)" }
+                } else { val n = one(args, ctx.session); ctx.check(); if (notices.dismiss(n.key)) "Cleared." else "Error: that notification cannot be cleared (it is one an app keeps up)" }
                 "reply" -> {
                     val n = one(args, ctx.session)
                     val words = args["text"].str()?.takeIf { it.isNotBlank() } ?: throw Refused("text is the answer to send")
                     if (!n.answerable) throw Refused("that notification takes no answer. Open the app instead")
-                    if (notices.answer(n.key, words)) "Sent, in ${n.app}, to \"${n.title.take(60)}\"." else "Error: the answer could not be sent (the notification may have gone)"
+                    ctx.check()
+                    if (!ctx.confirm("Reply once in "+n.app+" to "+n.title.take(100)+" with "+words.take(240)+"?"))
+                        throw Refused("The person did not approve this reply.")
+                    one(args,ctx.session)
+                    ctx.check()
+                    if (notices.answer(n.key, words)) "Handed off, in ${n.app}, to \"${n.title.take(60)}\"." else "Error: the answer could not be sent (the notification may have gone)"
                 }
                 "press" -> {
                     val n = one(args, ctx.session)
                     val button = args["button"].str()?.trim()?.takeIf { it.isNotEmpty() } ?: throw Refused("button is which of its buttons: " + n.buttons.joinToString(", "))
                     val real = n.buttons.firstOrNull { it.equals(button, ignoreCase = true) } ?: throw Refused("that notification has no button called \"$button\". It has: " + n.buttons.joinToString(", ").ifEmpty { "none" })
+                    if (!ctx.confirm("Press "+real+" on "+n.app+" · "+n.title.take(100)+"?")) throw Refused("The person did not approve this action.")
+                    one(args,ctx.session)
+                    ctx.check()
                     if (notices.press(n.key, real)) "Pressed \"$real\"." else "Error: the button could not be pressed (the notification may have gone)"
                 }
                 else -> throw Refused("action is list, recent, open, dismiss, reply or press")

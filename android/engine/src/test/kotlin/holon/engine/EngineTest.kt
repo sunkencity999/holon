@@ -26,6 +26,44 @@ class EngineTest {
     }
 
     private val chat = "/v1/chat/completions"
+    @Test fun privateGuideIsStatelessAndCannotCallTools() = deck("no-tools") { engine,w,fake ->
+        engine.memory.save("old fact","private description","secret")
+        fake.say(chat,Answer(Openai.call("x","memory_delete","""{"name":"old fact"}""")))
+        val id="a".repeat(32)
+        w.connect()
+        w.send(json("type" to "holon_start","id" to id,"mode" to "guide","private" to true,"content" to "help"))
+        w.turn()
+        val post=fake.posts(chat).single().json!!
+        assertTrue(post["tools"].arr().isNullOrEmpty())
+        assertFalse(post.compact().contains("private description"))
+        assertNotNull(engine.memory.get("old fact"))
+        assertTrue(engine.sessions.read(Sessions.FIRST).isEmpty())
+        w.send(json("type" to "holon_start","id" to id,"mode" to "pre","content" to "again"))
+        assertNotNull(w.await("error"))
+        assertEquals(1,fake.posts(chat).size)
+    }
+
+    @Test fun stepGrantsAreScopedAndCannotBeReused() = deck("step-grants") { engine,w,fake ->
+        engine.config.confirm="never"
+        val call=Answer(Openai.call("repeat","memory_save","""{"name":"test","description":"test","content":"text"}"""))
+        fake.say(chat,call,Answer(Openai.words("end")),call,Answer(Openai.words("end")))
+        w.connect()
+        var previous=""
+        for(job in listOf("a".repeat(32),"b".repeat(32))) {
+            w.send(json("type" to "holon_start","id" to job,"mode" to "step","content" to "remember"))
+            val grant=w.await("confirm_request")!!["id"].str()!!
+            assertTrue(grant !in listOf("repeat",previous))
+            w.send(json("type" to "confirm","job" to "wrong","id" to grant,"approved" to true))
+            w.send(json("type" to "confirm","job" to job,"id" to previous,"approved" to true))
+            w.send(json("type" to "confirm","job" to job,"id" to grant,"approved" to false))
+            assertEquals("skipped",w.await("tool_result")!!["status"].str())
+            w.turn()
+            assertNull(engine.memory.get("test"))
+            previous=grant
+        }
+    }
+
+
 
     // ── the page and who may ask for it ──────────────────────────────────
 
@@ -149,10 +187,10 @@ class EngineTest {
         fake.say(chat, Answer(Openai.call("d1", "memory_delete", """{"name":"old fact"}""")), Answer(Openai.words("Left alone.")))
         w.connect().say("forget the old fact")
         val ask = w.await("confirm_request")!!
-        assertEquals("d1", ask["id"].str()); assertEquals("memory_delete", ask["tool"].str())
+        assertTrue(ask["id"].str()!! != "d1"); assertEquals("memory_delete", ask["tool"].str())
         assertEquals("old fact", ask["args"]["name"].str())
         assertTrue(ask["summary"].str()!!.isNotEmpty())
-        w.send(json("type" to "confirm", "id" to "d1", "approved" to false))
+        w.send(json("type" to "confirm", "id" to ask["id"], "approved" to false))
         val result = w.await("tool_result")!!
         assertEquals("skipped", result["status"].str())
         w.turn()
@@ -161,8 +199,8 @@ class EngineTest {
 
         fake.say(chat, Answer(Openai.call("d2", "memory_delete", """{"name":"old fact"}""")), Answer(Openai.words("Gone.")))
         w.say("yes, really")
-        w.await("confirm_request")
-        w.send(json("type" to "confirm", "id" to "d2", "approved" to true))
+        val again = w.await("confirm_request")!!
+        w.send(json("type" to "confirm", "id" to again["id"], "approved" to true))
         assertEquals("done", w.await("tool_result")!!["status"].str())
         w.turn()
         assertNull(engine.memory.get("old fact"))
@@ -172,12 +210,12 @@ class EngineTest {
         engine.memory.save("x", "", "y")
         fake.say(chat, Answer(Openai.call("d1", "memory_delete", """{"name":"x"}""")), Answer(Openai.words("ok")))
         w.connect().say("forget x")
-        w.await("confirm_request")
+        val pending = w.await("confirm_request")!!
         Window(engine.port).use { late ->
             late.connect()
             assertEquals(true, late.await("turn_state")!!["busy"].bool())
-            assertEquals("d1", late.await("confirm_request")!!["id"].str())
-            late.send(json("type" to "confirm", "id" to "d1", "approved" to true))
+            assertEquals(pending["id"].str(), late.await("confirm_request")!!["id"].str())
+            late.send(json("type" to "confirm", "id" to pending["id"], "approved" to true))
             assertEquals("done", late.turn().second!!["type"].str())
         }
     }

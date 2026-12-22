@@ -33,6 +33,7 @@ import java.security.SecureRandom
 
 class Deck(private val engine: Engine) : Site {
     private val platform get() = engine.platform
+    private val peer by lazy { PairedDeck(platform) }
     private val random = SecureRandom()
 
     // ── who is asking ──
@@ -127,14 +128,15 @@ class Deck(private val engine: Engine) : Site {
         val (css, script) = PageFiles.themeParts(theme)
         if (css.isEmpty()) theme = PageFiles.PLAIN
         val config = json(
-            "ws" to "ws://$host/ws",
+            "ws" to "ws://$host/ws", "android" to true,
             // The harness is this app: its connections are a page of the deck's own.
             "pre" to json("connections" to "http://$host/connections", "here" to true),
             "session" to settings["session"], "settings" to settings, "theme" to theme,
             "themes" to PageFiles.themes.map { (name, label) -> json("name" to name, "label" to label) },
         )
         val nonce = nonce()
-        val html = fill(template, mapOf("/*HOLON_CONFIG*/null" to config.forScript(), "/*HOLON_THEME_CSS*/" to css, "/*HOLON_THEME_JS*/" to script, "__NONCE__" to nonce))
+        fun mobile(name: String) = requireNotNull(Deck::class.java.classLoader?.getResourceAsStream("holon/mobile.$name")).bufferedReader().use { it.readText() }
+        val html = fill(template, mapOf("/*HOLON_DESKTOP_JS*/" to mobile("js"), "/*HOLON_DESKTOP_CSS*/" to mobile("css"), "/*HOLON_CONFIG*/null" to config.forScript(), "/*HOLON_THEME_CSS*/" to css, "/*HOLON_THEME_JS*/" to script, "__NONCE__" to nonce))
         val csp = "default-src 'none'; script-src 'nonce-$nonce'; style-src 'unsafe-inline'; img-src 'self'; " +
             "connect-src 'self' ws://$host; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         return send(200, "text/html; charset=utf-8", html.toByteArray(), csp)
@@ -160,7 +162,7 @@ class Deck(private val engine: Engine) : Site {
         val settings = engine.settings.load()
         val nonce = nonce()
         val seen = webView(req)
-        val config = json("ws" to "ws://$host/ws", "session" to settings["session"], "state" to state(),
+        val config = json("ws" to "ws://$host/ws", "session" to settings["session"], "state" to state(), "release" to settings["ptt_release"],
             "webview" to (seen?.takeIf { it < FULL_FROM } ?: Skip), "needs" to FULL_FROM)
         val html = fill(template, mapOf("/*HOLON_STATE*/null" to config.forScript(), "__NONCE__" to nonce))
         val csp = "default-src 'none'; script-src 'unsafe-inline' 'nonce-$nonce'; style-src 'unsafe-inline'; img-src 'self'; " +
@@ -202,7 +204,7 @@ class Deck(private val engine: Engine) : Site {
     private fun voice(): JsonObject {
         val ears = engine.config.ears
         val url = ears["url"].str().orEmpty()
-        if (url.isNotEmpty()) {
+        if (url.isNotEmpty() && platform.listener()?.strictOffline != true) {
             val name = ears["name"].str() ?: ""
             return try {
                 val u = URL(url)
@@ -221,6 +223,7 @@ class Deck(private val engine: Engine) : Site {
         val ears = engine.config.ears
         val url = ears["url"].str().orEmpty()
         if (url.isEmpty()) return error(503, "this deck has no voice model by address")
+        if (platform.listener()?.strictOffline == true) return error(403,"On-device speech only")
         val wav = req.body
         if (wav.size > MAX_AUDIO) return error(413, "that is more than this deck will take in one request")
         if (wav.size < 44 || String(wav, 0, 4, Charsets.ISO_8859_1) != "RIFF" || String(wav, 8, 4, Charsets.ISO_8859_1) != "WAVE")
@@ -234,14 +237,35 @@ class Deck(private val engine: Engine) : Site {
         }
     }
 
-    private fun hear(req: Request): Response {
+    private var hearing: String? = null
+    private val retired = LinkedHashSet<String>()
+    @Synchronized private fun hear(req: Request): Response {
         val listener = platform.listener() ?: return error(503, "this deck has no ears")
-        val what = try { body(req)["do"].str() } catch (e: Refused) { return error(400, e.message ?: "bad request") }
+        val request = try { body(req) } catch (e: Refused) { return error(400, e.message ?: "bad request") }
         return try {
+            val id = request["id"].str()?.take(80) ?: "legacy"
+            val what = request["do"].str()
+            if (what == "cancel" && id != "legacy") {
+                retired.add(id)
+                if (retired.size > 128) retired.remove(retired.first())
+            }
             when (what) {
-                "start" -> { listener.unavailable()?.let { return error(503, it) }; listener.start(); reply(200, json("hearing" to true)) }
-                "stop" -> reply(200, json("text" to Ears.clean(listener.stop())))
-                "cancel" -> { listener.cancel(); reply(200, json("hearing" to false)) }
+                "start" -> {
+                    if (id in retired) return error(409, "recording cancelled")
+                    listener.unavailable()?.let { return error(503, it) }
+                    listener.start(id)
+                    hearing = id
+                    reply(200, json("hearing" to true))
+                }
+                "stop" -> {
+                    if (hearing != id) return reply(200, json("text" to ""))
+                    hearing = null
+                    reply(200, json("text" to Ears.clean(listener.stop())))
+                }
+                "cancel" -> {
+                    if (hearing == id) { listener.cancel(); hearing = null }
+                    reply(200, json("hearing" to false))
+                }
                 else -> error(400, "do is start, stop or cancel")
             }
         } catch (e: Refused) {
@@ -272,7 +296,7 @@ class Deck(private val engine: Engine) : Site {
         val off = engine.config.toolsOff
         val settings = engine.settings.load()
         return json(
-            "version" to platform.version,
+            "version" to platform.version, "receipts" to engine.receipts.recent(),
             "name" to engine.config.name,
             "mind" to cfg.toJson().with("has_key" to platform.secrets.has(Config.KEY_MIND), "configured" to cfg.configured),
             "kinds" to MindConfig.TYPES.filter { it != "local" || platform.localMind() != null },
@@ -280,6 +304,7 @@ class Deck(private val engine: Engine) : Site {
                 "context_from" to seen.contextFrom, "error" to seen.error, "at" to seen.at),
             "local" to (platform.localMind()?.status() ?: JsonNull),
             "ears" to engine.config.ears.with("has_key" to platform.secrets.has(Config.KEY_EARS), "now" to voice(),
+                "offline" to (platform.listener()?.strictOffline == true), "onDevice" to (platform.listener()?.hasOnDevice == true),
                 "device" to (platform.listener()?.let { json("name" to it.name, "unavailable" to (it.unavailable() ?: Skip)) } ?: JsonNull)),
             "search" to json("has_key" to platform.secrets.has(Config.KEY_SEARCH), "browser" to (platform.renderer() != null)),
             "confirm" to engine.config.confirm,
@@ -333,6 +358,39 @@ class Deck(private val engine: Engine) : Site {
                 o["name"].str()?.let { engine.config.name = it }
                 o["tools_off"].arr()?.let { list -> engine.config.toolsOff = list.mapNotNull { it.str() }.filter { n -> engine.allTools().any { it.name == n } }.toSet() }
                 key(o, "search_key", Config.KEY_SEARCH)
+            }
+            "POST /api/peer" -> return reply(200,peer.request(body(req)))
+            "POST /api/speech" -> {
+                val listener = platform.listener() ?: throw Refused("No recognizer")
+                listener.offline(body(req)["route"].str() == "local")
+            }
+            "POST /api/practice" -> {
+                val sample = FieldLog.practice()
+                val copy = sample.output.copyOf()
+                val ok = sample.verify(sample.source,copy) && !sample.verify(copy,copy)
+                return reply(200, json("verified" to ok, "row" to sample.row, "count" to sample.prior+1))
+            }
+            "POST /api/recall" -> {
+                val term = body(req)["query"].str().orEmpty().trim().take(120)
+                if (term.isEmpty()) throw Refused("Enter a search term.")
+                val results = engine.memory.all().filter { (it.name+" "+it.body).contains(term,true) }
+                return reply(200,json("notes" to results.take(10).map { it.name+" · "+it.body.take(500) }))
+            }
+            "POST /api/reflex" -> {
+                if (engine.harness.busy()) throw Refused("Finish the active job first.")
+                val q = body(req)["query"].str().orEmpty().trim().take(1600)
+                if (q.isBlank()) throw Refused("Ask one short question.")
+                val local = platform.localMind() ?: throw Refused("Local model unavailable.")
+                val config = MindConfig("local","","local",maxTokens=192)
+                val base = local.ensure(engine.config.mind.context) + "/v1"
+                val start = System.nanoTime()
+                var first = 0L
+                val sink = object : Sink {
+                    override fun text(piece: String) { if (first == 0L) first = System.nanoTime() }
+                    override fun thinking(piece: String) {}
+                }
+                val answer = Minds.ask(config,local.key(),"Answer briefly. You have no tools.",listOf(Msg("user",q)),emptyList(),sink,Abort(),base)
+                return reply(200,json("reply" to answer.text.take(3000),"ms" to ((maxOf(start,first)-start)/1000000)))
             }
             "POST /api/permission" -> platform.askPermission(body(req)["name"].str() ?: throw Refused("which permission?"))
             "POST /api/local" -> {

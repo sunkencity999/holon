@@ -78,7 +78,7 @@ tasks.processResources {
             val rel = f.relativeTo(page).invariantSeparatorsPath
             lines.add("page/$rel\t" + f.length() + "\tholon/page/$rel")
         }
-        for (name in listOf("connections.html", "basic.html")) {
+        for (name in listOf("connections.html", "basic.html", "mobile.js", "mobile.css")) {
             val f = File(out, "holon/$name")
             if (f.isFile) lines.add("page/$name\t" + f.length() + "\tholon/$name")
         }

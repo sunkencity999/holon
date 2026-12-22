@@ -32,3 +32,6 @@ val sdk: String? = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_R
     if (f.isFile) java.util.Properties().apply { f.inputStream().use { load(it) } }.getProperty("sdk.dir") else null
 }
 if (sdk != null && file(sdk).isDirectory) include(":app")
+
+// Synthetic UI target for a disposable emulator. Never part of a deck build.
+if (providers.gradleProperty("holon.fixture").orNull == "true") include(":fixture")

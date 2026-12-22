@@ -6,7 +6,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicLong
+import java.util.UUID
 import kotlin.concurrent.thread
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -28,6 +28,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
     val web = Web(platform, platform.secrets, { ownPorts() }, { mind(false).context })
     private val own: List<Tool> = listOf(clockTool()) + webTools(web) + memoryTools(memory) + fileTools(workspace) +
         listOfNotNull(platform.hands()?.let { screenTool(it) }, platform.notices()?.let { noticesTool(it) }) + selfTool(this)
+    val receipts = Receipts(platform.dataDir)
     val harness = Harness()
     private val server = Server(Deck(this), wantedPort)
     val port: Int get() = server.port
@@ -36,7 +37,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
     @Volatile var pauseMs = PAUSE_MS
 
     fun stop() {
-        harness.stopAll()
+        harness.close()
         server.stop()
     }
 
@@ -146,7 +147,9 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
         private inner class Client(val ws: WebSocket) { @Volatile var session = Sessions.FIRST }
         private val clients = CopyOnWriteArrayList<Client>()
         private val runs = ConcurrentHashMap<String, Run>()
-        private val turns = AtomicLong()
+        private val watchdog = java.util.Timer("holon-leases",true)
+        private val operator = java.util.concurrent.atomic.AtomicReference<Run?>()
+        fun close() { stopAll(); watchdog.cancel() }
 
         /** Somewhere besides the page that an approval can be shown and answered (a card over another app, a notification). */
         private val watchers = CopyOnWriteArrayList<AskWatcher>()
@@ -154,9 +157,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
 
         /** Answer an approval from outside the page. False when nothing by that name is waiting. */
         fun answer(id: String, approved: Boolean): Boolean {
-            var found = false
-            for (run in runs.values) run.asks[id]?.let { it.complete(approved); found = true }
-            return found
+            return runs.values.any { it.decide(id, approved) }
         }
 
         /** Is anything waiting on the person's yes or no? */
@@ -166,14 +167,20 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
             val client = Client(ws)
             clients.add(client)
             ws.onText = { text -> handle(client, text) }
-            ws.onClose = { clients.remove(client) }
+            ws.onClose = {
+                clients.remove(client)
+                for (run in runs.values) if (run.owner === client) run.abort.fire()
+            }
+            ws.send(json("type" to "holon_capabilities","version" to 1,"policies" to listOf("guide","step","pre")).compact())
             ws.send(json("type" to "hello", "engine" to "holon-android", "version" to platform.version).compact())
         }
 
+        private fun fail(client: Client, reason: String) = client.ws.send(json("type" to "error","message" to reason).compact())
         fun busy(session: String): Boolean = runs.containsKey(session)
         /** Is any conversation in the middle of a turn? */
         fun busy(): Boolean = runs.isNotEmpty()
         fun stopAll() { for (run in runs.values) run.abort.fire() }
+        fun hasControl(): Boolean = operator.get()?.abort?.on == false && platform.unlocked() && platform.supervised()
 
         private fun handle(client: Client, text: String) {
             val m = parseJson(text).obj() ?: return
@@ -186,28 +193,46 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     client.ws.send(json("type" to "session_history", "sessionId" to id, "messages" to shown).compact())
                     // A window that opens in the middle of a turn is told so, and shown what is waiting on the person.
                     runs[id]?.let { run ->
-                        client.ws.send(json("type" to "turn_state", "busy" to true).compact())
+                        client.ws.send(json("type" to "turn_state", "busy" to true, "job" to run.job, "mode" to run.mode).compact())
                         for (ask in run.waiting.values) client.ws.send(ask.compact())
                     }
                 }
-                "message" -> {
+                "message", "holon_start" -> synchronized(runs) {
+                    val scoped = m["type"].str() == "holon_start"
                     val content = m["content"].str()?.trim().orEmpty()
-                    if (content.isEmpty()) return
-                    val running = runs[client.session]
-                    if (running != null) { running.steers.add(content); return }          // a second message would race the first
-                    val run = Run(client.session)
-                    if (runs.putIfAbsent(client.session, run) != null) { runs[client.session]?.steers?.add(content); return }
+                    val mode = if (scoped) m["mode"].str() else "pre"
+                    val job = if (scoped) m["id"].str().orEmpty() else UUID.randomUUID().toString().replace("-","")
+                    if (!platform.unlocked() || content.isEmpty() || mode !in setOf("pre","step","guide") ||
+                        !job.matches(Regex("[0-9a-f]{32}")) || receipts.get(job) != null ||
+                        runs.values.any { it.job == job } || runs.containsKey(client.session)) {
+                        fail(client,"Request is stale or a turn is already active.")
+                        return
+                    }
+                    val run = Run(client.session,client,job,mode!!,scoped,mode=="guide" && m["private"].bool()==true)
+                    if (mode != "guide" && !operator.compareAndSet(null,run)) {
+                        fail(client,"Another job has control. Stop it or wait for completion.")
+                        return
+                    }
+                    runs[client.session] = run
                     thread(name = "holon-turn", isDaemon = true) { run.go(content) }
                 }
-                "steer" -> {
-                    val content = m["content"].str()?.trim().orEmpty()
-                    if (content.isEmpty()) return
-                    val running = runs[client.session]
-                    if (running != null) running.steers.add(content)
-                    else handle(client, json("type" to "message", "content" to content).compact())   // the turn just ended: it is a message
+                "holon_status" -> {
+                    val id = m["id"].str().orEmpty()
+                    client.ws.send((receipts.get(id) ?: json("type" to "holon_receipt", "id" to id, "state" to "unknown")).compact())
                 }
-                "cancel" -> runs[client.session]?.abort?.fire()
-                "confirm" -> answer(m["id"].str() ?: return, m["approved"].bool() == true)
+                "steer", "cancel", "confirm", "holon_heartbeat" -> {
+                    val run = runs[client.session] ?: return
+                    if (run.scoped && (m["job"].str() != run.job || run.owner !== client)) return
+                    when (m["type"].str()) {
+                        "cancel" -> run.abort.fire()
+                        "confirm" -> run.decide(m["id"].str() ?: return,m["approved"].bool() == true)
+                        "holon_heartbeat" -> run.last = System.nanoTime()
+                        "steer" -> {
+                            val content = m["content"].str()?.trim().orEmpty()
+                            if (content.isNotBlank() && !run.abort.on && run.mode != "guide") run.steers.add(content)
+                        }
+                    }
+                }
             }
         }
 
@@ -217,12 +242,32 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
         }
 
         /** One turn: from what the person said to the mind's last word. */
-        private inner class Run(val session: String) {
+        private inner class Run(val session: String, val owner: Client, val job: String, val mode: String, val scoped: Boolean, val ephemeral: Boolean) {
+            private val started = System.nanoTime()
+            @Volatile var last = started
+            private val lease = object: java.util.TimerTask() {
+                override fun run() {
+                    val now = System.nanoTime()
+                    if (!platform.unlocked() || now-started > 900_000_000_000L ||
+                        (mode!="guide" && !platform.supervised()) ||
+                        (scoped && now-last > 15_000_000_000L && !platform.nativeControl())) abort.fire()
+                }
+            }
+            private fun emit(target: String, event: JsonObject) {
+                this@Harness.emit(target, if (scoped) event.with("job" to job) else event)
+            }
+            private fun receipt(state: String, effect: String? = null, result: String? = null) =
+                emit(session,receipts.record(job,state,effect,result))
+            fun decide(id: String, yes: Boolean): Boolean {
+                val answer = asks[id] ?: return false
+                answer.complete(yes && !abort.on && platform.unlocked())
+                return true
+            }
             val abort = Abort()
             val steers = ConcurrentLinkedQueue<String>()
             val asks = ConcurrentHashMap<String, Asked>()
             val waiting = ConcurrentHashMap<String, JsonObject>()
-            private val turn = "t" + turns.incrementAndGet()
+            private val turn = job
             private var out = 0
             private var rate: Double? = null
             private var used: Int? = null
@@ -231,17 +276,24 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
             fun go(first: String) {
                 var failed: String? = null
                 try {
-                    try { platform.turn(session, true) } catch (e: Exception) { }
-                    sessions.append(session, Msg("user", first))
-                    loop()
+                    watchdog.schedule(lease, 250, 500)
+                    receipt("running")
+                    if (mode != "guide") try { platform.turn(session, true) } catch (e: Exception) { }
+                    if (!ephemeral) sessions.append(session, Msg("user", first))
+                    loop(first)
                 } catch (e: MindError) {
                     failed = e.message ?: "the mind did not answer"
                 } catch (e: Exception) {
                     failed = "the deck failed mid-turn (${e.message ?: e.javaClass.simpleName})"
                 } finally {
                     for (ask in asks.values) ask.complete(false)
-                    runs.remove(session)
-                    try { platform.turn(session, false) } catch (e: Exception) { }
+                    lease.cancel()
+                    steers.clear()
+                    synchronized(runs) {
+                        if (operator.compareAndSet(this,null)) try { platform.turn(session, false) } catch (_: Exception) {}
+                    }
+                    try { receipt(if (abort.on) "revoked" else if (failed == null) "done" else "error") } catch (_: Exception) {}
+                    runs.remove(session,this)
                 }
                 if (failed != null && !abort.on) { emit(session, json("type" to "error", "message" to failed)); return }
                 val pct = used?.let { ((100.0 * it) / window).roundToInt().coerceIn(0, 100) }
@@ -249,16 +301,9 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     "stats" to json("eval_count" to out, "tok_s" to (rate?.let { (it * 10).roundToInt() / 10.0 } ?: Skip)),
                     "context" to json("used" to (used ?: Skip), "max" to window, "pct" to (pct ?: Skip)),
                     "aborted" to (if (abort.on) true else Skip)))
-                // What was said while the turn was ending is the next turn.
-                steers.poll()?.let { next ->
-                    val run = Run(session)
-                    val other = runs.putIfAbsent(session, run)
-                    if (other == null) { run.steers.addAll(steers); thread(name = "holon-turn", isDaemon = true) { run.go(next) } }
-                    else { other.steers.add(next); other.steers.addAll(steers) }      // a new turn began meanwhile: it hears this too
-                }
             }
 
-            private fun loop() {
+            private fun loop(first: String) {
                 val cfg = config.mind
                 val key = mindKey(cfg)
                 var base: String? = null
@@ -266,6 +311,18 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     base = (localBase(true) ?: throw MindError("the model on this device could not be started — see the connections page")) + "/v1"
                     forgetMind()
                 }
+                if (mode == "guide") {
+                    val response = Minds.ask(cfg,key,"Give guidance in text only. You cannot access any apps or perform actions.",
+                        listOf(Msg("user",first)),emptyList(),object: Sink {
+                            override fun text(piece: String) = emit(session,json("type" to "token","content" to piece))
+                            override fun thinking(piece: String) {}
+                        },abort,base)
+                    if (!ephemeral && !abort.on && response.text.isNotBlank()) sessions.append(session, Msg("assistant",response.text))
+                    return
+                }
+                val ctx = ToolContext(abort,session,turn=turn,step=mode=="step")
+                // Private tool results are available within this turn only.
+                val transient = mutableMapOf<Triple<String,Long,String>,Msg>()
                 var steps = 0
                 var squeeze = 1.0                   // made smaller when the mind says what it was sent does not fit
                 while (!abort.on) {
@@ -274,7 +331,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     window = status.context
                     val tools = offered(window)
                     val specs = tools.map { it.spec }
-                    val (history, trimmed) = fit(sessions.read(session), specs, (window * squeeze).toInt())
+                    val (history, trimmed) = fit(sessions.read(session).map { transient[Triple(it.role,it.ts,it.callId ?: it.calls.firstOrNull()?.id.orEmpty())] ?: it }, specs, (window * squeeze).toInt())
                     val system = system(tools, trimmed)
                     val words = StringBuilder()
                     var lastThought = 0L
@@ -300,7 +357,14 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                         if (words.isNotBlank()) sessions.append(session, Msg("assistant", words.toString().trim()))
                         break
                     }
-                    sessions.append(session, Msg("assistant", turn.text, turn.calls, raw = turn.raw, rawOf = turn.rawOf))
+                    val privateTools = setOf("notifications","screen","location","contacts_find","read_messages","call_history","clipboard_read","calendar_events","send_message","place_call")
+                    val assistant = Msg("assistant",turn.text,turn.calls,raw=turn.raw,rawOf=turn.rawOf)
+                    if (turn.calls.any { it.name in privateTools }) {
+                        transient[Triple("assistant",assistant.ts,turn.calls.first().id)] = assistant
+                        sessions.append(session,Msg("assistant",turn.text,turn.calls.map {
+                            if (it.name in privateTools) ToolCall(it.id,it.name,json()) else it
+                        },ts=assistant.ts))
+                    } else sessions.append(session,assistant)
                     out += turn.outTokens ?: estimate(turn.text) + turn.calls.sumOf { estimate(it.args.compact()) }
                     turn.tokS?.let { rate = it }
                     used = (turn.inTokens ?: (estimate(system) + history.sumOf { cost(it) } + specs.sumOf { estimate(it.parameters.compact()) + estimate(it.description) })) +
@@ -317,9 +381,16 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     for (call in turn.calls) {
                         if (abort.on) { sessions.append(session, Msg("tool", "Stopped by the person before this step ran.", callId = call.id, name = call.name)); continue }
                         emit(session, json("type" to "tool_call", "id" to call.id, "name" to call.name, "args" to call.args))
-                        val (text, status2) = perform(call)
+                        val (text, status2) = if (tools.none { it.name == call.name })
+                            (allTools().find { it.name == call.name }?.unavailable()?.let { "Error: ${call.name} is not possible here: $it" }
+                                ?: "Error: tool unavailable for this job") to "skipped" else perform(call,ctx)
                         val bad = status2 == "skipped" || failedResult(text)
-                        sessions.append(session, Msg("tool", text, callId = call.id, name = call.name, failed = bad))
+                        if (bad) receipt("running",call.name,if (status2=="skipped") "skipped" else "failed")
+                        val message = Msg("tool",text,callId=call.id,name=call.name,failed=bad)
+                        if (call.name in privateTools) {
+                            transient[Triple("tool",message.ts,call.id)]=message
+                            sessions.append(session,Msg("tool","[private device result omitted]",callId=call.id,name=call.name,failed=bad,ts=message.ts))
+                        } else sessions.append(session,message)
                         emit(session, json("type" to "tool_result", "id" to call.id, "status" to status2, "output" to text.take(4000), "failed" to failedResult(text)))
                     }
                     while (true) {
@@ -333,29 +404,41 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
             private fun say(note: String) = emit(session, json("type" to "token", "content" to note))
 
             /** Take one step. Returns what it gave and "done" or "skipped". */
-            private fun perform(call: ToolCall): Pair<String, String> {
+            private fun perform(call: ToolCall, scope: ToolContext): Pair<String, String> {
                 val tool = allTools().firstOrNull { it.name == call.name }
                     ?: return "Error: there is no tool called ${call.name} on this deck" to "done"
                 if (call.args.containsKey("_invalid")) return "Error: the arguments for ${call.name} were not valid JSON — send them again as one JSON object" to "done"
                 if (tool.name in config.toolsOff) return "Error: ${tool.name} is switched off on this deck" to "done"
                 tool.unavailable()?.let { return "Error: ${tool.name} is not possible here: $it" to "done" }
                 val care = config.confirm
-                val why = when (care) {
-                    "never" -> null
-                    "always" -> if (tool.harmless(call.args)) null else tool.risk(call.args) ?: "this deck asks before every step that changes or sends something"
+                val critical = call.name in setOf("memory_delete","file_delete","send_message","place_call","notifications","deck")
+                val why = when {
+                    call.name=="notifications" && call.args["action"].str() in setOf("reply","press") -> null // review with live recipient below
+                    mode == "step" && call.name == "screen" -> null // validate every child against the live target
+                    mode == "step" -> tool.risk(call.args) ?: "Run this step once on this phone?"
+                    care == "never" && !critical -> null
+                    care == "always" -> if (tool.harmless(call.args)) null else tool.risk(call.args) ?: "this deck asks before every step that changes or sends something"
                     else -> tool.risk(call.args)
                 }
-                if (why != null && !approved(call.id, call, why))
+                if (why != null && !approved(call, why, critical || mode == "step"))
                     return "The person did not approve this step, so it was not done. Do not try it another way; tell them what was left undone." to "skipped"
-                if (abort.on) return "Stopped by the person before this step ran." to "skipped"
-                // What a step learns only part-way through (which button a number names) is asked about then —
-                // unless the step as a whole was just approved, or the person has said never to ask.
-                var asked = 0
-                val ctx = ToolContext(abort, session, turn = turn, paceMs = config.paceMs,
-                    confirm = { reason -> care == "never" || why != null || approved(call.id + "_c" + (++asked), call, reason) })
-                val text = try { tool.run(call.args, ctx) }
+                fun allowed() = operator.get() === this && platform.unlocked() && platform.supervised() && tool.name !in config.toolsOff && tool.unavailable()==null &&
+                    (tool.name=="screen" || platform.hands()?.taken()!=true)
+                if (abort.on || !allowed()) return "Stopped by the person before this step ran." to "skipped"
+                val ctx = ToolContext(abort, session, turn = turn, paceMs = config.paceMs, step = mode == "step",
+                    allowed = ::allowed, confirm = { reason -> approved(call, reason, true) })
+                ctx.scope = scope.scope
+                receipt("dispatching",tool.name)
+                val text = try { ctx.check(); tool.run(call.args, ctx) }
                 catch (e: Refused) { "Error: ${e.message}" }
                 catch (e: Exception) { "Error: ${tool.name} failed (${e.message ?: e.javaClass.simpleName})" }
+                scope.scope = ctx.scope
+                receipt("running",tool.name,when {
+                    abort.on -> "unknown"
+                    failedResult(text) -> "failed"
+                    tool.harmless(call.args) -> "read"
+                    else -> "handed off"
+                })
                 return (if (text.length > MAX_RESULT) text.take(MAX_RESULT) + "\n[cut: ${text.length - MAX_RESULT} more characters]" else text.ifBlank { "(done, with nothing to show)" }) to "done"
             }
 
@@ -363,8 +446,10 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
              * Ask the person. Ordinarily no answer in time is a no. Where the deck is set to pause instead
              * (and someone can see it), the step is shown for a few seconds and goes ahead unless it is stopped.
              */
-            private fun approved(id: String, call: ToolCall, why: String): Boolean {
-                val pause = config.confirm == "pause" && try { platform.watched() } catch (e: Exception) { false }
+            private fun approved(call: ToolCall, why: String, critical: Boolean): Boolean {
+                if (abort.on || !platform.unlocked()) return false
+                val id = UUID.randomUUID().toString()
+                val pause = !critical && config.confirm == "pause" && try { platform.watched() } catch (e: Exception) { false }
                 val answer = Asked()
                 val wait = pauseMs
                 val request = json("type" to "confirm_request", "id" to id, "tool" to call.name, "args" to call.args, "summary" to why,
@@ -375,7 +460,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                 emit(session, request)
                 for (w in watchers) try { w.asked(id, call.name, why, if (pause) wait else 0) } catch (e: Exception) { }
                 val said = answer.await(if (pause) wait else CONFIRM_TTL_MS)
-                val yes = said ?: (pause && !abort.on)
+                val yes = !abort.on && platform.unlocked() && (said ?: (pause && platform.watched()))
                 asks.remove(id); waiting.remove(id); unhook()
                 for (w in watchers) try { w.settled(id) } catch (e: Exception) { }
                 // Wherever else it was showing, it is closed there.

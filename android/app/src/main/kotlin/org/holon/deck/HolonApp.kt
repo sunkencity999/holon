@@ -50,7 +50,9 @@ object Holon {
         this.app = app
         platform = AndroidPlatform(app)
         thread(name = "holon-engine") {
+            val snapshot = Upgrade.checkpoint(app)
             val engine = Engine(platform, PORT, gate)
+            try { snapshot?.after() } catch (_: Exception) { android.util.Log.w("HolonUpgrade","Checkpoint verification incomplete") }
             // A step that needs a yes is asked on the deck's page. When the page is not what the person is looking at,
             // it is asked where they are: over the app in front (the deck's hands can draw there), else in a notification.
             engine.harness.watch(object : AskWatcher {
@@ -83,7 +85,7 @@ object Holon {
         val left = if (w.until > 0) maxOf(1000, w.until - SystemClock.uptimeMillis()) else 0
         val hands = DeckHands.live
         if (hands != null && hands.seen() && hands.ask(w.id, w.tool, w.why, left)) return
-        DeckService.ask(app, w.id, w.why, left)
+        if (!DeckService.ask(app, w.id, w.why, left)) answer(w.id,false)
     }
 
     /**
@@ -107,6 +109,7 @@ object Holon {
     }
 
     /** Stop the turn under way (and only that: a model on this device, or a download, goes on). */
+    fun controlling(): Boolean = made?.harness?.hasControl() == true
     fun stopTurns() {
         thread(name = "holon-stop") { made?.harness?.stopAll() }
     }

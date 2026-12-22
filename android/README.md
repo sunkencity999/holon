@@ -1,5 +1,7 @@
 # holon on Android
 
+[Android 1.0 features, pairing, upgrades and recovery](V1.md)
+
 *The deck as an app: one file you put on a phone or a tablet, and it runs there.*
 
 ---

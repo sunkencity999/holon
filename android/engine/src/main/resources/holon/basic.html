@@ -97,6 +97,9 @@
   .perm span { display: block; font-size: 12px; color: #6c7aa8; margin-right: 84px; }
   .perm .key { float: right; margin: 0 0 0 8px; }
   .perm .ok { float: right; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #5dff9e; padding: 8px 0; }
+  .ask:not(.closed) { position:fixed; z-index:8; left:3%; right:3%; bottom:66px; margin:0; background:#121926 }
+  .ask:not(.closed) .why { max-height:32vh; overflow:auto }
+  .ask:not(.closed) button { min-height:48px }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -104,6 +107,7 @@
 <div id="top">
   <b>HOLON</b><span id="state"><i></i><span id="statetext">starting</span></span>
   <button class="key" id="fresh" type="button">new</button>
+  <button class="key" id="localWork" type="button" hidden>work</button>
   <button class="key" id="door" type="button">links</button>
 </div>
 <div id="old" hidden></div>
@@ -187,7 +191,7 @@ var HOLON = /*HOLON_STATE*/null;
     var word = !up ? "no link" : asking ? "waiting on you" : S.busy ? "working" : !mind.configured ? "no mind yet: open links" : "ready";
     $("state").className = !up ? "off" : asking ? "ask" : S.busy ? "busy" : !mind.configured ? "off" : "ready";
     $("statetext").firstChild ? $("statetext").firstChild.nodeValue = word : $("statetext").appendChild(document.createTextNode(word));
-    $("stop").hidden = !S.busy;
+    $("stop").hidden = !S.busy && !S.hearing && !S.pending;
     $("door").className = "key" + (!mind.configured ? " warn" : "");
   }
 
@@ -298,6 +302,7 @@ var HOLON = /*HOLON_STATE*/null;
     };
     ws.onmessage = function (e) { var m = null; try { m = JSON.parse(e.data); } catch (x) { m = null; } if (m) onEvent(m); };
     ws.onclose = function () {
+      cancelVoice();
       if (S.ws === ws) S.ws = null;
       endTurn(); paint();
       setTimeout(link, Math.min(8000, 600 * ++S.tries));
@@ -310,23 +315,32 @@ var HOLON = /*HOLON_STATE*/null;
     if (!S.ws || S.ws.readyState !== 1) { meta("\u26a0 the deck is not linked just now", "warn"); return; }
     settle();
     add(el("div", "turn you", text));
+    cancelVoice();
     S.ws.send(JSON.stringify({ type: S.busy ? "steer" : "message", content: text }));
     S.busy = true;
     paint();
+    return true;
+  }
+  function remember() { try { localStorage.setItem("deck.draft."+S.session,$("box").value); } catch (e) {} }
+  function restoreDraft() { try { $("box").value = localStorage.getItem("deck.draft."+S.session)||""; } catch (e) {} }
+  if (window.holonWindow) {
+    $("localWork").hidden=false;
+    $("localWork").onclick=function(){window.holonWindow.postMessage(JSON.stringify({do:"work"}));};
   }
 
-  $("send").onclick = function () { var box = $("box"); say(box.value); box.value = ""; box.style.height = ""; };
-  $("stop").onclick = function () { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ type: "cancel" })); };
+  $("send").onclick = function () { var box = $("box"); if(!say(box.value)) return; box.value = ""; remember(); box.style.height = ""; };
+  $("stop").onclick = function () { cancelVoice(); if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ type: "cancel" })); };
   $("box").onkeydown = function (e) {
     if (e.keyCode === 13 && !e.shiftKey) { e.preventDefault(); $("send").onclick(); }
   };
-  $("box").oninput = function () { this.style.height = ""; this.style.height = Math.min(120, this.scrollHeight + 2) + "px"; };
+  $("box").oninput = function () { remember(); this.style.height = ""; this.style.height = Math.min(120, this.scrollHeight + 2) + "px"; };
 
   $("fresh").onclick = function () {
     if (S.busy) { meta("\u26a0 a turn is in progress: stop it first", "warn"); return; }
+    cancelVoice();
     call("PUT", "/settings", { session: "new" }, function (status, data) {
       if (status !== 200 || !data.session) { meta("\u26a0 a new conversation could not be started", "warn"); return; }
-      S.session = data.session;
+      remember(); S.session = data.session; restoreDraft();
       $("log").innerHTML = "";
       if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ type: "switch_session", sessionId: S.session }));
       meta("\u00b7 a new conversation");
@@ -334,15 +348,35 @@ var HOLON = /*HOLON_STATE*/null;
   };
 
   // ── ears: the device's own, held open while the button is ──
+  var recording = null;
+  function cancelVoice() {
+    if (recording) call("POST","/hear",{"do":"cancel",id:recording.id});
+    recording = null; S.hearing = false; S.pending = false; $("talk").className = "key"; paint();
+  }
+  window.addEventListener("blur",cancelVoice,false);
+  $("box").addEventListener("input", cancelVoice,false);
   function hear(on) {
-    if (on === S.hearing) return;
+    if (on === S.hearing || S.pending) return;
+    if (on) recording = {id: String(Date.now())+"-"+Math.random(), session:S.session, busy:S.busy};
+    var take = recording;
+    if (!take) return;
+    S.pending = !on;
     S.hearing = on;
     $("talk").className = "key" + (on ? " on" : "");
-    if (on) call("POST", "/hear", { "do": "start" }, function (status, data) {
+    paint();
+    if (on) call("POST", "/hear", { "do": "start", id:take.id }, function (status, data) {
+      if (recording !== take) return;
       if (status !== 200) { S.hearing = false; $("talk").className = "key"; meta("\u26a0 " + (data.error || "the deck cannot hear just now"), "warn"); }
     });
-    else call("POST", "/hear", { "do": "stop" }, function (status, data) {
-      if (status === 200 && data.text) say(data.text);
+    else call("POST", "/hear", { "do": "stop",id:take.id }, function (status, data) {
+      if (recording !== take || S.session !== take.session) return;
+      recording = null; S.pending = false; paint();
+      if (status === 200 && data.text) {
+        if (!(H.release === "send" && !S.busy && !take.busy && !$("box").value && say(data.text))) {
+          $("box").value += ($("box").value ? " " : "") + data.text;
+          $("box").oninput();
+        }
+      }
       else if (status === 200) meta("\u00b7 nothing was heard");
       else meta("\u26a0 " + (data.error || "the deck could not hear that"), "warn");
     });
@@ -351,7 +385,7 @@ var HOLON = /*HOLON_STATE*/null;
     var talk = $("talk");
     talk.addEventListener("touchstart", function (e) { e.preventDefault(); hear(true); }, false);
     talk.addEventListener("touchend", function (e) { e.preventDefault(); hear(false); }, false);
-    talk.addEventListener("touchcancel", function () { hear(false); }, false);
+    talk.addEventListener("touchcancel", cancelVoice, false);
     talk.addEventListener("mousedown", function () { hear(true); }, false);
     talk.addEventListener("mouseup", function () { hear(false); }, false);
     call("GET", "/voice", null, function (status, data) { talk.hidden = !(status === 200 && data.available && data.how === "device"); });
@@ -446,7 +480,16 @@ var HOLON = /*HOLON_STATE*/null;
   }
   // Words shared to the deck from another app arrive in the address.
   var hash = /^#say=(.*)$/.exec(location.hash || "");
-  if (hash) { try { $("box").value = decodeURIComponent(hash[1]); } catch (e) { } }
+  restoreDraft();
+  window.holonShare = function (words) {
+    cancelVoice();
+    function insert() { $("box").value += ($("box").value?" ":"")+words; $("box").oninput(); }
+    if (!$("box").value) { insert(); return; }
+    var offer=el("button","key","Add shared text");
+    offer.onclick=function(){insert();offer.parentNode.removeChild(offer);};
+    $("box").parentNode.parentNode.insertBefore(offer,$("box").parentNode);
+  };
+  if (hash) { try { window.holonShare(decodeURIComponent(hash[1])); history.replaceState(null,"",location.pathname); } catch (e) { } }
   fill(); paint(); link();
   setInterval(function () { if (!$("panel").hidden) refresh(); }, 4000);
 })();

@@ -101,6 +101,12 @@ class LlamaMind(private val app: Application) : LocalMind {
             val model = File(dir, name)
             val want = (window ?: if (ram() >= 7_500_000_000L) 8192 else 4096).coerceIn(2048, 32_768)
             process?.let { if (it.isAlive && running == name && this.window == want) { lastUsed = System.currentTimeMillis(); return base() } }
+            if (android.os.Build.VERSION.SDK_INT >= 29 &&
+                (app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_SEVERE)
+                throw Refused("Let the device cool down before starting a model.")
+            val info = ActivityManager.MemoryInfo()
+            (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
+            if (info.lowMemory) throw Refused("Memory is low. Use saved notes or a smaller model.")
             stop()
             val total = ram()
             if (model.length() > total * 0.6) throw Refused("${name} (${gb(model.length())}) is more than this device's memory (${gb(total)}) can hold alongside everything else. A smaller model will run")
@@ -205,6 +211,11 @@ class LlamaMind(private val app: Application) : LocalMind {
         val name = nameIn(url) ?: throw Refused("a model file's address ends in .gguf")
         synchronized(this) {
             if (fetch?.active == true) throw Refused("a model is already being fetched")
+            if (url !in DIGESTS && File(dir,name).exists())
+                throw Refused("An unverified download cannot replace an installed model. Choose another filename.")
+            val need=OFFERS.firstOrNull { it.url == url }?.bytes
+            if (need!=null && need-File(dir,"$name.part").length()+300000000 > dir.usableSpace)
+                throw Refused("Free more storage before downloading this model.")
             // What an earlier fetch of another file left unfinished is not kept for ever.
             dir.listFiles { f -> f.name.endsWith(".part") && f.name != "$name.part" }?.forEach { it.delete() }
             fetch = Fetch(url, name).also { it.begin() }
@@ -317,8 +328,13 @@ class LlamaMind(private val app: Application) : LocalMind {
                 throw Refused("what is at that address is not a GGUF model file")
             }
             val file = File(dir, name)
+            val trusted = DIGESTS[url]
+            if (trusted != null && holon.engine.Recovery.digest(part.inputStream()) != trusted) {
+                part.delete()
+                throw Refused("Model checksum mismatch. The existing model is unchanged.")
+            }
+            if (stopped) return
             if (running == name) stop()
-            file.delete()
             if (!part.renameTo(file)) throw Refused("the model could not be put in place")
             done = file.length(); total = file.length()
             if (Files.readText(note).isNullOrBlank()) Files.writeText(note, name)
@@ -341,6 +357,12 @@ class LlamaMind(private val app: Application) : LocalMind {
         // One open family (Apache 2.0), from its maker's own pages; each address was asked for and
         // answered when this was written. The smallest is for trying it out, not for relying on.
         private const val QWEN = "https://huggingface.co/Qwen"
+        private val DIGESTS = mapOf(
+            "$QWEN/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf" to "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+            "$QWEN/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf" to "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a",
+            "$QWEN/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf" to "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
+            "$QWEN/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf" to "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785"
+        )
         val OFFERS: List<Offer> = listOf(
             Offer("Qwen3 0.6B", "$QWEN/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf", 639_446_688L,
                 "The smallest: quick on any phone, good for a short answer, easily confused by tools."),

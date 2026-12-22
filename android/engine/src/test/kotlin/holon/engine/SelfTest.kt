@@ -96,15 +96,15 @@ class SelfTest {
         val asked = w.await("confirm_request")!!
         assertEquals("deck", asked["tool"].str())
         assertEquals("""this changes one of the deck's own settings: pace, from "normal" to "slow"""", asked["summary"].str())
-        w.send(json("type" to "confirm", "id" to "s1", "approved" to false))
+        w.send(json("type" to "confirm", "id" to asked["id"], "approved" to false))
         assertEquals("skipped", w.await("tool_result")!!["status"].str())
         w.turn()
         assertEquals("normal", engine.config.pace)
 
         fake.say(chat, ask("s2", """{"action":"set","name":"pace","value":"slow"}"""), Answer(Openai.words("Slower now.")))
         w.say("yes, do")
-        w.await("confirm_request")
-        w.send(json("type" to "confirm", "id" to "s2", "approved" to true))
+        val change = w.await("confirm_request")!!
+        w.send(json("type" to "confirm", "id" to change["id"], "approved" to true))
         assertEquals("Set: pace is now slow (it was normal).", w.await("tool_result")!!["output"].str())
         w.turn()
         assertEquals("slow", engine.config.pace)
@@ -116,8 +116,9 @@ class SelfTest {
             ask("n3", """{"action":"set","name":"talk_release","value":"fill"}"""), Answer(Openai.words("Done.")))
         w.connect().say("call yourself Ada, plain page, and let me read what I said before it goes")
         for (id in listOf("n1", "n2", "n3")) {
-            assertEquals(id, w.await("confirm_request")!!["id"].str())
-            w.send(json("type" to "confirm", "id" to id, "approved" to true))
+            val decision = w.await("confirm_request")!!["id"].str()!!
+            assertTrue(decision != id)
+            w.send(json("type" to "confirm", "id" to decision, "approved" to true))
             assertEquals(false, w.await("tool_result")!!["failed"].bool())
         }
         w.turn()
@@ -152,13 +153,13 @@ class SelfTest {
         fake.say(chat, ask("m1", """{"action":"set","name":"confirm","value":"always"}"""), ask("m2", """{"action":"tools"}"""),
             ask("m3", """{"action":"set","name":"confirm","value":"risky"}"""), Answer(Openai.words("I ask about everything now.")))
         w.connect().say("ask me about everything")
-        assertEquals("m1", w.await("confirm_request")!!["id"].str())
-        w.send(json("type" to "confirm", "id" to "m1", "approved" to true))
+        val expected = w.await("confirm_request")!!["id"].str()!!
+        w.send(json("type" to "confirm", "id" to expected, "approved" to true))
         assertEquals("Set: confirm is now always (it was risky).", w.await("tool_result")!!["output"].str())
         assertTrue(w.await("tool_result")!!["output"].str()!!.startsWith("YOUR TOOLS"), "looking is not asked about, even by a deck that asks about every step")
         assertTrue(w.await("tool_result")!!["output"].str()!!.startsWith("Error: that would make the deck less careful than the person made it (always)"))
         w.turn()
-        assertEquals(listOf("m1"), w.seen.filter { it["type"].str() == "confirm_request" }.map { it["id"].str() })
+        assertEquals(listOf(expected), w.seen.filter { it["type"].str() == "confirm_request" }.map { it["id"].str() })
         assertEquals("always", engine.config.confirm)
     }
 
