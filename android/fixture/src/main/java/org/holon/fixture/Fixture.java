@@ -31,7 +31,7 @@ public class Fixture extends Activity {
         title.setText("Effects 0");
         column.addView(title);
         Runnable record=()->title.setText("Effects "+(++effects));
-        button("Details",record);
+        button("Details",record).setOnLongClickListener(v -> { record.run(); return true; });
         button("Details",record);
         EditText amount=new EditText(this);
         amount.setHint("Reading");

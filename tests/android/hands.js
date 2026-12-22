@@ -225,6 +225,8 @@ const noticesOn = (on) => {
     check("the deck does not operate itself: a press on its own window is refused", /^Error: .*does not operate itself/.test(r), r);
 
     if (quiet("pm path org.holon.fixture")) {
+      // A previous test may have left the fixture's counter in a background activity.
+      adb("shell","am","force-stop","org.holon.fixture");
       adb("shell","am","start","-W","-n","org.holon.fixture/.Fixture");
       await sleep(700);
       r=await screen({action:"see"});
@@ -233,6 +235,35 @@ const noticesOn = (on) => {
       check("the duplicate label is refused",/Several targets/.test(r),r.slice(0,220));
       r=await screen({action:"see"});
       check("the controlled app recorded no effect",r.includes("Effects 0"));
+      // Android sends the strip an ACTION_OUTSIDE for an accessibility click too.
+      // A single click at the end of a turn cannot catch a false handoff.
+      const details = pressables(r).filter(x => x.label === "Details");
+      if (details.length !== 2) throw new Error("missing fixture buttons: " + r.slice(0, 320));
+      const clicks = details.map(x => ({ action: "tap", on: "[" + x.n + "]" }));
+      r = await screen({ action: "run", steps: [{ action: "see" }, ...clicks, { action: "see" }] });
+      check("two accessibility clicks in one turn reach both controls without handing off",
+        !/^Error/.test(r) && r.includes("Effects 2") && /3\. Tapped/.test(r), r.slice(0, 520));
+      r = await screen({ action: "run", steps: [
+        { action: "see" }, { ...clicks[0], action: "long_press" }, clicks[1], { action: "see" }
+      ] });
+      check("a long click also allows the next named action",
+        !/^Error/.test(r) && r.includes("Effects 4") && /3\. Tapped/.test(r), r.slice(0, 520));
+      if (SDK >= OVERLAYS) {
+        let interrupted = false;
+        r = await screen({ action: "run", steps: [
+          { action: "see" }, clicks[0], { action: "wait", seconds: 4 }, clicks[1]
+        ] }, { during: async () => {
+          if (await within(() => overlay("holon-strip"), 8000)) {
+            await sleep(1800);
+            finger(4, size.h * 0.78);
+            interrupted = true;
+          }
+        } });
+        const afterTouch = await screen({ action: "see" });
+        check("a separate finger after a named click prevents the next click",
+          interrupted && /^Error in step 4 of 4 \(tap\): the person touched/.test(r) && afterTouch.includes("Effects 5"),
+          [r.slice(0, 260), afterTouch.slice(0, 100)]);
+      }
       await toFront();
     }
 

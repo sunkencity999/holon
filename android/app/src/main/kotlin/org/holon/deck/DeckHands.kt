@@ -21,6 +21,8 @@ import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.InputDevice
+import android.view.KeyCharacterMap
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -36,6 +38,7 @@ import holon.engine.UiNode
 import holon.engine.UiScreen
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The deck's hands: Android's accessibility service, which is how one app is
@@ -63,8 +66,36 @@ class DeckHands : AccessibilityService() {
     private var cardUntil = 0L          // a question that goes ahead by itself: when
     private var cardTick: Runnable? = null
 
-    /** Until when a touch on the screen is the deck's own. */
-    @Volatile private var mineUntil = 0L
+    // Android notifies outside-touch watchers even for ACTION_CLICK and ACTION_LONG_CLICK.
+    // AccessibilityInteractionController creates a touchscreen event with no physical device
+    // or tool. MotionEventInjector uses the virtual keyboard ID for a gesture instead.
+    private class OutsideEcho(val started: Long, val gesture: Boolean)
+    private val expectedOutside = AtomicReference<OutsideEcho?>()
+
+    private inline fun dispatchTouch(gesture: Boolean, send: () -> Boolean): Boolean {
+        // Android can deliver the notification before performAction returns.
+        val echo = OutsideEcho(SystemClock.uptimeMillis(), gesture)
+        expectedOutside.set(echo)
+        var sent = false
+        try {
+            if (taken() || !Holon.controlling()) return false
+            sent = send()
+            return sent
+        } finally {
+            if (!sent) expectedOutside.compareAndSet(echo, null)
+        }
+    }
+
+    private fun ownOutside(event: MotionEvent): Boolean {
+        val echo = expectedOutside.get() ?: return false
+        if (!event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) || event.pointerCount != 1 ||
+            event.getToolType(0) != MotionEvent.TOOL_TYPE_UNKNOWN) return false
+        if (event.deviceId != 0 && !(echo.gesture && event.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD)) return false
+        // Use the time the event was made, even if the UI thread delivered it late.
+        // Match at most one synthetic notification. A finger, stylus or mouse always wins.
+        if (event.eventTime - echo.started !in 0L..1000L) return false
+        return expectedOutside.compareAndSet(echo, null)
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -191,8 +222,8 @@ class DeckHands : AccessibilityService() {
             oldBox!=Rect().also(n::getBoundsInScreen) || !n.isEnabled || !n.isVisibleToUser) return false
         return try {
             when (what) {
-                "click" -> n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                "long_click" -> n.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
+                "click" -> dispatchTouch(gesture = false) { n.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+                "long_click" -> dispatchTouch(gesture = false) { n.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK) }
                 "focus" -> n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
                 "scroll_forward" -> n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
                 "scroll_backward" -> n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
@@ -220,20 +251,21 @@ class DeckHands : AccessibilityService() {
         val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, took)).build()
         val done = CountDownLatch(1)
         var ok = false
-        // A touch seen while this is in flight is the deck's own; and its own strip must not be what it presses.
-        if (taken() || !Holon.controlling()) return false
-        mineUntil = SystemClock.uptimeMillis() + took + 500
+        // A coordinate gesture must not press the stop strip itself.
         Holon.main.post { letThrough(true) }
-        val sent = try {
-            dispatchGesture(gesture, object : GestureResultCallback() {
-                override fun onCompleted(g: GestureDescription?) { ok = true; done.countDown() }
-                override fun onCancelled(g: GestureDescription?) { done.countDown() }
-            }, null)
-        } catch (e: Exception) { false }
-        if (sent) done.await(took + 4000, TimeUnit.MILLISECONDS)
-        mineUntil = SystemClock.uptimeMillis() + 300
-        Holon.main.postDelayed({ letThrough(false) }, 300)
-        return sent && ok
+        return try {
+            val sent = try {
+                dispatchTouch(gesture = true) {
+                    dispatchGesture(gesture, object : GestureResultCallback() {
+                        override fun onCompleted(g: GestureDescription?) { ok = true; done.countDown() }
+                        override fun onCancelled(g: GestureDescription?) { done.countDown() }
+                    }, null)
+                }
+            } catch (e: Exception) { false }
+            sent && done.await(took + 4000, TimeUnit.MILLISECONDS) && ok
+        } finally {
+            Holon.main.post { letThrough(false) }
+        }
     }
 
     fun press(key: String): Boolean {
@@ -316,9 +348,12 @@ class DeckHands : AccessibilityService() {
             setPadding(px(14f), px(7f), px(14f), px(7f))
             background = Plate(CYAN, 0xFF05060C.toInt(), px(1f).toFloat())
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            setOnTouchListener { _, e ->
+            setOnTouchListener { source, e ->
+                if (source !== strip || !working) return@setOnTouchListener true
                 when (e.actionMasked) {
-                    MotionEvent.ACTION_OUTSIDE -> touchedElsewhere()
+                    MotionEvent.ACTION_OUTSIDE -> if (!ownOutside(e) && !Holon.visible && card == null) {
+                        takenAt = SystemClock.uptimeMillis()
+                    }
                     MotionEvent.ACTION_UP -> Holon.stopTurns()
                 }
                 true
@@ -336,13 +371,6 @@ class DeckHands : AccessibilityService() {
         val flag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         params.flags = if (on) params.flags or flag else params.flags and flag.inv()
         try { wm?.updateViewLayout(view, params) } catch (e: Exception) { }
-    }
-
-    private fun touchedElsewhere() {
-        val now = SystemClock.uptimeMillis()
-        // The deck's own finger, a touch on the deck's own page, and the answer to its own question are not the person taking over.
-        if (now < mineUntil || Holon.visible || card != null) return
-        takenAt = now
     }
 
     /** The hands are in use this turn: say so on the screen, from before the first press. */
@@ -436,12 +464,13 @@ class DeckHands : AccessibilityService() {
         val canShow: Boolean get() = Build.VERSION.SDK_INT >= OVERLAY_FROM
 
         /** A turn began: the hands are the deck's again. */
-        fun turnBegan() { takenAt = 0; working = true }
+        fun turnBegan() { live?.expectedOutside?.set(null); takenAt = 0; working = true }
 
         /** The turn is over: nothing of the deck's stays on the screen. */
         fun turnEnded() {
             working = false
             val hands = live ?: return
+            hands.expectedOutside.set(null)
             Holon.main.post { if (!working) hands.rest() }
         }
 

@@ -203,7 +203,7 @@ It speaks the harness's WebSocket protocol directly. Replies stream as text; too
 
 ## On Android — the deck as an app
 
-**[Download Android 1.0.0](https://github.com/sunkencity999/holon/releases/download/android-v1.0.0/holon-deck-1.0.0.apk)** · [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.0.0/holon-deck-1.0.0-lite.apk) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/android-v1.0.0/SHA256SUMS-1.0.0) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/android-v1.0.0)
+**[Download Android 1.0.1](https://github.com/sunkencity999/holon/releases/download/android-v1.0.1/holon-deck-1.0.1.apk)** · [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.0.1/holon-deck-1.0.1-lite.apk) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/android-v1.0.1/SHA256SUMS-1.0.1) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/android-v1.0.1)
 
 Choose the full APK for ARM64 phones or Lite for other processors. Save any unsent draft before upgrading. Open the APK and choose **Update** to keep your data. If Android reports a signing conflict, keep the installed app and use an update from the same signer.
 
