@@ -12,6 +12,7 @@ process.env.PRE_CWD = home;
 process.env.PRE_WEB_PORT = '17949';
 process.env.PRE_BIND = '127.0.0.1';
 process.env.PRE_DESKTOP = '0';
+process.env.HOLON_INTERNAL_HOST = 'harness';
 fs.mkdirSync(path.join(home,'.pre'));
 fs.writeFileSync(path.join(home,'.pre/router.json'),'{"enabled":false}');
 fs.writeFileSync(path.join(home,'chart.txt'),'Trip 1');
@@ -49,6 +50,15 @@ async function connect() {
 }
 (async () => {
   await delay(300);
+  const status = await new Promise((resolve,reject) => {
+    require('node:http').get('http://127.0.0.1:17949/api/status',{headers:{Host:'harness:17949'}},res => {
+      let body = '';
+      res.on('data',chunk => { body += chunk; });
+      res.on('end',() => resolve({code:res.statusCode,body}));
+    }).on('error',reject);
+  });
+  assert.equal(status.code,200,'Ambient must be able to query the Compose service');
+  assert.ok(JSON.parse(status.body).desktop);
   const c = await connect();
   c.send({type:'switch_session',sessionId:'web:general'});
   await c.until('session_history');

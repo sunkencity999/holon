@@ -1555,6 +1555,22 @@ class Dashboard(unittest.TestCase):
             os.environ["HOLON_STT_FAST"] = "0"
             self.assertEqual(server.whisper_options(recording(1)), {})
 
+    def test_recheck_empty_or_repeating_local_speech_once(self):
+        import server
+        self.with_ears()
+        audio = self.wav().replace(b"\x01\x00" * 4000, b"\x00\x04" * 4000)
+        with unittest.mock.patch.dict(os.environ, HOLON_STT_FAST="1"):
+            for first in ("", "Cancel that Cancel that", "Open the window. " * 20):
+                with unittest.mock.patch.object(server, "ask_ears", side_effect=[{"text": first}, {"text":"Open the window"}]) as ask:
+                    self.assertEqual(server.transcribe(audio), "Open the window")
+                    self.assertEqual(len(ask.call_args_list), 2)
+                    self.assertIn("audio_ctx", ask.call_args_list[0].args[2])
+                    self.assertEqual(ask.call_args_list[1].args, (audio, "verbose_json"))
+            with unittest.mock.patch.object(server, "ask_ears", return_value={"text":""}) as ask:
+                self.assertEqual(server.transcribe(audio, tentative=True), "")
+                self.assertEqual(server.transcribe(self.wav()), "")
+                self.assertEqual(ask.call_count, 2)
+
     def test_speech_is_carried_to_the_ears_and_comes_back_as_words(self):
         ears = self.with_ears(text=" What is using the disk?\n")
         self.assertEqual(self.call("GET", "/voice")[1], {"available": True, "name": "whisper.cpp · test"})

@@ -35,7 +35,7 @@ const env = spawn('python3',[__dirname+'/dashboard_env.py'],{stdio:['ignore','pi
           return stream.stream;
         };
         document.addEventListener('pointerup',() => { window.release = performance.now(); },true);
-        document.addEventListener('holon:transcript',() => {
+        for (const event of ['holon:transcript','holon:silent']) document.addEventListener(event,() => {
           requestAnimationFrame(() => { window.elapsed = Math.ceil(performance.now()-window.release); });
         });
       },fs.readFileSync(file,'base64'),process.env.PARTIALS === '1');

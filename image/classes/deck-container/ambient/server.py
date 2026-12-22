@@ -445,7 +445,7 @@ def whisper_options(wav):
     return {"audio_ctx": str(context), "best_of": "1", "temperature_inc": "0"}
 
 
-def ask_ears(wav, form):
+def ask_ears(wav, form, options=None):
     boundary = "holon" + secrets.token_hex(16)
 
     def field(name, value):
@@ -456,7 +456,7 @@ def ask_ears(wav, form):
         field("response_format", form),
         field("temperature", "0"),
         field("model", STT_MODEL),
-        *(field(k, v) for k, v in whisper_options(wav).items()),
+        *(field(k, v) for k, v in (options or {}).items()),
         (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="speech.wav"\r\n'
          "Content-Type: audio/wav\r\n\r\n").encode(),
         wav, b"\r\n", f"--{boundary}--\r\n".encode(),
@@ -468,11 +468,27 @@ def ask_ears(wav, form):
         return json.loads(resp.read().decode("utf-8", "replace"))
 
 
-def transcribe(wav):
-    """Send one WAV recording to the deck's ears; return the words."""
+def repeated_phrase(text):
+    # A truncated decoding context can cause a phrase to loop. Never clip
+    # words out of the user's command. Recheck the original recording.
+    words = re.findall(r"\w+", text.casefold())
+    return any(words[:size] == words[size:2*size] and
+               (len(words) == 2*size or words[:size] == words[2*size:3*size])
+               for size in range(1, min(40, len(words)//2) + 1))
+
+
+def transcribe(wav, tentative=False):
+    """Decode the same audio again at default context only when necessary."""
+    options = whisper_options(wav)
     try:
-        # Asked for in full, so the model's own doubt comes with the words.
-        return heard(ask_ears(wav, "verbose_json"))
+        text = heard(ask_ears(wav, "verbose_json", options))
+        if options and not tentative and (not text or repeated_phrase(text)):
+            with wave.open(io.BytesIO(wav)) as audio:
+                samples = memoryview(audio.readframes(audio.getnframes())).cast("h")
+                if not any(abs(value) > 8 for value in samples):
+                    return ""
+            text = heard(ask_ears(wav, "verbose_json"))
+        return text
     except urllib.error.HTTPError as e:
         if e.code not in (400, 415, 422):
             raise
@@ -653,7 +669,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"error": "audio must be a WAV recording"})
             return
         try:
-            text = transcribe(wav)
+            text = transcribe(wav, tentative=True) if self.headers.get("X-Holon-Preview") == "1" else transcribe(wav)
         except urllib.error.HTTPError as e:
             e.close()
             self._json(502, {"error": f"the deck's ears refused the recording (HTTP {e.code})"})

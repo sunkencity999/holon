@@ -113,6 +113,38 @@ async function observe(browser, theme, ports) {
   await page.waitForSelector("#draft0");
   assert.equal(await page.$eval("#draft0",n=>n.textContent),"private draft");
   await page.evaluate(() => document.getElementById("remove0").click());
+  // The first permission dialog can outlast a hold. A late stream must
+  // close without starting another recording or leaving the button stuck.
+  await page.waitForFunction(() => window.holon.state().ears.available);
+  await page.evaluate(() => {
+    window.actualMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = () => new Promise(resolve => {
+      window.openLate = async () => { window.lateStream = await window.actualMedia({audio:true}); resolve(window.lateStream); };
+    });
+  });
+  await page.hover("#mic"); await page.mouse.down();
+  await page.waitForFunction(() => !!window.openLate);
+  await page.mouse.up();
+  assert.match(await page.$eval("#voiceStatus",n => n.textContent),/Released before/);
+  await page.evaluate(async () => {
+    await window.openLate();
+    navigator.mediaDevices.getUserMedia = window.actualMedia;
+  });
+  await page.waitForFunction(() => window.lateStream.getTracks().every(t => t.readyState === "ended"));
+  assert.equal(await page.evaluate(() => window.holon.state().talk),"idle");
+  await page.evaluate(() => {
+    document.getElementById("rawMic").click();
+    navigator.mediaDevices.getUserMedia = opts => { window.captureOptions = opts.audio; return window.actualMedia(opts); };
+  });
+  await page.hover("#mic"); await page.mouse.down();
+  await page.waitForFunction(() => window.holon.state().talk==="recording");
+  await page.mouse.up();
+  assert.match(await page.$eval("#voiceStatus",n=>n.textContent),/Hold the microphone/);
+  assert.equal(await page.evaluate(() => captureOptions.noiseSuppression),false);
+  await page.evaluate(() => {
+    document.getElementById("rawMic").click();
+    navigator.mediaDevices.getUserMedia = window.actualMedia;
+  });
   // Tentative words must never enter a turn, even with release-to-send.
   await page.waitForFunction(() => window.holon.state().ears.available);
   const count = (await events()).filter(e => e.type === "message").length;

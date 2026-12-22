@@ -778,6 +778,15 @@ async function toWav(blob) {
   const src = off.createBufferSource();
   src.buffer = audio; src.connect(off.destination); src.start();
   const pcm = (await off.startRendering()).getChannelData(0);
+  if (HOLON.desktop) {
+    // Keep a margin around even very quiet speech. WebKit may start a
+    // recording with digital silence while switching audio devices.
+    const first = pcm.findIndex(v => Math.abs(v) > 4 / 32768);
+    if (first < 0) throw new Error("No microphone signal. Check the system input and try unprocessed input in Work.");
+    let last = pcm.length-1;
+    while (last > first && Math.abs(pcm[last]) <= 4 / 32768) last--;
+    return pcmWav(pcm.subarray(Math.max(0,first-3200),last+3201),rate);
+  }
   return pcmWav(pcm, rate);
 }
 function pcmWav(pcm, rate) {
@@ -798,6 +807,14 @@ function pcmWav(pcm, rate) {
 // A recording belongs to one draft and one turn. Invalidate it even if
 // getUserMedia, decoding or an old transcription is still in flight.
 let speech = null;
+function voiceStatus(text, sending = false) {
+  if (HOLON.desktop) tell("voiceStatus", {text, sending});
+}
+function micWarning(text) {
+  note(text,"warn");
+  voiceStatus(text);
+  paintTalk();
+}
 function discardSpeech() {
   if (!HOLON.desktop) return;
   const old = speech;
@@ -815,6 +832,7 @@ function stopTurn() {
 }
 async function talkStart() {
   if (V.state !== "idle") return;
+  voiceStatus("");
   const take = speech = HOLON.desktop ? { controller: new AbortController(), draft: box.value,
     latched: V.held === "latch", busy: S.busy, session: talkingIn, linked: S.link } : null;
   if (!V.ears.available) {
@@ -828,12 +846,16 @@ async function talkStart() {
   V.state = "arming"; paint();
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    const raw = HOLON.desktop && $("rawMic")?.checked;
+    stream = await navigator.mediaDevices.getUserMedia({ audio: raw
+      ? { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      : { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
   } catch (err) {
     if (speech !== take) return;
     V.state = "idle";
-    note(err && err.name === "NotAllowedError" ? "the microphone is blocked for this page — allow it in the browser"
-                                                 : "no microphone answered", "warn");
+    V.held = false;
+    micWarning(err && err.name === "NotAllowedError" ? "Microphone blocked. Allow access for this app or browser."
+                                                     : "No microphone answered. Check the system input.");
     paint(); return;
   }
   if (!V.held || speech !== take) {            // let go before the microphone opened
@@ -841,9 +863,23 @@ async function talkStart() {
     if (speech === take) { V.state = "idle"; paint(); }
     return;
   }
-  const chunks = [], rec = new MediaRecorder(stream);
-  rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-  rec.start();
+  const chunks = [];
+  let rec;
+  try {
+    rec = new MediaRecorder(stream);
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onerror = () => {
+      stream.getTracks().forEach(t => t.stop());
+      if (speech !== take || !take) return;
+      discardSpeech();
+      micWarning("Recording interrupted. Check the microphone and hold again.");
+    };
+    rec.start();
+  } catch {
+    stream.getTracks().forEach(t => t.stop());
+    V.state = "idle"; V.held = false;
+    micWarning("Recording could not start. Check microphone access."); paint(); return;
+  }
   V.rec = rec; V.stream = stream; V.chunks = chunks;
   V.t0 = performance.now(); V.state = "recording";
   V.cap = setTimeout(() => { V.held = false; talkStop(false); }, TALK_MAX);
@@ -883,46 +919,74 @@ async function deviceStop(discard) {
 }
 function talkStop(discard) {
   clearTimeout(V.cap);
-  if (V.state !== "recording") return;        // still opening: talkStart sees the key is up and backs out
+  if (V.state !== "recording") {
+    if (HOLON.desktop && !discard && V.state === "arming") {
+      // A permission prompt may consume the release. Never send a later
+      // recording from this request, even if the next hold has begun.
+      discardSpeech();
+      micWarning("Released before the microphone opened. Once access is allowed, hold again until you see “hearing”.");
+    }
+    return;
+  }
   if (V.device) { deviceStop(discard); return; }
   const rec = V.rec, stream = V.stream, chunks = V.chunks, take = speech;
   const keep = !discard && performance.now() - V.t0 >= TALK_MIN;
   V.rec = V.stream = V.chunks = null;
   V.state = keep ? "transcribing" : "idle";
   tell("mic", { stream: null });
+  if (take && !keep && !discard) micWarning("Hold the microphone while speaking, then release to finish.");
   rec.onstop = async () => {
     stream.getTracks().forEach((t) => t.stop());            // the microphone closes here
     if (!keep || speech !== take) return;
     try {
       const wav = await toWav(new Blob(chunks, { type: rec.mimeType || "audio/webm" }));
+      if (speech !== take) return;
       const r = await fetch("/transcribe", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav, signal: take ? take.controller.signal : undefined });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "the deck's ears are not answering");
       if (speech !== take) return;
       if (!take || (take.session === talkingIn && box.value === take.draft)) {
         heard(typeof d.text === "string" ? d.text : "", take);
-      }
+      } else voiceStatus("Draft or conversation changed. Recording discarded.");
     } catch (err) {
       if (speech !== take) return;
-      note(String((err && err.message) || err), "warn");
+      if (take && String(err.message).startsWith("No microphone signal")) tell("silent", {});
+      micWarning(String((err && err.message) || err));
       hearCheck();                              // the ears may be gone; show it on the button
     }
     V.state = "idle"; paint();
   };
-  rec.stop(); paint();
+  if (rec.state !== "inactive") rec.stop();
+  else {
+    stream.getTracks().forEach(t => t.stop());
+    V.state = "idle";
+    if (keep) micWarning("Microphone disconnected. Try recording again.");
+  }
+  paint();
 }
 function heard(text, take) {
   if (take) tell("transcript", {});
-  if (!text) { note("heard nothing — keep holding while you speak"); return; }
+  if (!text) {
+    if (take) micWarning("heard nothing — check the microphone input or try unprocessed input in Work");
+    else note("heard nothing — keep holding while you speak");
+    return;
+  }
   const have = box.value.trim();
   box.value = have ? have + " " + text : text;
   grow();
   if (take && (take.latched || take.busy !== S.busy || have || !take.linked || S.asks.size)) {
     note("speech added to draft — review before sending");
+    voiceStatus("Speech added to draft · review and press Send.");
     box.focus(); return;
   }
-  if (V.set.ptt_release === "send" && ws && ws.readyState === 1) { submit(); return; }
-  if (V.set.ptt_release === "send") note("the link is down — your words are in the box", "warn");
+  if (V.set.ptt_release === "send" && ws && ws.readyState === 1) {
+    const steering = S.busy;
+    submit();
+    if (box.value.trim()) voiceStatus("Voice prompt kept in the composer. Review and press Send.");
+    else voiceStatus(steering ? "Voice update sent to the current turn" : "Voice prompt sent · waiting for PRE", true);
+    return;
+  }
+  if (V.set.ptt_release === "send") micWarning("the link is down — your words are in the box");
   box.focus();
 }
 
@@ -986,7 +1050,13 @@ document.addEventListener("keyup", (e) => {
 }, true);
 // If the window loses focus the release would never be seen. Nothing ships
 // without a release this page saw: drop what was recorded.
-window.addEventListener("blur", () => { if (HOLON.desktop) discardSpeech(); else if (V.held) letGo(true); });
+window.addEventListener("blur", () => {
+  if (HOLON.desktop) {
+    const interrupted = V.state !== "idle";
+    discardSpeech();
+    if (interrupted) micWarning("Recording cancelled when focus changed. Return to Holon and hold again.");
+  } else if (V.held) letGo(true);
+});
 
 mic.addEventListener("pointerdown", (e) => {
   if (e.button || V.held) return;
@@ -995,7 +1065,12 @@ mic.addEventListener("pointerdown", (e) => {
   V.held = "pointer"; talkStart();
 });
 mic.addEventListener("pointerup", () => { if (V.held === "pointer") { V.held = false; talkStop(false); } });
-mic.addEventListener("pointercancel", () => { if (V.held === "pointer") { V.held = false; talkStop(true); } });
+mic.addEventListener("pointercancel", () => {
+  if (V.held === "pointer") {
+    letGo(true);
+    voiceStatus("Hold interrupted · try again once microphone access is allowed.");
+  }
+});
 mic.addEventListener("contextmenu", (e) => e.preventDefault());            // a long press is talking, not a menu
 
 $("talkset").addEventListener("click", () => {

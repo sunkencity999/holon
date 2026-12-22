@@ -11,6 +11,10 @@ HERE = Path(__file__).resolve().parent
 
 EDITS = {
     "server.js": [
+        # Allow the dashboard's Compose service address on HTTP only. Adding
+        # a browser origin would also extend WebSocket access unnecessarily.
+        ("for (const o of ALLOWED_WS_ORIGINS) {", """if (process.env.HOLON_INTERNAL_HOST === 'harness') ALLOWED_HTTP_HOSTS.add('harness');
+for (const o of ALLOWED_WS_ORIGINS) {"""),
         ("  const pendingConfirms = new Map();", """  const pendingConfirms = new Map();
   const holonJob = require('./holon-jobs.cjs').attach(ws, () => sessionId, {
     appendMessage, routeAndRespond, cwd: CWD, streamChat: require('./src/ollama').streamChat

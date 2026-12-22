@@ -274,6 +274,39 @@
   // A second capture path produces tentative text only. Keep at most six
   // seconds of mono PCM, one request in flight and no audio after release.
   const voice = section("Voice · push to talk");
+  const message = node("div","voiceStatus");
+  message.setAttribute("role","status");
+  message.hidden = true;
+  desk.before(message);
+  const raw = option(voice, "rawMic", "Use unprocessed microphone input on this device", () => {
+    try { localStorage.setItem("holon.rawMic",raw.checked ? "1" : "0"); } catch {}
+  });
+  try { raw.checked = localStorage.getItem("holon.rawMic") === "1"; } catch {}
+  voice.append(el("p","", "If recordings sound muted, enable unprocessed input and try again. Use headphones to avoid echoes."));
+  let pendingVoice = false;
+  function report(text = "") {
+    message.textContent = text;
+    message.hidden = !text;
+  }
+  document.addEventListener("holon:voiceStatus", ({detail}) => {
+    pendingVoice = !!detail.sending;
+    report(detail.text);
+  });
+  document.addEventListener("holon:event", ({detail:m}) => {
+    if (!pendingVoice) return;
+    if (m.type === "holon_receipt" && m.state === "running") report("Voice prompt received · waiting for the agent");
+    if (["token","tool_call","done","error"].includes(m.type)) {
+      if (m.type === "done" && !m.aborted) report("The agent finished without a reply. Check the model in Connections.");
+      else report();
+      pendingVoice = false;
+    }
+  });
+  document.addEventListener("holon:disconnect", () => {
+    if (pendingVoice) report("Connection lost · check the conversation before trying again.");
+    pendingVoice = false;
+  });
+  for (const name of ["session","stop","turn"]) document.addEventListener("holon:"+name,() => { pendingVoice = false; report(); });
+  box.addEventListener("input",() => { if (!pendingVoice) report(); });
   const partial = node("output","partial");
   partial.setAttribute("aria-live","polite");
   desk.before(partial);
@@ -319,7 +352,7 @@
       buffer.forEach((part,i) => data.set(part,i*4096));
       try {
         const res = await fetch("/transcribe", {method:"POST", signal:controller.signal,
-          headers:{"Content-Type":"audio/wav"},body:pcmWav(data,ac.sampleRate)});
+          headers:{"Content-Type":"audio/wav","X-Holon-Preview":"1"},body:pcmWav(data,ac.sampleRate)});
         const d = await res.json();
         if (!controller.signal.aborted && d.text) {
           // The end of a window often cuts a word in half. Only expose

@@ -20,6 +20,9 @@ For a one-minute practice run, open **Practice**, choose **Show me**, change Lin
 
 ### Voice and offline work
 
+On a Mac, grant microphone access to Holon. If the first permission dialog interrupts the press, hold the microphone again until it says **hearing**, speak, then release. Right Option also works with the default binding. The strip above the composer reports a discarded hold, silent input, a draft awaiting review, or receipt by PRE. If the system input meter moves but Holon hears nothing, try **Work → Voice → Use unprocessed microphone input**. That preference stays in this device's browser profile. Check for an unsent draft before pressing Send. Use Command+R in the Mac app after an upgrade to load the new dashboard.
+
+
 - Hold the talk key or microphone. Optional tentative words use a local speech service while held. The recognizer receives at most six seconds per preview and only one preview request at a time. Final recognition still uses the complete recording. Preview work can contend with final recognition on slow machines.
 - **Start dictation** latches the microphone until Finish or the normal talk timeout. It always leaves a draft. Edits, losing focus, Stop, a session switch or a lost link invalidate pending audio. No spoken word grants permission. Read-aloud needs a voice the browser reports as local.
 - **Save composer on this device** keeps text in this browser profile for the current session. Reopen the draft, edit it, and explicitly return it to an empty composer. Reconnection never sends it. Delete sensitive drafts when done. This storage is separate from the terminal's deferred queue.
@@ -106,7 +109,7 @@ The browser probe uses isolated fake audio and PRE. Test OS permissions, keyboar
 
 ### Measure speech latency
 
-Short, mono 16 kHz PCM recordings sent to the bundled recognizer use [whisper.cpp request parameters](https://github.com/ggml-org/whisper.cpp/blob/v1.9.6/examples/server/server.cpp) to size the encoder window to the full utterance plus trailing context. The fast path disables temperature retries. Set `HOLON_STT_FAST=0` in the installed Compose environment and recreate ambient to compare the default decoding behavior. The tradeoff can affect accuracy. Long dictation and external service configurations retain the standard request.
+Short, mono 16 kHz PCM recordings sent to the bundled recognizer use [whisper.cpp request parameters](https://github.com/ggml-org/whisper.cpp/blob/v1.9.6/examples/server/server.cpp) to size the encoder window to the full utterance plus trailing context. The fast path disables temperature retries. After an empty result with a signal or a repeated phrase, a final recording gets a second pass with the standard context. The retry can exceed 500 ms. Both passes apply the same no-speech filter. Set `HOLON_STT_FAST=0` in the installed Compose environment and recreate ambient to compare the default decoding behavior. The tradeoff can affect accuracy. Long dictation and external service configurations retain the standard request.
 
 To repeat the measurement, prepare several short WAV files and a matching `.txt` reference for each, including an empty reference for silence. Start a separate local whisper.cpp test server. Set `CHROME` to the browser executable if needed. The test routes synthetic audio through the real recorder and dashboard with a disposable PRE fixture. It checks normalized transcripts and measures from pointer release to the draft’s next animation frame. Silence stays out of the latency distribution. Set `PARTIALS=1` for a separate test with tentative recognition enabled.
 

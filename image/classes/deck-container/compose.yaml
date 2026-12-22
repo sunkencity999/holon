@@ -45,6 +45,8 @@ services:
       # port-forward reaches it via eth0. What the world can reach is decided
       # by the host-side binding above.
       PRE_BIND: "0.0.0.0"
+      # Ambient contacts this service over Compose's internal network.
+      HOLON_INTERNAL_HOST: "harness"
       # The mind to wire at boot. Empty means "leave the harness's provider
       # alone" — never a guess at a service that may not exist.
       MIND_URL: "${ENGINE_URL:-}"
