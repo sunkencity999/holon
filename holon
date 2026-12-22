@@ -9,7 +9,7 @@
 #   holon doctor --desktop   calibrate text guidance on synthetic tasks
 #   holon look [name]      say which look it wears, or change it (yako, plain)
 #   holon status           is it up, and where
-#   holon companion        summon the local workbook panel and Stop switch
+#   holon companion        summon window controls, workbook previews and Stop
 #   holon desktop          can the deck see and operate this computer's desktop,
 #                          and what this machine still needs for that
 #   holon start            bring the deck up and open nothing

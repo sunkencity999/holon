@@ -34,9 +34,27 @@ Run `./holon companion` from the checkout, including in WSL. The first run insta
 |---|---|
 | Bring the floating panel to the pointer's display | Ctrl+Shift+Space or Command+Shift+Space. Set `HOLON_SUMMON` to change it. |
 | Open the saved routine's preview | F13 |
-| Pause the host helper and discard the workbook preview | F14 or Ctrl/Command+Shift+Escape |
+| Pause the host helper and discard pending actions | F14 or Ctrl/Command+Shift+Escape |
 
 These keys work with a keyboard or a switch that emits the corresponding key. A failed global registration is listed in the panel. The buttons remain available. **Second display** mirrors task status and ranges. Without a second monitor, move the extra window manually.
+
+### Control one window
+
+Open **Control a window → List windows**. Select a window and choose **Inspect controls**. This reads accessible control names and checks supported field values locally. It requires no screen capture. During selection, the integrated PRE helper pauses and earlier turns lose their desktop grant. Finish any PRE work before selecting a window. The normal PRE chat has its own wider permissions.
+
+- **Windows** runs [UI Automation](https://learn.microsoft.com/en-us/dotnet/api/system.windows.automation.automationelement) in Windows PowerShell. Elevated and protected windows may be unavailable.
+- **macOS** uses Swift from the Xcode Command Line Tools and [Accessibility](https://developer.apple.com/documentation/applicationservices/axuielement). If refused, check System Settings → Privacy & Security → Accessibility for the application launching the helper. The PRE host helper and companion can have separate grants.
+- **Linux** uses [AT-SPI](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/class.Accessible.html). On Debian or Ubuntu install `python3-gi gir1.2-atspi-2.0 at-spi2-core`. Use a desktop session with accessibility enabled and a Python 3 installation that can import `gi`.
+
+Choose a named control. To replace text, supply the full new value. **Preview action** works offline. **Suggest a control** sends the instruction and control labels to the configured loopback model. Labels can contain sensitive information. The model can nominate one index. It cannot supply the replacement text or approve the change.
+
+Review the window, process, control and effect. **Apply once** checks the same window and accessibility objects again, including the supported field contents and toggle states. The native worker holds those values in memory until release. A changed snapshot, ambiguous label, missing permission or expired selection requires a fresh review. The scan is bounded to 900 nodes and 120 supported controls. Password controls reported by the OS are excluded. Custom canvases and controls without usable labels may need manual input.
+
+Text replacements and toggles get a bounded read-back. Presses can send, purchase or delete immediately. Check the app before approving. A button press has no general postcondition, so the companion reports its outcome as unknown and releases the window. It never retries. The app can change other windows or external state in response. No selection can undo an operation the OS has accepted.
+
+While inspecting, the panel checks pointer movement every 30 ms and again before dispatch. Movement outside the panel by at least five logical pixels from the starting position pauses locally. Focus changes, Stop, screen lock and sleep revoke pending actions. **Resume** requires a fresh selection. [Wayland lacks reliable global pointer coordinates](https://www.electronjs.org/docs/latest/api/screen), so it uses focus loss and explicit Stop. PRE's separate host computer tool compares settled cursor positions between calls and batch steps where it can read the pointer. Movement during synthetic input can be missed. The original corner failsafe remains available.
+
+### Work with a saved chart
 
 1. Use **Choose workbook** to pick a saved local `.xlsx` under 16 MiB with exactly one simple standard line or clustered column chart and local cell references. Save any open editor changes first. The companion works on the disk version. Stacked, combination, signed and macro-enabled files are outside this operation.
 2. **Show me** presents the editor's chart menu path. The optional [Electron window picker](https://www.electronjs.org/docs/latest/api/session#sessetdisplaymediarequesthandlerhandler-opts) offers up to eight named windows. Choose one explicitly for a brief local view. Click the preview to mark a point. The marker clears on detected changes. Sharing expires after 15 seconds. The panel sends no frames to the model. Wayland uses in-panel instructions and disables window observation when a window-only source cannot be assured.
@@ -84,17 +102,29 @@ node docs/desktop-review/probe.cjs
 (cd app/companion && npm ci && npm test)
 ```
 
-The browser probe uses isolated fake audio and PRE. Test OS permissions, keyboard conflicts, window selection, capture revocation and secondary displays on each actual deployment before relying on them. The native companion currently targets a single workbook transformation. It does not automate arbitrary editor windows or attach highlights to live accessibility controls.
+The browser probe uses isolated fake audio and PRE. Test OS permissions, keyboard conflicts, window selection, capture revocation and secondary displays on each actual deployment before relying on them. The desktop CI workflow exercises Windows UI Automation with a disposable WinForms window, Linux AT-SPI with two GTK windows under Xvfb, and Swift type checking on macOS.
+
+### Measure speech latency
+
+Short, mono 16 kHz PCM recordings sent to the bundled recognizer use [whisper.cpp request parameters](https://github.com/ggml-org/whisper.cpp/blob/v1.9.6/examples/server/server.cpp) to size the encoder window to the full utterance plus trailing context. The fast path disables temperature retries. Set `HOLON_STT_FAST=0` in the installed Compose environment and recreate ambient to compare the default decoding behavior. The tradeoff can affect accuracy. Long dictation and external service configurations retain the standard request.
+
+To repeat the measurement, prepare several short WAV files and a matching `.txt` reference for each, including an empty reference for silence. Start a separate local whisper.cpp test server. Set `CHROME` to the browser executable if needed. The test routes synthetic audio through the real recorder and dashboard with a disposable PRE fixture. It checks normalized transcripts and measures from pointer release to the draft’s next animation frame. Silence stays out of the latency distribution. Set `PARTIALS=1` for a separate test with tentative recognition enabled.
+
+```sh
+HOLON_PUPPETEER="$HOME/pre/web/node_modules/puppeteer-core" \
+HOLON_TEST_STT_URL=http://127.0.0.1:8080/inference \
+node tests/browser/voice-latency.cjs /path/to/fixtures/*.wav
+```
 
 ### What was exercised during development
 
 | Check | Observed result |
 |---|---|
 | macOS browser, both looks | Approve, Deny and Stop remained reachable at 1366×768, 1024×600, 800×480 and 640×480. Releasing a delayed transcript after Stop sent no second message. |
-| Local speech | On one synthetic chart instruction, the tentative prefix appeared 2.68 seconds into the hold. The full local Whisper transcript matched the phrase 1.32 seconds after release. This single run missed the proposed 500 ms release target. |
+| Local speech | On an Apple silicon Mac with four Whisper CPU threads and base.en, eight synthetic English commands matched after punctuation and case normalization. Median 203.5 ms, slowest 288 ms. Silence produced an empty draft. The earlier full-context chart test took 1.32 seconds. These are fixture measurements, not a guarantee on live audio or other hardware. |
 | Local model | All five text checks passed with a 256-token budget in one run. A shorter budget had produced incomplete answers. Model results vary. |
 | Workbook | A generated eight-row workbook reopened independently as a column chart with unchanged values. Tests include prefixed XML, stale revisions, changed output, accidental repeats and proposal expiry. |
 | PRE | Integration tested against `5917b8b` in a disposable copy. A network-isolated WebSocket test used a deterministic model stub with the actual PRE server and tool dispatcher. |
 | Updates | Two disposable Git repositories, simulated health failure, an isolated Compose project with real Docker mounts, and a PowerShell argument test with distribution and directory names containing spaces. |
 
-Still to verify in interactive OS sessions are Windows cold startup, permissions and revocation, capture at mixed display scales, global shortcuts, multi-monitor behavior and real external switches. The Linux check used a headless container. No live screen or microphone was used for the new capture tests. The companion uses an explicitly selected file, manual markers and a short menu hint. General-purpose window-scoped command grants, automatic pointer takeover, paired remote control and arbitrary recorded workflows remain outside this implementation.
+The Mac used for development denied Accessibility. The permission refusal and Swift build passed. A live Mac window edit, mixed display scales, secondary displays, external switches and physical pointer interruption still need interactive validation. The automated checks used synthetic audio and disposable windows. Remote control and arbitrary recorded workflows remain outside the desktop companion.

@@ -100,6 +100,9 @@ class Scope {
   async select(index,point) {
     if (!Number.isInteger(index) || !this.view.windows?.[index] || this.clock() >= this.view.expires) throw Error(errors.stale);
     this.view.target = this.view.windows[index].label;
+    if (this.view.windows.filter(w => w.label === this.view.target).length !== 1) {
+      throw Error('These windows have identical names. Rename one or close the duplicate, then list again.');
+    }
     this.origin = point;
     delete this.view.windows;
     const result = await this.request({op:'select',index});
@@ -110,6 +113,9 @@ class Scope {
   preview(index,text) {
     const control = this.view.controls?.[index];
     if (!Number.isInteger(index) || !control || this.view.busy || this.clock() >= this.view.expires) throw Error(errors.stale);
+    if (this.view.controls.some(other => other !== control && other.label === control.label && other.action === control.action)) {
+      throw Error('Several controls have this label. Use the app directly for this step.');
+    }
     if (control.action === 'replace') {
       if (typeof text !== 'string' || !text || text.length > 2000 || /[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(text)) {
         throw Error('Provide up to 2,000 characters of plain replacement text.');

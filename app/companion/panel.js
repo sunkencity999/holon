@@ -26,6 +26,7 @@ function windowState(s) {
   $('windowReview').hidden = !review;
   $('effect').textContent = review ? v.target+'\n'+review.action+' · #'+(review.index+1)+' '+review.label+
     (review.text ? '\nReplace full value with '+JSON.stringify(review.text) : '') : '';
+  if (review) $('elements').value = String(review.index);
   if (review) $('windowReview').scrollIntoView({block:'nearest'});
 }
 

@@ -122,3 +122,11 @@ test('late native replies cannot provide a new session with access', async () =>
   await assert.rejects(pending);
   assert.deepEqual(scope.view,{});
 });
+test('ambiguous names require handoff', async () => {
+  const {scope} = await selected();
+  scope.view.controls.push({...scope.view.controls[0],index:2});
+  assert.throws(() => scope.preview(0,'test'),/Several controls/);
+  await scope.list();
+  scope.view.windows.push({...scope.view.windows[0],index:1});
+  await assert.rejects(scope.select(0,origin),/identical names/);
+});

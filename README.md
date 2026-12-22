@@ -112,7 +112,7 @@ Risky steps — delete, send, pay, a password field — are asked about in the c
 
 ### Desktop work and upgrades
 
-Open **Work** above the composer for desktop status, text-only guidance, step review, visual evidence, voice options and local drafts. Run `./holon companion` at the repository root for the optional floating workbook panel and physical Stop key.
+Open **Work** above the composer for desktop status, text-only guidance, step review, visual evidence, voice options and local drafts. Run `./holon companion` at the repository root to inspect a single window, approve a named control, or preview a workbook change. Moving the pointer out of the panel during scoped control pauses dispatch on macOS, Windows and X11. Focus loss and the physical Stop key also pause it.
 
 Use `./holon update --dry-run` to check the upstream revisions, then `./holon update` to upgrade both Holon and PRE. Windows users can run `update.ps1` through PowerShell. The [desktop guide](docs/DESKTOP.md) covers installation, backup locations, recovery and capability limits.
 

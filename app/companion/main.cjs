@@ -14,8 +14,9 @@ function readGate() {
   catch (e) { return {paused:e.code !== 'ENOENT'}; }
 }
 function releaseGate() {
-  if (scopeGate && readGate().epoch === scopeGate) writeGate(false);
+  const expected = scopeGate;
   scopeGate = null;
+  if (expected && readGate().epoch === expected) writeGate(false);
 }
 let panel, monitor, marker, registered = [], note = 'Inspect a window or choose a saved workbook. Access starts only when you ask.';
 let caption = '', plan, checking = false, controller;
@@ -145,7 +146,9 @@ async function ask(text, propose, controls) {
 }
 function checkScope() {
   if (!scope.worker) return;
-  if (Date.now() >= scope.view.expires) {
+  if (scope.origin && (!scopeGate || readGate().epoch !== scopeGate)) {
+    stop('Desktop grant changed. ');
+  } else if (Date.now() >= scope.view.expires) {
     revoke(true); update('Selection expired · resume and choose again.');
   } else if (scope.origin && (!panel?.isFocused() || (!wayland && moved(scope.origin,screen.getCursorScreenPoint(),panel.getBounds())))) {
     stop('Pointer or focus takeover. ');
@@ -165,6 +168,7 @@ async function windowAction(action,value) {
     return update('Select one window, then inspect its controls.');
   }
   if (action === 'inspectWindow') {
+    if (scope.view.busy || !scope.view.windows) return;
     if (readGate().paused) return stop('Desktop is paused. ');
     scopeGate = writeGate(true);
     const loading = scope.select(value,wayland ? {x:0,y:0} : screen.getCursorScreenPoint());
@@ -186,7 +190,8 @@ async function windowAction(action,value) {
       index = await ask(value.instruction,false,scope.view.controls);
       if (index === undefined) return;
     }
-    scope.preview(index,value.text);
+    try { scope.preview(index,value.text); }
+    catch (e) { return update(e.message); }
     return update('Review the target and effect. Pressing a button can commit an external change.');
   }
   if (action === 'applyWindow') {
@@ -214,7 +219,7 @@ async function act(action,value) {
       return;
     }
     if (action === 'resume') {
-      if (workbook.file) {
+      if (workbook.file && fs.existsSync(workbook.file)) {
         const item = workbook.select(workbook.file);
         caption = item.file+' · '+item.kind+' · '+item.ranges.join(' · ');
       }
@@ -310,6 +315,7 @@ function start() {
   for (const event of ['lock-screen','suspend']) powerMonitor.on(event,() => stop());
   screen.on('display-metrics-changed',() => { clearMarker(); if (scope.origin) stop('Display changed. '); });
   panel.webContents.on('render-process-gone', () => { if (scope.worker) stop(); });
+  panel.webContents.on('unresponsive', () => { if (scope.worker) stop(); });
   if (!testing) {
     setInterval(checkScope,30);
     const keys = [[process.env.HOLON_SUMMON || 'CommandOrControl+Shift+Space',summon],
