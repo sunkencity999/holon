@@ -1435,7 +1435,9 @@ def measure(base, model, max_tokens=48):
                 delta = json.loads(line[5:])["choices"][0].get("delta") or {}
             except (ValueError, KeyError, IndexError, TypeError, AttributeError):
                 continue
-            if delta.get("content") or delta.get("reasoning_content"):
+            # Thinking counts too. Engines name it differently: llama.cpp and
+            # DeepSeek say reasoning_content, vLLM and OpenRouter say reasoning.
+            if delta.get("content") or delta.get("reasoning_content") or delta.get("reasoning"):
                 last = time.monotonic()
                 first = first or last
                 n += 1
