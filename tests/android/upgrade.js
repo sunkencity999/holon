@@ -48,7 +48,7 @@ const installed = () => {
     // ── the older build, fresh ──
     quiet("am force-stop " + PKG);
     try { adb("uninstall", PKG); } catch { /* it was not there */ }
-    adb("install", OLDER);
+    dev.install(OLDER);
     const was = installed();
     check("the older build is on the device", !!was.name && was.code > 0, was);
     if (SDK >= 23) quiet("pm grant " + PKG + " android.permission.RECORD_AUDIO");
@@ -132,7 +132,7 @@ const installed = () => {
 
     // ── the newer build goes over it ──
     let refused = "";
-    try { adb("install", "-r", NEWER); } catch (e) { refused = String((e.stdout || "") + (e.stderr || "") || e.message).trim().split("\n").pop(); }
+    try { dev.install(NEWER, "-r"); } catch (e) { refused = String((e.stdout || "") + (e.stderr || "") || e.message).trim().split("\n").pop(); }
     const now = installed();
     check("the newer build goes over the older one, with nothing removed first", !refused && now.code > was.code && now.name !== was.name, refused || [was.name, now.name]);
     check("Android counts it as an update of the same app, not a new one", !!now.first && now.first === was.first && now.last !== was.last, [was, now]);
@@ -166,6 +166,14 @@ const installed = () => {
     check("the file is still in the deck's folder", /kept through an update/.test(read), read);
     const found = await step("memory_search", { query: "door" });
     check("the memory can be found, in full", /The blue door is the way in\./.test(found), found);
+    // A build that can look at itself says which build it is, and reads its own source: a signed release carries that too.
+    if (mind.tools.indexOf("deck") >= 0) {
+      const about = await step("deck", { action: "about" });
+      check("asked what it is, the newer build names itself, counts what was kept, and shows no key",
+            about.indexOf("Version " + now.name) >= 0 && /\b1 memory\b/.test(about) && /\b1 file in your folder/.test(about) && about.indexOf(KEY) < 0, about.slice(0, 400));
+      const own = await step("deck", { action: "source_read", path: "engine/Self.kt" });
+      check("and it reads the source it was built from", /^\[Your own source\] engine\/Self\.kt, lines 1 to \d+/.test(own) && /package holon\.engine/.test(own), own.slice(0, 200));
+    }
 
     await say("and after the update");
     check("the conversation goes on where it stopped", await p.wait(said("echo: and after the update"), 20000));

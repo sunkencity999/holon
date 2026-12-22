@@ -601,7 +601,7 @@ const PACE = {
   fast:   ["at once", "The ring is drawn as the thing is pressed. Fastest, and hardest to follow."],
 };
 const GROUP = { core: "always there", web: "the web", memory: "memory", files: "files in the deck's folder", screen: "other apps and notifications",
-  device: "this device", phone: "calls and messages", people: "calendar and contacts" };
+  deck: "the deck itself", device: "this device", phone: "calls and messages", people: "calendar and contacts" };
 function paintCare() {
   const box = $("c-confirm"); box.textContent = "";
   for (const [key, [word]] of Object.entries(CARE)) {

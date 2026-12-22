@@ -117,6 +117,7 @@ careful it is, and the conversations.
 | Files | read, write, edit, list, delete: inside the deck's own folder only. |
 | The device | see below: its own tools, the other apps through the deck's hands, notifications, texts and calls. |
 | Voice | hold the microphone: the device's own recognition, or a server you name. `speak` says a reply aloud. |
+| Itself | the `deck` tool: what it is and how it is set up on this device, its settings, its tools and why one is missing, and the source it was built from, which the app carries. See *It can look at itself*, below. |
 
 Not carried, because they belong to a computer or are not built here: PRE's desktop
 tools as such (`computer`, screenshots, windows: on a phone the `screen` tool does that
@@ -138,6 +139,7 @@ starts with none of them: each is a switch of Android's own, flipped by you.
 | texts and calls | `send_message`*, `read_messages`, `place_call`*, `call_history` | Android's dialog, the first time |
 | the other apps | `screen`: see what is on the screen as a numbered outline, and `open`, `tap`, `long_press`, `type`, `scroll`, `swipe`, `press` (back, home, recents, notifications, quick settings, the power menu; lock from Android 9), `wait`, `read`, `point`, and `run` for several steps at once | the deck's **hands**: Settings > Accessibility > Holon |
 | notifications | `notifications`: `list`, `recent`, `open`, `dismiss`, `reply`*, `press`* | **notification access**: Settings > Notifications > Notification access (the place has other names on other phones) |
+| the deck itself | `deck`: `about`, `settings`, `set`*, `tools`, `source_list`, `source_search`, `source_read` | nothing |
 
 \* asked about first.
 
@@ -190,6 +192,37 @@ permission to draw over other apps by itself, to read your files, to use the cam
 to install apps, to start at boot or to follow your location in the background
 (`tests.test_android` holds it to that list). Force-stopping the app switches its
 hands off: that is Android's rule, and a quick way to take them back.
+
+**It can look at itself.** Asked what it is, what it can do here, why something is
+not possible or how it does a thing, the deck looks instead of guessing (the `deck`
+tool):
+
+- `about`: its name and version and the commit it was built from; the device; the
+  mind it is wired to, whether that answers, and its window; its ears; how it
+  searches; which of Android's switches you have given it; how careful it is; how
+  many of its tools it is offered and why the rest are not; what it keeps, and where.
+- `settings`: every setting, in two parts. *Its own*, which it may change once you
+  have said yes to the change as it is shown to you: its name, its pace, the look of
+  the page, what becomes of spoken words when the talk key is let go, and how careful
+  it is, in one direction only: it can make itself more careful, never less. *Yours
+  alone*, on the connections page: which mind, the keys, the tools you switched off,
+  what Android allows it. Asked to change one of those it says where you do it, and
+  you are not shown a question about a change it would not make.
+- `tools`: each tool it has; for one it cannot use, the reason: switched off by you,
+  not possible on this device (and what would make it so), or left out because the
+  model's window is small.
+- `source_list`, `source_search`, `source_read`: the app carries the source it was
+  built from: the engine, the Android side, the page, the build scripts and these
+  two documents, about fifty files and half a megabyte of text, read on the phone
+  with no network. It is read only. An app on Android cannot rewrite itself, so a
+  change is made in the project and arrives as a new build; what the deck can do is
+  say exactly where the change belongs.
+
+A key is never shown to it, there or anywhere: it is told whether one is saved.
+An address is shown without a name, a password or anything after a question mark.
+Nothing private is in what it carries: the same files are in the public project, and
+the signing key and its password are not among them (`tests.test_android` checks the
+list).
 
 Any tool can be switched off on the connections page. With a model whose window is
 under 12,000 tokens only a core set is offered, so that there is room left to talk.
@@ -324,7 +357,9 @@ names the parser).
 android/
   engine/    everything that is not Android (plain Kotlin, runs on any JVM):
              the loopback server, the minds, the tool loop, conversations,
-             memory, the web tools, the connections page
+             memory, the web tools, the connections page, and Self.kt: the
+             deck looking at itself (engine/build.gradle.kts packs the source
+             into every build, under holon/source)
   app/       the Android part: the window (a WebView), the service that keeps a
              turn alive, the device tools, the hands (an accessibility service)
              and the notification reader, speech, the hidden browser, the
@@ -341,16 +376,29 @@ The engine can be run on a desk by itself:
 ## What has and has not been run
 
 Built on macOS (Apple Silicon). Run on **emulators with no window**, the debug app
-driven from the Mac against a stand-in model server (2026-12-21):
+driven from the Mac against a stand-in model server (2026-12-21). Version 0.3.0 ran
+on the newest and the oldest Android; the four between last ran 0.2.0, which differs
+by the `deck` tool:
 
-| Android | Web view | Page shown | What ran |
-|---|---|---|---|
-| 16 (API 36) | 133 | the deck's own | `device.js`: all 141 checks, at seven screen sizes. `hands.js`: 54 of 54 |
-| 12 (API 31) | 91 | the deck's own | `device.js`: all 141 (through an older puppeteer-core, and real touches). `hands.js`: 54 of 54 |
-| 8.0 (API 26) | 58 | the small page | `old.js`: 33 of 33. `hands.js`: 50 of 50 |
-| 7.0 (API 24) | 53 | the small page | `old.js`: 33 of 33. `hands.js`: 50 of 50 |
-| 6.0 (API 23) | 44 | the small page | `old.js`: 33 of 33. `hands.js`: 45 of 45 (no finger strokes before Android 7) |
-| 5.0 (API 21) | 37 | the small page | `old.js`: 33 of 33. `hands.js`: 24 of 24 (no overlays before 5.1; that image has no phone line) |
+| Android | Web view | Page shown | Version | What ran |
+|---|---|---|---|---|
+| 16 (API 36) | 133 | the deck's own | 0.3.0 | `device.js`: all 150 checks, at seven screen sizes. `hands.js`: 54 of 54 |
+| 12 (API 31) | 91 | the deck's own | 0.2.0 | `device.js`: all 141 it then had (through an older puppeteer-core, and real touches). `hands.js`: 54 of 54 |
+| 8.0 (API 26) | 58 | the small page | 0.2.0 | `old.js`: 33 of 33. `hands.js`: 50 of 50 |
+| 7.0 (API 24) | 53 | the small page | 0.2.0 | `old.js`: 33 of 33. `hands.js`: 50 of 50 |
+| 6.0 (API 23) | 44 | the small page | 0.2.0 | `old.js`: 33 of 33. `hands.js`: 45 of 45 (no finger strokes before Android 7) |
+| 5.0 (API 21) | 37 | the small page | 0.3.0 | `old.js`: 34 of 34. `hands.js`: 24 of 24 (no overlays before 5.1; that image has no phone line) |
+
+The deck looking at itself, in the installed app: on Android 16 it named its version
+and the commit it was built from, the device and the mind it was wired to, showed no
+key, listed the 48 files it carries, read its own manifest, found a word in its
+source, refused to make itself less careful without troubling anyone, and changed its
+pace after a yes and back again; on Android 5.0 it said what it was and read
+`engine/Self.kt`. Of five `device.js` runs at 0.3.0, three held all 150 and two
+missed the same single check, which has nothing to do with the new tool:
+`compose_email` said it had handed the draft to the mail app, and that app (it has no
+account on the emulator) was not in front afterwards. Both misses were second runs on
+an emulator already used once; why was not found out.
 
 What `hands.js` does on each: switches the hands and the notification reader on as
 `install-apk.sh --powers` does; has the deck open Android's Settings, read it as an
@@ -370,19 +418,27 @@ Those runs found and fixed: Android 8.0 alone refusing to send a text without th
 phone-state permission; a web view of version 91 calling a touch screen a fine
 pointer, which left the page thinking it was on a desk (the keyboard raised unasked,
 buttons too small for a finger); a question that was not re-shown when the person
-left the page.
+left the page; and, in the checks themselves, an install that an old Android had
+refused going unnoticed (its installer says `Failure` and adb still ends with 0, so
+a check went on against the build that was already there): they read the words now.
 
 The signed release (0.2.0) was built from the same source, installed and started on
 the Android 16 and 5.0 emulators, and the lite build on Android 5.0 (on Android 12, a
 release built earlier the same day): each came up and answered nothing without the
 app's key. (On an emulator Android itself opens the web view's debugging door for
-every app, a release build included; a phone does not.)
+every app, a release build included; a phone does not.) The 0.3.0 release was
+installed over older ones and used on Android 16 and 5.0 (next paragraph); its lite
+build has been built and its signature verified, not installed.
 
 `upgrade.js` on the Android 16 emulator, with the two signed releases: 0.1.0 was
 installed and used, 0.2.0 put over it, 28 of 28. The mind and the key the older
 build had sealed (the newer one sent it with its next request), the conversation and
 every message, a memory, a file in the deck's folder, the settings and a permission
-were all there afterwards, and the conversation went on where it had stopped.
+were all there afterwards, and the conversation went on where it had stopped. With
+0.3.0 as the newer build the check has two more steps (the newer build says which
+version it is, and reads a file of its own source, so a signed release is seen to
+carry it): 0.2.0 → 0.3.0 and 0.1.0 → 0.3.0 on Android 16, and 0.2.0 → 0.3.0 on
+Android 5.0, where the key is sealed the older way: 30 of 30 each.
 
 On **one real phone** (a Samsung on Android 17, 64-bit ARM): on 2026-12-19 the 0.1.0
 release was installed over a cable with `android/install-apk.sh` and opened: it

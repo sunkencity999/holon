@@ -14,8 +14,10 @@ the device itself; it hears through the device's own speech recognition; and it 
 do what a phone does — open an app, set a timer, draft a message, look at the
 calendar — and, once you have switched on its hands in Android's settings, what you
 do on a phone: see and operate the other apps, read and answer notifications, send a
-text, place a call, each shown to you first. It installs from Android 5.0, so the
-phone in the drawer can be a deck. Nothing listens to the network. Building it,
+text, place a call, each shown to you first. It knows what it is: asked how it is set
+up, why something is not possible or how it works, it looks at its own settings and
+at the source it was built from, which the app carries. It installs from Android 5.0,
+so the phone in the drawer can be a deck. Nothing listens to the network. Building it,
 putting it on a device, what it carries of PRE and what it leaves out:
 [`android/README.md`](../android/README.md).
 

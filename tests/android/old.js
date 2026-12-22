@@ -42,7 +42,7 @@ const { SDK, adb, quiet, picture, front, pidOf } = dev;
     if (mind) mind.close();
   };
   try {
-    if (APK) adb("install", "-r", APK);
+    if (APK) dev.install(APK, "-r");
     if (!quiet("pm path " + PKG)) { console.log("  the app is not installed on " + dev.serial + ": name the .apk to install"); process.exit(2); }
     adb("shell", "am", "force-stop", PKG);
     adb("shell", "pm", "clear", PKG);
@@ -165,6 +165,12 @@ const { SDK, adb, quiet, picture, front, pidOf } = dev;
     check("it reads the calendar, in dates an old Android has no words of its own for", /calendar/i.test(days) && !/^Error/.test(days), days);
     const kept = await step("memory_save", { name: "old-phone", description: "a thing kept on an old phone", content: "The drawer phone works.", type: "note" });
     check("it keeps something in its memory", !/^Error/.test(kept), kept);
+    // The deck looking at itself: an old Android carries the same source, and reads it the same way.
+    const about = await step("deck", { action: "about" });
+    check("it can say what it is: its version, this Android, the mind it has, and never the key",
+          /^Holon, a holon deck/.test(about) && /Version \d+\.\d+/.test(about) && /Android \d/.test(about) && /fake-mind/.test(about) && about.indexOf("sk-an-old-phone") < 0, about.slice(0, 500));
+    const own = await step("deck", { action: "source_read", path: "engine/Self.kt" });
+    check("and it reads the source it was built from, carried inside the app", /^\[Your own source\] engine\/Self\.kt, lines 1 to \d+/.test(own) && /package holon\.engine/.test(own), own.slice(0, 200));
     // Only when asked to (it needs the open internet): an address whose certificate comes from Let's Encrypt, an authority
     // no Android before 7.1 has heard of. The app carries its two roots for exactly this.
     if (process.env.HOLON_ANDROID_ONLINE === "1") {

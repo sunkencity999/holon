@@ -110,7 +110,7 @@ const noticesOn = (on) => {
     if (mind) mind.close();
   };
   try {
-    if (APK) adb("install", "-r", APK);
+    if (APK) dev.install(APK, "-r");
     if (!quiet("pm path " + PKG)) { console.log("  the app is not installed on " + dev.serial + ": name the .apk to install"); process.exit(2); }
     adb("shell", "am", "force-stop", PKG);
     adb("shell", "pm", "clear", PKG);

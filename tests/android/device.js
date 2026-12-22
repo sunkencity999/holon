@@ -76,7 +76,7 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
   };
   try {
     // ── the app, fresh, with a stand-in mind within its reach ──
-    if (APK) adb("install", "-r", APK);
+    if (APK) require("./reach").installed(adb("install", "-r", APK));
     if (!quiet("pm path " + PKG)) { console.log("  the app is not installed on " + SERIAL + ": name the .apk to install"); process.exit(2); }
     adb("shell", "am", "force-stop", PKG);
     adb("shell", "pm", "clear", PKG);
@@ -429,6 +429,35 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
     r = await step("speak", { text: "hello" }, { ms: 30000 });
     check("speak says it aloud, or says plainly that this device has no voice", /^Said aloud/.test(r) || /^Error: /.test(r), r);
     console.log("       speak said: " + r);
+
+    // ── the deck looking at itself: what it is here, its settings, and the source the app carries ──
+    const versionName = (/versionName=(\S+)/.exec(quiet("dumpsys package " + PKG)) || [])[1] || "";
+    check("the mind is told that it can look at itself, and is given the way",
+          mind.tools.includes("deck") && mind.system.includes("YOURSELF: you are the Holon deck app, version " + versionName), mind.system.slice(-500));
+    r = await step("deck", { action: "about" });
+    check("about itself: the version it is, the device it is on, the mind it was wired to, and never the key",
+          !!versionName && r.includes("Version " + versionName) && /Android \d/.test(r) && r.includes("openai: fake-mind at http://127.0.0.1:" + port + "/v1 (answering)")
+          && r.includes("its key: saved, sealed on this device; you cannot read it") && !r.includes("sk-device-check"), r.slice(0, 900));
+    console.log("       " + r.split("\n")[0]);
+    r = await step("deck", { action: "tools" });
+    check("it knows each of its tools, the device's among them", /- device_status: /.test(r) && /- screen: /.test(r) && /- deck: /.test(r), r.slice(0, 600));
+    r = await step("deck", { action: "source_list" });
+    const sources = (r.match(/^  \S+  \(\d+ bytes\)$/gm) || []).length;
+    check("the app carries the source it was built from (" + sources + " files), and says when it was built",
+          sources >= 40 && r.includes("engine/Engine.kt") && r.includes("app/DeckHands.kt") && r.includes("page/index.html") && /built 20\d\d-\d\d-\d\d/.test(r), r.slice(0, 400));
+    r = await step("deck", { action: "source_read", path: "app/AndroidManifest.xml" });
+    check("it reads a file of its own, from inside the app", /^\[Your own source\] app\/AndroidManifest\.xml, lines 1 to \d+/.test(r) && r.includes("<manifest") && r.includes("DeckHands"), r.slice(0, 300));
+    r = await step("deck", { action: "source_search", query: "fun selfTool" });
+    check("and finds a word in it", /engine\/Self\.kt:\d+: fun selfTool/.test(r), r.slice(0, 300));
+    r = await step("deck", { action: "set", name: "confirm", value: "never" });
+    check("it cannot make itself less careful, and the person is not troubled with the question", /^Error: that would make the deck less careful/.test(r), r);
+    r = await step("deck", { action: "settings" });
+    const pace = (/^- pace: (\w+)/m.exec(r) || [])[1] || "";
+    const other = pace === "slow" ? "normal" : "slow";
+    r = await step("deck", { action: "set", name: "pace", value: other }, { approve: true });
+    check("a setting of its own is changed once the person has said yes", r === "Set: pace is now " + other + " (it was " + pace + ").", r);
+    r = await step("deck", { action: "set", name: "pace", value: pace }, { approve: true });
+    check("and put back the same way", r === "Set: pace is now " + pace + " (it was " + other + ").", r);
 
     r = await step("web_fetch", { url: "http://127.0.0.1:" + port + "/plain" });
     check("web_fetch reads a page", /These words were in the page as it was sent/.test(r), r.slice(0, 200));

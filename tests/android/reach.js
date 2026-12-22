@@ -25,6 +25,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // (Room for what Android's longer reports say: one cut short would read as "not there".)
 const bare = (args, opts) => execFileSync(ADB, args, { encoding: "utf8", timeout: 120000, maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"], ...(opts || {}) });
 
+/**
+ * What adb said when it put a build on a device, or an error with Android's reason. An old Android's
+ * installer says "Failure [...]" and adb still ends with 0, so it is the words that are read: a check
+ * that went on from there would be looking at whichever build was on the device before.
+ */
+function installed(said) {
+  if (!/^Success/m.test(String(said))) throw new Error("the build was not installed: " + (String(said).trim().split("\n").pop() || "adb said nothing"));
+  return said;
+}
+
 /** What held and what did not. */
 function tally() {
   const results = [];
@@ -91,7 +101,8 @@ function emulator() {
       thrown: lines.filter((l) => /CONSOLE/.test(l) && /Uncaught|SyntaxError|ReferenceError|TypeError/.test(l)),
     };
   };
-  return { serial, SDK, release: quiet("getprop ro.build.version.release"), adb, sh, quiet, picture, front, pidOf, now, log, wrong };
+  const install = (apk, ...flags) => installed(adb("install", ...flags, apk));
+  return { serial, SDK, release: quiet("getprop ro.build.version.release"), adb, sh, quiet, install, picture, front, pidOf, now, log, wrong };
 }
 
 const getJson = (url) => new Promise((res, rej) => {
@@ -150,4 +161,4 @@ async function open(dev, undo) {
   return page(door);
 }
 
-module.exports = { ADB, PKG, sleep, bare, tally, emulator, page, open };
+module.exports = { ADB, PKG, sleep, bare, tally, installed, emulator, page, open };

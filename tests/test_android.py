@@ -741,6 +741,36 @@ class TheEngine(unittest.TestCase):
         self.assertEqual(failed, 0)
         self.assertTrue(os.access(ENGINE_BIN, os.X_OK), "the engine's desk program was not built")
 
+    def test_the_build_carries_the_source_it_was_made_from(self):
+        """The deck can read its own code (Self.kt): every build packs it, and nothing of the builder's own."""
+        code, said = gradle_engine()
+        self.assertEqual(code, 0, said)
+        carried = os.path.join(ANDROID, "engine", "build", "resources", "main", "holon", "source")
+        rows = [line.split("\t") for line in read(os.path.join(carried, "files.list")).splitlines() if line]
+        names = [row[0] for row in rows]
+        # Every Kotlin file of the engine and of the app, whichever are added later.
+        for folder, short in (("engine/src/main/kotlin/holon/engine", "engine"), ("app/src/main/kotlin/org/holon/deck", "app")):
+            for name in sorted(os.listdir(os.path.join(ANDROID, *folder.split("/")))):
+                if name.endswith(".kt"):
+                    self.assertIn(short + "/" + name, names)
+        for name in ("app/AndroidManifest.xml", "page/index.html", "page/connections.html", "page/basic.html",
+                     "docs/README.md", "docs/ANDROID.md", "build/build-apk.sh", "build/app/build.gradle.kts"):
+            self.assertIn(name, names)
+        # Each is where the list says, whole. (Named with forward slashes on every system.)
+        resources = os.path.join(ANDROID, "engine", "build", "resources", "main")
+        for name, size, where in rows:
+            self.assertNotIn("\\", name)
+            self.assertEqual(os.path.getsize(os.path.join(resources, *where.split("/"))), int(size), name)
+            self.assertNotRegex(name, r"(?i)keystore|local\.properties|\.jks|\.p12|\.env|\.pem")
+        # Carried as text, so that no packaging step takes a file for source and leaves it out.
+        for folder, dirs, files in os.walk(carried):
+            for name in files:
+                self.assertTrue(name.endswith(".txt") or name == "files.list", name)
+        stamp = dict(line.split(": ", 1) for line in read(os.path.join(carried, "build.txt")).splitlines() if ": " in line)
+        self.assertRegex(stamp.get("commit", ""), r"^([0-9a-f]{7,40}|unknown)$")
+        self.assertIn(stamp.get("changed"), ("yes", "no"))
+        self.assertRegex(stamp.get("built", ""), r"^\d{4}-\d\d-\d\d$")
+
 
 @unittest.skipUnless(BROWSER, "needs node, puppeteer-core (HOLON_PUPPETEER) and Chrome (HOLON_CHROME)")
 class ThePageAtPhoneSizes(unittest.TestCase):
