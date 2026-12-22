@@ -57,6 +57,8 @@ Download the launcher for your desktop, then open it to start setup. **PRE is in
 
 Start Docker with Compose and make sure Git, Python 3, curl and tar are available. Windows needs these tools inside WSL and Docker integration enabled for that distribution. Choose whether to enable desktop control during setup. Host control requires Node.js 18+ and separate OS permissions. To get answers, start a local model server or configure a provider in **Connections**.
 
+On a Windows machine that already runs PRE, Holon can also run without WSL or Docker: `app\windows\native\install.ps1` puts the dashboard on Windows itself. It has run on one machine so far; see [Holon on Windows without WSL](docs/WINDOWS-NATIVE.md).
+
 [Setup details and developer options](docs/DESKTOP.md#install-the-desktop-deck) · [Checksums](https://github.com/sunkencity999/holon/releases/download/desktop-v1.1.0/SHA256SUMS) · [Android app](android/README.md)
 
 Already installed? Use `./holon update` from your checkout to preserve your settings and history.

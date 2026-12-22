@@ -36,6 +36,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # holon on Windows with no WSL (app/windows/native): what can be checked with
+  # no PRE and no mind. The scripts parse in Windows PowerShell 5.1 and are
+  # ASCII, the launcher explains itself, the installer writes and removes its
+  # command and icons in folders of its own.
+  native:
+    name: the launcher that needs no WSL
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: |
+          & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File tests\windows\native.ps1
+          exit $LASTEXITCODE
+
   icon:
     name: the Start menu icon, on Windows
     runs-on: windows-latest

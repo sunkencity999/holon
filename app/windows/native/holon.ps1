@@ -1,0 +1,894 @@
+# holon.ps1 - holon on Windows without WSL or Docker.
+#
+# The deck's dashboard (image\classes\deck-container\ambient\server.py, standard
+# library Python) runs on this machine and talks to PRE on 127.0.0.1:7749. PRE
+# runs from a staged copy that carries Holon's protocol (stage-pre.ps1, beside
+# this file). install.ps1, also beside it, puts the `holon` command and the
+# Start menu icons in place. What this makes lives in %LOCALAPPDATA%\Holon; the
+# checkout is only read, and pulled by `holon update`.
+#
+#   holon help            every command; holon help <command> for one of them
+#   holon doctor          check the whole installation; --fix repairs what it can
+#
+# Env: HOLON_REPO (the checkout this file is in)  PRE_SRC (%USERPROFILE%\pre)
+#      AMBIENT_PORT (7750)  PRE_WEB_PORT (7749)
+#
+# RUN ON ONE MACHINE SO FAR: Windows 11, Windows PowerShell 5.1, Node 26,
+# Python 3.12, a mind reached over an OpenAI-compatible endpoint. On a GitHub
+# Actions runner only its parsing and its help are checked
+# (tests\windows\native.ps1). docs\WINDOWS-NATIVE.md says what it expects.
+#
+# Windows PowerShell 5.1 compatible, ASCII only.
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+
+$Command = 'open'
+$Rest = @()
+if ($args.Count -gt 0) { $Command = "$($args[0])"; if ($args.Count -gt 1) { $Rest = @($args[1..($args.Count - 1)]) } }
+$Mode = 'fullscreen'
+if ($Command -match '^--(fullscreen|window|kiosk|tab)$') { $Mode = $Matches[1]; $Command = 'open' }
+if ($Command -eq 'open') { foreach ($word in $Rest) { if ("$word" -match '^--(fullscreen|window|kiosk|tab)$') { $Mode = $Matches[1] } } }
+# holon --doctor: check, and repair what can be repaired.
+if ($Command -eq '--doctor') { $Command = 'doctor'; $Rest = @('--fix') + $Rest }
+if ($Command -in @('-h', '--help', '/?', '-?')) { $Command = 'help' }
+
+$Repo = $env:HOLON_REPO
+if (-not $Repo) { $Repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\..')).Path }
+$DeckHome = Join-Path $env:LOCALAPPDATA 'Holon'
+$LogDir = Join-Path $DeckHome 'logs'
+$PidFile = Join-Path $DeckHome 'ambient.pid'
+$Port = 7750
+if ($env:AMBIENT_PORT) { $Port = [int]$env:AMBIENT_PORT }
+$PrePort = 7749
+if ($env:PRE_WEB_PORT) { $PrePort = [int]$env:PRE_WEB_PORT }
+$Base = "http://127.0.0.1:$Port"
+$Class = Join-Path $Repo 'image\classes\deck-container'
+$Server = Join-Path $Class 'ambient\server.py'
+$Probe = Join-Path $Class 'mind_probe.py'
+$Client = Join-Path $Repo 'deck\holon_deck.py'
+$AppScript = Join-Path $Repo 'app\windows\holon-app.ps1'
+$PreSrc = $env:PRE_SRC
+if (-not $PreSrc) { $PreSrc = Join-Path $env:USERPROFILE 'pre' }
+# PRE runs from the staged copy that carries Holon's protocol (stage-pre.ps1
+# makes it); the checkout in the home folder is the fallback.
+$StageDir = Join-Path $DeckHome 'pre'
+$StageWeb = Join-Path $StageDir 'web'
+$PreWeb = $StageWeb
+if (-not (Test-Path -LiteralPath (Join-Path $PreWeb 'server.js'))) { $PreWeb = Join-Path $PreSrc 'web' }
+$StagePre = Join-Path $PSScriptRoot 'stage-pre.ps1'
+$StampFile = Join-Path $StageDir 'holon-stage.json'
+$Startup = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup\PRE-Server.vbs'
+$Gate = Join-Path $env:USERPROFILE '.holon\desktop-gate.json'
+$CompanionDir = Join-Path $DeckHome 'companion'
+$WantOrigins = @("http://localhost:$Port", "http://127.0.0.1:$Port")
+
+$script:InDoctor = $false
+function Say { param([string]$Text) Write-Host ('[holon] ' + $Text) }
+function Stop-With {
+    param([string]$Text)
+    if ($script:InDoctor) { throw $Text }
+    [Console]::Error.WriteLine('[holon] ' + $Text); exit 1
+}
+
+# A shortcut or a login entry starts with the environment of whoever started
+# it; take PATH and PRE's origin list from the registry, where installers put them.
+$env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+$origins = [Environment]::GetEnvironmentVariable('PRE_ALLOWED_ORIGINS', 'User')
+if ($origins) { $env:PRE_ALLOWED_ORIGINS = $origins }
+
+# ---- help -------------------------------------------------------------------
+
+$HelpOrder = @('open', 'start', 'stop', 'restart', 'status', 'talk', 'doctor', 'resume', 'update', 'stage-pre', 'companion', 'help')
+$Help = @{
+    'open' = @('holon [--window | --tab | --kiosk | --fullscreen]',
+        'Open the deck. Starts PRE, the ears and the dashboard first if they are down,',
+        'then opens the dashboard in a window of its own; if that window is already',
+        'open it is brought to the front.',
+        '',
+        '  (nothing)      full-screen (F11 leaves full-screen)',
+        '  --window       an ordinary window',
+        '  --tab          a tab in your usual browser',
+        '  --kiosk        full-screen with no way out but closing it (Alt+F4)',
+        '',
+        "The page is always at http://127.0.0.1:$Port/ .")
+    'start' = @('holon start',
+        'Bring the deck up and open nothing: PRE if it is down, the speech server if',
+        'there is one, then the dashboard.')
+    'stop' = @('holon stop',
+        'Stop the dashboard. PRE and the speech server are left running; holon or',
+        'holon start brings the dashboard back.')
+    'restart' = @('holon restart',
+        'Stop the dashboard and start it again, with its settings (ears, loopback',
+        'binding). Reload an open deck window afterwards.')
+    'status' = @('holon status',
+        'One line each: is the dashboard up, does PRE answer, are the ears there, which',
+        'revisions are installed, and whether desktop actions are paused.')
+    'talk' = @('holon talk [words for the deck client]',
+        'Talk to the deck in this terminal instead of the page.',
+        '',
+        '  holon talk                         a conversation; Ctrl-C stops a reply',
+        '  holon talk --say "what uses the disk?"   one message, the reply on stdout',
+        '                                     (exit 0 full mind, 3 reflex, 2 no mind)',
+        '  holon talk --thinking              show the mind''s reasoning stream',
+        '  holon talk --help                  every option of the client itself',
+        '',
+        'In a conversation: /tier sets the tier, /flush hands queued work to the full',
+        'mind, y / n answers an approval request.')
+    'doctor' = @('holon doctor [--fix] [--quick]      (holon --doctor is  holon doctor --fix)',
+        'Check the whole installation and say what is wrong, in order:',
+        '',
+        '  tools        git, node, npm, python',
+        '  checkouts    holon and PRE; whether holon has updates waiting',
+        '  staged PRE   present, carries Holon''s protocol, at the pinned revision, and',
+        '               carries the checkout''s uncommitted edits',
+        '  launchers    the login entry, the pre command and the Start menu icons all',
+        '               start the staged PRE; PRE accepts the dashboard''s origin',
+        '  PRE          answers, accepts the dashboard, offers Show me / Step',
+        '  ears         the local speech server, and that the dashboard uses it',
+        '  dashboard    answers, listens on loopback only',
+        '  companion    Electron is installed and at the version the checkout asks for',
+        '  desktop      whether desktop actions are paused (holon resume re-arms them)',
+        '  mind         the model answers a real message through PRE',
+        '',
+        '  --fix        repair what can be repaired: start what is down, restart what',
+        '               is misconfigured, re-stage PRE, repoint launchers, reinstall',
+        '               the companion''s Electron. It never updates holon, never',
+        '               resumes a paused desktop, and never changes PRE''s model.',
+        '  --quick      skip the mind check (no message is sent to the model)',
+        '',
+        'Exit code: 0 when nothing is left wrong, 1 otherwise. Warnings do not count.',
+        'Run from inside a PRE turn, --fix will not restart PRE: that would end the turn.')
+    'resume' = @('holon resume',
+        'Re-arm desktop actions after a pause. The companion''s Stop (F14, or',
+        'Ctrl+Shift+Escape) and a pointer takeover both pause the agent''s desktop',
+        'tools; this is the same as Resume in the companion. Start a fresh turn after.')
+    'update' = @('holon update',
+        'Pull the holon checkout (fast-forward only). If the pinned PRE revision or',
+        'Holon''s integration moved, PRE is staged again and restarted. The dashboard',
+        'is restarted on the new code. Reload an open deck window afterwards.',
+        '',
+        'PRE''s own update.ps1 and holon''s update.ps1 / update.sh are not for this',
+        'machine: they act on the checkout or on a WSL and Docker installation.')
+    'stage-pre' = @('holon stage-pre [-Ref <commit>] [-NoRestart]',
+        'Build the copy of PRE that actually runs (%LOCALAPPDATA%\Holon\pre): PRE''s',
+        'web\ at the revision holon pins, taken from the PRE checkout''s Git history,',
+        'with its packages installed and Holon''s protocol integrated. Uncommitted',
+        'edits under web\ in the checkout come along when the checkout is at that',
+        'revision. PRE is stopped, the copies are swapped, PRE is started again.',
+        '',
+        '  -Ref <commit>  stage another PRE revision instead of the pinned one',
+        '  -NoRestart     leave PRE stopped after the swap',
+        '',
+        'The copy that was replaced is kept beside it as pre.old.')
+    'companion' = @('holon companion [--install]',
+        'Start the companion: the floating panel for controlling one window and for',
+        'the saved-chart routine. Its files are staged in %LOCALAPPDATA%\Holon\companion',
+        'and its packages installed when the checkout''s lockfile changed.',
+        '',
+        '  --install      stage and install only; open nothing',
+        '',
+        'Keys: Ctrl+Shift+Space brings the panel to the pointer; F13 opens the saved',
+        'routine; F14 or Ctrl+Shift+Escape pauses desktop actions (holon resume).',
+        'Its model suggestions need a model on this machine (loopback, port 1234).')
+    'help' = @('holon help [command]',
+        'This list, or one command in full.')
+}
+function Show-Help {
+    param([string]$Topic)
+    if ($Topic -and $Help.ContainsKey($Topic)) {
+        $lines = $Help[$Topic]
+        Write-Host ''
+        Write-Host ('  ' + $lines[0])
+        Write-Host ''
+        foreach ($line in $lines[1..($lines.Count - 1)]) { Write-Host ('  ' + $line) }
+        Write-Host ''
+        return
+    }
+    if ($Topic) { Write-Host "[holon] no such command: $Topic" }
+    Write-Host ''
+    Write-Host '  holon - the deck on this machine'
+    Write-Host ''
+    Write-Host '  Every day'
+    Write-Host '    holon                  open the deck (starts whatever is down)'
+    Write-Host '    holon --window         ... in a window rather than full-screen'
+    Write-Host '    holon talk             talk to it in this terminal'
+    Write-Host '    holon status           what is up, and which revisions are installed'
+    Write-Host '    holon companion        the floating panel for window control'
+    Write-Host ''
+    Write-Host '  When something is off'
+    Write-Host '    holon doctor           check everything and say what is wrong'
+    Write-Host '    holon doctor --fix     ... and repair what can be repaired (also: holon --doctor)'
+    Write-Host '    holon restart          restart the dashboard'
+    Write-Host '    holon resume           re-arm desktop actions after a pause'
+    Write-Host ''
+    Write-Host '  Keeping it current'
+    Write-Host '    holon update           pull holon; re-stage PRE if its pin moved'
+    Write-Host '    holon stage-pre        rebuild the copy of PRE that runs (-Ref <commit>)'
+    Write-Host ''
+    Write-Host '  Also'
+    Write-Host '    holon start | stop     the dashboard, without opening a window'
+    Write-Host '    holon help <command>   one command in full (or: holon <command> --help)'
+    Write-Host ''
+    Write-Host '  PRE itself, without the deck'
+    Write-Host '    pre                    start PRE and open its own page (127.0.0.1:7749)'
+    Write-Host '    pre -status | -stop    is PRE running; stop it'
+    Write-Host '    Start menu > PRE Terminal    PRE''s own terminal chat'
+    Write-Host ''
+    Write-Host "  Where things are"
+    Write-Host "    dashboard   http://127.0.0.1:$Port/        code: $Repo"
+    Write-Host "    PRE         http://127.0.0.1:$PrePort/        code: $StageDir (staged from $PreSrc)"
+    Write-Host "    data        $env:USERPROFILE\.pre            logs: $LogDir"
+    Write-Host ''
+}
+if ($Command -eq 'help') { Show-Help -Topic ("$($Rest | Select-Object -First 1)"); exit 0 }
+# holon <command> --help. (holon talk --help is the client's own, passed through.)
+if ($Command -ne 'talk' -and @($Rest | Where-Object { "$_" -in @('-h', '--help', '/?') }).Count -gt 0) { Show-Help -Topic $Command; exit 0 }
+
+# ---- parts ------------------------------------------------------------------
+
+function Find-Python {
+    foreach ($c in @(Get-Command python.exe -All -ErrorAction SilentlyContinue)) {
+        if ($c.Source -notmatch '\\WindowsApps\\') { return $c.Source }
+    }
+    $py = Get-Command py.exe -ErrorAction SilentlyContinue
+    if ($py) { return $py.Source }
+    return $null
+}
+
+function Test-Url {
+    param([string]$Url)
+    try { return ((Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 -Uri $Url).StatusCode -eq 200) } catch { return $false }
+}
+function Get-Json {
+    param([string]$Url)
+    try { return ((Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 -Uri $Url).Content | ConvertFrom-Json) } catch { return $null }
+}
+function Test-Deck { return (Test-Url "$Base/identity") }
+function Test-Pre { return (Test-Url "http://127.0.0.1:$PrePort/api/health") }
+function Get-Listener {
+    param([int]$OnPort)
+    # The comma keeps this an array on its way out. Without it PowerShell hands
+    # back a lone listener as the object itself, and a CIM object has no Count:
+    # one listener then read as "none" wherever the count was asked for.
+    return ,@(Get-NetTCPConnection -LocalPort $OnPort -State Listen -ErrorAction SilentlyContinue)
+}
+
+# The dashboard's own process, if the pid file still names one.
+function Get-DeckProcess {
+    if (-not (Test-Path -LiteralPath $PidFile)) { return $null }
+    $id = 0
+    try { $id = [int]((Get-Content -LiteralPath $PidFile -TotalCount 1).Trim()) } catch { return $null }
+    $p = Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue
+    if ($p -and $p.CommandLine -and $p.CommandLine.Contains('ambient\server.py')) { return $p }
+    return $null
+}
+# The dashboard however it was started: the pid file's, else whoever listens on its port.
+function Find-DeckProcess {
+    $p = Get-DeckProcess
+    if ($p) { return $p }
+    foreach ($c in (Get-Listener $Port)) {
+        $q = Get-CimInstance Win32_Process -Filter "ProcessId=$($c.OwningProcess)" -ErrorAction SilentlyContinue
+        if ($q -and $q.CommandLine -and $q.CommandLine.Contains('ambient\server.py')) { return $q }
+    }
+    return $null
+}
+
+# Is this script running underneath PRE's own server - that is, was it started
+# by the agent from inside a turn? Restarting PRE from there ends the turn.
+function Test-InsidePre {
+    $serverIds = @((Get-Listener $PrePort) | ForEach-Object { $_.OwningProcess })
+    if ($serverIds.Count -eq 0) { return $false }
+    $id = $PID
+    for ($i = 0; $i -lt 12 -and $id; $i++) {
+        if ($serverIds -contains $id) { return $true }
+        $p = Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue
+        if (-not $p) { break }
+        $id = $p.ParentProcessId
+    }
+    return $false
+}
+
+function Start-Pre {
+    if (Test-Pre) { return }
+    $script = Join-Path $PreWeb 'pre-server.ps1'
+    if (-not (Test-Path -LiteralPath $script)) { Stop-With "PRE does not answer on 127.0.0.1:$PrePort and $script is not there to start it." }
+    Say 'PRE is down - starting it ...'
+    Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -WorkingDirectory $PreWeb `
+        -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $script + '"'), '-quiet') | Out-Null
+    for ($i = 0; $i -lt 45; $i++) { Start-Sleep -Seconds 2; if (Test-Pre) { return } }
+    Stop-With "PRE did not answer on 127.0.0.1:$PrePort within 90 seconds. Look in $env:USERPROFILE\.pre\logs\server-start.log"
+}
+function Stop-Pre {
+    if (Test-InsidePre) { Stop-With 'this was started from inside a PRE turn: stopping PRE here would end the turn. Run it from a terminal instead.' }
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'pre-server\.ps1' } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    foreach ($c in (Get-Listener $PrePort)) {
+        $p = Get-CimInstance Win32_Process -Filter "ProcessId=$($c.OwningProcess)" -ErrorAction SilentlyContinue
+        if ($p -and $p.Name -eq 'node.exe' -and $p.CommandLine -match 'server\.js') { Stop-Process -Id $p.ProcessId -Force }
+    }
+    Start-Sleep -Seconds 2
+}
+
+# Which mind PRE is wired to, measured the way the container's entrypoint does
+# it: mind_probe.py probe writes ~/.pre/holon-deck.json, which the page shows.
+# (Its "wire" step is left out on purpose: PRE here is already wired, by its owner.)
+function Update-Identity {
+    param([string]$Python)
+    try {
+        $helper = Join-Path $PreWeb 'setup-provider.js'
+        if ((Test-Path -LiteralPath $helper) -and (Get-Command node -ErrorAction SilentlyContinue)) {
+            $current = (& node $helper --current | Select-Object -Last 1) | ConvertFrom-Json
+            if ($current.base_url) {
+                $env:MIND_URL = "$($current.base_url)"
+                $env:MODEL_NAME = "$($current.model)"
+                $env:ENGINE_NAME = "$($current.label)"
+            }
+        }
+        $cs = Get-CimInstance Win32_ComputerSystem
+        $ram = [int][math]::Round($cs.TotalPhysicalMemory / 1GB)
+        $class = 'full'
+        if ($ram -lt 24) { $class = 'thin' } elseif ($ram -lt 96) { $class = 'mid' }
+        $env:HOLON_BODY = "os=windows,arch=$($env:PROCESSOR_ARCHITECTURE.ToLower()),ram_gb=$ram,cores=$($cs.NumberOfLogicalProcessors),class=$class,docker=none"
+        $env:MIND_WAIT = '10'
+        $before = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        & $Python $Probe probe 2>&1 | ForEach-Object { Add-Content -LiteralPath (Join-Path $LogDir 'probe.log') -Value "$_" -Encoding UTF8 }
+        $ErrorActionPreference = $before
+    } catch {
+        Add-Content -LiteralPath (Join-Path $LogDir 'probe.log') -Value "probe failed: $_" -Encoding UTF8
+    }
+}
+
+# The deck's ears on this machine: a local speech server kept beside the
+# checkout (voice\stt_server.py, started by voice\start_stt.ps1, which names its
+# model and port). When it is there, the dashboard is told where it listens;
+# when it is not running, it is started. No voice folder: a deck you type to.
+$VoiceStart = Join-Path $Repo 'voice\start_stt.ps1'
+function Get-VoiceSetting {
+    param([string]$Name, [string]$Default)
+    try {
+        $m = Select-String -LiteralPath $VoiceStart -Pattern ('\$env:' + $Name + '\s*=\s*"([^"]+)"') | Select-Object -First 1
+        if ($m) { return $m.Matches[0].Groups[1].Value }
+    } catch { }
+    return $Default
+}
+function Get-VoicePort { return [int](Get-VoiceSetting -Name 'HOLON_VOICE_PORT' -Default '8870') }
+function Start-Voice {
+    if (-not (Test-Path -LiteralPath $VoiceStart)) { return }
+    $voicePort = Get-VoicePort
+    $env:HOLON_STT_URL = "http://127.0.0.1:$voicePort/v1/audio/transcriptions"
+    $env:HOLON_STT_NAME = Get-VoiceSetting -Name 'HOLON_VOICE_MODEL' -Default 'whisper'
+    if ((Get-Listener $voicePort).Count -gt 0) { return }
+    Say 'the ears are down - starting them (the model takes about 20 seconds to load) ...'
+    Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $VoiceStart) `
+        -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $VoiceStart + '"')) | Out-Null
+}
+
+function Start-Deck {
+    if (Test-Deck) { return }
+    foreach ($needed in @($Server, $Probe)) {
+        if (-not (Test-Path -LiteralPath $needed)) { Stop-With "$needed is missing. Is holon checked out at $Repo? (HOLON_REPO names another place.)" }
+    }
+    $python = Find-Python
+    if (-not $python) { Stop-With 'Python 3 was not found on this machine.' }
+    if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
+    Start-Pre
+    Update-Identity -Python $python
+    Start-Voice
+    $env:AMBIENT_PORT = "$Port"
+    $env:AMBIENT_BIND = '127.0.0.1'
+    $env:AMBIENT_PRE_PORT = "$PrePort"
+    $env:HOLON_SETTINGS_FILE = Join-Path $DeckHome 'settings.json'
+    $env:PYTHONUTF8 = '1'
+    $env:PYTHONUNBUFFERED = '1'
+    Say 'the deck is down - starting it ...'
+    # Started through cmd with no redirection on Start-Process itself: that way
+    # the dashboard does not inherit this command's output pipe, and a caller
+    # that captures the output (a script, PRE's agent) is not left waiting on it.
+    $outLog = Join-Path $LogDir 'ambient.out.log'
+    $errLog = Join-Path $LogDir 'ambient.err.log'
+    $line = '/c ""' + $python + '" "' + $Server + '" > "' + $outLog + '" 2> "' + $errLog + '""'
+    Start-Process -FilePath $env:ComSpec -ArgumentList $line -WindowStyle Hidden `
+        -WorkingDirectory (Split-Path -Parent $Server) | Out-Null
+    for ($i = 0; $i -lt 30; $i++) {
+        Start-Sleep -Seconds 1
+        if (Test-Deck) {
+            $owner = @(Get-Listener $Port) | Select-Object -First 1
+            if ($owner) { Set-Content -LiteralPath $PidFile -Value $owner.OwningProcess -Encoding ASCII }
+            return
+        }
+    }
+    Stop-With "the dashboard did not answer at $Base within 30 seconds. Look in $LogDir\ambient.err.log"
+}
+
+function Stop-Deck {
+    $p = Find-DeckProcess
+    if ($p) {
+        Stop-Process -Id $p.ProcessId -Force
+        Start-Sleep -Seconds 1
+        Say 'the deck is stopped. (holon starts it again. PRE and the ears are left running.)'
+    } else {
+        Say 'the deck was not running.'
+    }
+    if (Test-Path -LiteralPath $PidFile) { Remove-Item -LiteralPath $PidFile -Force }
+}
+
+# The desktop latch (~\.holon\desktop-gate.json), read and re-armed as the
+# companion does: a new epoch, written beside the file and moved over it.
+function Get-GateState {
+    if (-not (Test-Path -LiteralPath $Gate)) { return 'armed' }
+    try { $g = Get-Content -LiteralPath $Gate -Raw | ConvertFrom-Json } catch { return 'paused' }
+    if ($g.paused -eq $false -and $g.epoch) { return 'armed' }
+    return 'paused'
+}
+function Resume-Gate {
+    $dir = Split-Path -Parent $Gate
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $epoch = [guid]::NewGuid().ToString()
+    $tmp = "$Gate.$epoch"
+    [System.IO.File]::WriteAllText($tmp, ('{"paused":false,"epoch":"' + $epoch + '"}'), (New-Object System.Text.UTF8Encoding($false)))
+    Move-Item -LiteralPath $tmp -Destination $Gate -Force
+}
+
+# What the repo's app\windows\companion.ps1 does - the panel's files copied to
+# %LOCALAPPDATA%\Holon\companion, its locked packages installed when the
+# lockfile changed - plus a net under it: an Electron whose own unzip step
+# stalled (extract-zip on Node 26, before Electron 41.10) left no electron.exe,
+# so the verified zip it downloaded is unpacked here. Returns electron.exe.
+function Install-Companion {
+    $source = Join-Path $Repo 'app\companion'
+    if (-not (Test-Path -LiteralPath (Join-Path $source 'main.cjs'))) { Stop-With 'this copy of holon has no app\companion.' }
+    New-Item -ItemType Directory -Force -Path $CompanionDir | Out-Null
+    Get-ChildItem -LiteralPath $source -File | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $CompanionDir -Force }
+    Push-Location $CompanionDir
+    try {
+        $stamp = 'node_modules\.holon-lock'
+        if (-not (Test-Path $stamp) -or (Get-FileHash $stamp).Hash -ne (Get-FileHash 'package-lock.json').Hash) {
+            if (@(Get-CimInstance Win32_Process -Filter "Name='electron.exe'" | Where-Object { $_.ExecutablePath -like "$CompanionDir\*" }).Count -gt 0) {
+                Stop-With 'the companion is open and its packages need reinstalling: close the panel, then run this again.'
+            }
+            Say 'installing the companion''s packages ...'
+            $before = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            & npm.cmd ci --no-audit --no-fund --loglevel=error 2>&1 | ForEach-Object { Write-Host "    $_" }
+            $npmExit = $LASTEXITCODE
+            $ErrorActionPreference = $before
+            if ($npmExit) { Stop-With 'Companion setup needs Node.js and npm for Windows.' }
+            Copy-Item 'package-lock.json' $stamp
+        }
+        $electronDir = Join-Path $CompanionDir 'node_modules\electron'
+        $exe = Join-Path $electronDir 'dist\electron.exe'
+        if (-not (Test-Path -LiteralPath $exe)) {
+            $version = (Get-Content -LiteralPath (Join-Path $electronDir 'package.json') -Raw | ConvertFrom-Json).version
+            $name = "electron-v$version-win32-x64.zip"
+            $cache = Join-Path $env:LOCALAPPDATA 'electron\Cache'
+            $zip = Get-ChildItem -LiteralPath $cache -Recurse -Filter $name -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $zip) {
+                & node (Join-Path $electronDir 'install.js') | Out-Null
+                $zip = Get-ChildItem -LiteralPath $cache -Recurse -Filter $name -ErrorAction SilentlyContinue | Select-Object -First 1
+            }
+            if (-not (Test-Path -LiteralPath $exe)) {
+                if (-not $zip) { Stop-With "Electron $version could not be downloaded." }
+                $want = (Get-Content -LiteralPath (Join-Path $electronDir 'checksums.json') -Raw | ConvertFrom-Json).$name
+                if ((-not $want) -or ((Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLower() -ne $want)) { Stop-With "the downloaded $name does not match Electron's published checksum." }
+                $dist = Join-Path $electronDir 'dist'
+                if (Test-Path -LiteralPath $dist) { Remove-Item -LiteralPath $dist -Recurse -Force }
+                New-Item -ItemType Directory -Path $dist | Out-Null
+                & tar -xf $zip.FullName -C $dist
+                if ($LASTEXITCODE -or -not (Test-Path -LiteralPath $exe)) { Stop-With 'Electron could not be unpacked.' }
+                [System.IO.File]::WriteAllText((Join-Path $electronDir 'path.txt'), 'electron.exe')
+            }
+        }
+        return $exe
+    } finally {
+        Pop-Location
+    }
+}
+
+# Does the running PRE accept the dashboard's origin on its WebSocket, and does
+# it speak Holon's protocol? One connection, as the page makes it.
+function Test-PreProtocol {
+    $ws = Join-Path $PreWeb 'node_modules\ws'
+    if (-not (Test-Path -LiteralPath $ws) -or -not (Get-Command node -ErrorAction SilentlyContinue)) { return $null }
+    if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
+    $probe = Join-Path $LogDir 'ws-probe.cjs'
+    $code = @'
+const WebSocket = require(process.argv[2]);
+const out = {accepted: false, policies: null};
+const done = () => { console.log(JSON.stringify(out)); process.exit(0); };
+const ws = new WebSocket(process.argv[3], {headers: {Origin: process.argv[4]}});
+const timer = setTimeout(() => { try { ws.terminate(); } catch (e) {} done(); }, 4000);
+ws.on('open', () => { out.accepted = true; });
+ws.on('message', raw => {
+  try { const m = JSON.parse(raw); if (m.type === 'holon_capabilities') { out.policies = m.policies; clearTimeout(timer); ws.close(); done(); } } catch (e) {}
+});
+ws.on('error', e => { out.error = e.message; clearTimeout(timer); done(); });
+'@
+    [System.IO.File]::WriteAllText($probe, $code, (New-Object System.Text.UTF8Encoding($false)))
+    try { return ((& node $probe $ws "ws://127.0.0.1:$PrePort/" $WantOrigins[1] | Select-Object -Last 1) | ConvertFrom-Json) } catch { return $null }
+}
+
+function Get-Stamp {
+    if (-not (Test-Path -LiteralPath $StampFile)) { return $null }
+    try { return (Get-Content -LiteralPath $StampFile -Raw | ConvertFrom-Json) } catch { return $null }
+}
+function Get-Pin {
+    try { return (Get-Content -LiteralPath (Join-Path $Class 'PRE_REVISION') -TotalCount 1).Trim() } catch { return '' }
+}
+function Invoke-Git {
+    param([string[]]$Arguments)
+    $before = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { return @(& git @Arguments 2>$null | ForEach-Object { "$_" }) } finally { $ErrorActionPreference = $before }
+}
+
+# ---- doctor -----------------------------------------------------------------
+
+function Invoke-Doctor {
+    $fix = @($Rest | Where-Object { "$_" -eq '--fix' }).Count -gt 0
+    $quick = @($Rest | Where-Object { "$_" -eq '--quick' }).Count -gt 0
+    $script:InDoctor = $true
+    $script:Wrong = 0
+    $script:Repaired = 0
+    $script:Warned = 0
+    $inside = Test-InsidePre
+
+    function Row { param([string]$Mark, [string]$Label, [string]$Text) Write-Host ('  {0,-5} {1,-11} {2}' -f $Mark, $Label, $Text) }
+    function Good { param([string]$Label, [string]$Text) Row 'ok' $Label $Text }
+    function Note { param([string]$Label, [string]$Text) $script:Warned++; Row 'warn' $Label $Text }
+    # A check: $Test gives nothing when all is well, or what is wrong. With
+    # --fix and a $Repair, the repair is run and the check made again.
+    function Check {
+        param([string]$Label, [scriptblock]$Test, [scriptblock]$Repair, [string]$Ok, [string]$Hint)
+        $problem = & $Test
+        if (-not $problem) { if ($Ok) { Good $Label $Ok }; return $true }
+        if ($fix -and $Repair) {
+            try { & $Repair | Out-Null } catch { Row 'FAIL' $Label "$problem"; Row '' '' "could not repair: $_"; $script:Wrong++; return $false }
+            $after = & $Test
+            if (-not $after) { $script:Repaired++; Row 'fixed' $Label "$problem"; return $true }
+            Row 'FAIL' $Label "$after  (still, after a repair)"
+            $script:Wrong++
+            return $false
+        }
+        Row 'FAIL' $Label "$problem"
+        if ($Repair) { Row '' '' 'holon doctor --fix repairs this' } elseif ($Hint) { Row '' '' $Hint }
+        $script:Wrong++
+        return $false
+    }
+
+    Write-Host ''
+    Write-Host ('  holon doctor' + $(if ($fix) { ' --fix' } else { '' }) + ' - the deck on this machine')
+    if ($inside) { Write-Host '  (started from inside a PRE turn: PRE itself will not be restarted)' }
+    Write-Host ''
+
+    # -- tools
+    $missing = @()
+    foreach ($tool in @('git', 'node', 'npm.cmd')) { if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { $missing += $tool } }
+    $python = Find-Python
+    if (-not $python) { $missing += 'python' }
+    Check 'tools' { if ($missing.Count) { 'not found on this machine: ' + ($missing -join ', ') } } $null 'git, node, npm, python' 'install them (winget), then run the doctor again' | Out-Null
+    $haveGit = [bool](Get-Command git -ErrorAction SilentlyContinue)
+
+    # -- checkouts
+    $haveRepo = Check 'holon' { if (-not (Test-Path -LiteralPath $Server)) { "no holon checkout at $Repo" } } $null $null 'this launcher belongs inside a holon checkout (app\windows\native); HOLON_REPO names another'
+    if ($haveRepo -and $haveGit) {
+        Invoke-Git @('-C', $Repo, 'fetch', '--quiet') | Out-Null
+        $behind = "$(Invoke-Git @('-C', $Repo, 'rev-list', '--count', 'HEAD..@{u}') | Select-Object -Last 1)"
+        $at = "$(Invoke-Git @('-C', $Repo, 'rev-parse', '--short', 'HEAD') | Select-Object -Last 1)"
+        if ($behind -match '^\d+$' -and [int]$behind -gt 0) { Note 'holon' "at $at; $behind update(s) waiting: holon update" } else { Good 'holon' "at $at, nothing waiting" }
+    }
+    $havePreSrc = Test-Path -LiteralPath (Join-Path $PreSrc '.git')
+    if (-not $havePreSrc) { Note 'PRE source' "no PRE checkout at ${PreSrc}: PRE cannot be staged again until there is one" }
+
+    # -- the staged PRE
+    $stageProblem = {
+        $stamp = Get-Stamp
+        if (-not (Test-Path -LiteralPath (Join-Path $StageWeb 'server.js')) -or -not $stamp) { return "there is no staged PRE in $StageDir" }
+        if (-not $stamp.integrated) { return 'the staged PRE does not carry Holon''s protocol (no Show me / Step)' }
+        $pin = Get-Pin
+        if ($pin -and "$($stamp.pre_ref)" -ne $pin) { return "the staged PRE is at $("$($stamp.pre_ref)".Substring(0,7)) but holon pins $($pin.Substring(0,7))" }
+        # Holon's own part of the staged PRE: integrated from an older checkout?
+        if ($haveRepo -and $haveGit -and "$($stamp.holon_ref)") {
+            $moved = @(Invoke-Git @('-C', $Repo, 'diff', '--name-only', "$($stamp.holon_ref)", 'HEAD', '--', 'image/classes/deck-container/integrate.py', 'image/classes/deck-container/holon-jobs.cjs', 'image/classes/deck-container/holon-gate.cjs'))
+            if ($moved.Count -gt 0) { return "the staged PRE carries an older Holon protocol than this checkout ($("$($stamp.holon_ref)".Substring(0,7)))" }
+        }
+        if ($havePreSrc -and $haveGit) {
+            $head = "$(Invoke-Git @('-C', $PreSrc, 'rev-parse', 'HEAD') | Select-Object -Last 1)"
+            if ($head -eq "$($stamp.pre_ref)") {
+                $edits = @(Invoke-Git @('-C', $PreSrc, 'diff', 'HEAD', '--name-only', '--', 'web')) -join ', '
+                if ($edits -ne "$($stamp.local_edits)") {
+                    if ($edits) { return "the checkout has uncommitted edits the running PRE does not carry: $edits" }
+                    return "the running PRE carries local edits the checkout no longer has: $($stamp.local_edits)"
+                }
+                if ($edits) {
+                    # The same files may have been edited again since they were staged.
+                    foreach ($file in ($edits -split ', ')) {
+                        $a = Join-Path $PreSrc ($file -replace '/', '\'); $b = Join-Path $StageDir ($file -replace '/', '\')
+                        if ((Test-Path -LiteralPath $a) -and (Test-Path -LiteralPath $b)) {
+                            $ta = ([System.IO.File]::ReadAllText($a)) -replace "`r`n", "`n"; $tb = ([System.IO.File]::ReadAllText($b)) -replace "`r`n", "`n"
+                            if ($ta -ne $tb) { return "$file was edited in the checkout after it was staged" }
+                        }
+                    }
+                }
+            }
+        }
+        return $null
+    }
+    $stageRepair = {
+        if ($inside) { throw 'staging restarts PRE, and this was started from inside a PRE turn. Run holon doctor --fix from a terminal.' }
+        if (-not $havePreSrc) { throw "there is no PRE checkout at $PreSrc to stage from" }
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $StagePre | ForEach-Object { Write-Host "        $_" }
+        if ($LASTEXITCODE -ne 0) { throw 'stage-pre did not go through' }
+    }
+    $staged = Check 'staged PRE' $stageProblem $stageRepair $null $null
+    if ($staged) {
+        $stamp = Get-Stamp
+        $carry = ''
+        if ("$($stamp.local_edits)") { $carry = "; carries local edits: $($stamp.local_edits)" }
+        Good 'staged PRE' ("at $("$($stamp.pre_ref)".Substring(0,7)) with Holon's protocol" + $carry)
+        $script:PreWebNow = $StageWeb
+    }
+
+    # -- launch points and PRE's origin list
+    $needRestart = $false
+    Check 'origins' {
+        $have = @("$([Environment]::GetEnvironmentVariable('PRE_ALLOWED_ORIGINS', 'User'))" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        $lack = @($WantOrigins | Where-Object { $have -notcontains $_ })
+        if ($lack.Count) { 'PRE is not told to accept the dashboard (PRE_ALLOWED_ORIGINS lacks ' + ($lack -join ', ') + ')' }
+    } {
+        $have = @("$([Environment]::GetEnvironmentVariable('PRE_ALLOWED_ORIGINS', 'User'))" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        $all = @($have + $WantOrigins | Select-Object -Unique) -join ','
+        [Environment]::SetEnvironmentVariable('PRE_ALLOWED_ORIGINS', $all, 'User')
+        $env:PRE_ALLOWED_ORIGINS = $all
+    } "PRE is told to accept the dashboard's origin" $null | Out-Null
+
+    if ($staged) {
+        $checkoutWeb = Join-Path $PreSrc 'web'
+        if (Test-Path -LiteralPath $Startup) {
+            Check 'login entry' {
+                $t = [System.IO.File]::ReadAllText($Startup)
+                if (-not $t.Contains((Join-Path $StageWeb 'pre-server.ps1'))) { 'the login entry does not start the staged PRE' }
+            } {
+                $t = [System.IO.File]::ReadAllText($Startup)
+                if (-not $t.Contains($checkoutWeb)) { throw "it does not start the checkout's PRE either; look at $Startup" }
+                [System.IO.File]::WriteAllText($Startup, $t.Replace($checkoutWeb, $StageWeb), [System.Text.Encoding]::Unicode)
+            } 'starts the staged PRE and its tray icon at login' $null | Out-Null
+        } else {
+            Note 'login entry' 'PRE is not started at login (no PRE-Server.vbs in the Startup folder)'
+        }
+        $preCmd = Join-Path $env:USERPROFILE '.local\bin\pre.cmd'
+        if (Test-Path -LiteralPath $preCmd) {
+            Check 'pre command' {
+                if (-not ([System.IO.File]::ReadAllText($preCmd)).Contains($StageWeb)) { 'the pre command does not start the staged PRE' }
+            } {
+                $t = [System.IO.File]::ReadAllText($preCmd)
+                if (-not $t.Contains($checkoutWeb)) { throw "it does not start the checkout's PRE either; look at $preCmd" }
+                [System.IO.File]::WriteAllText($preCmd, $t.Replace($checkoutWeb, $StageWeb), [System.Text.Encoding]::ASCII)
+            } 'starts the staged PRE' $null | Out-Null
+        }
+        $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'PRE'
+        if (Test-Path -LiteralPath $menu) {
+            Check 'PRE icons' {
+                $shell = New-Object -ComObject WScript.Shell
+                $stray = @(Get-ChildItem -LiteralPath $menu -Filter '*.lnk' | Where-Object { $l = $shell.CreateShortcut($_.FullName); -not ("$($l.TargetPath) $($l.Arguments)").Contains($StageDir) })
+                if ($stray.Count) { 'Start menu icons that do not start the staged PRE: ' + (($stray | ForEach-Object { $_.BaseName }) -join ', ') }
+            } {
+                & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $StageWeb 'launchers\install-launchers.ps1') -Quiet -NoDesktop | Out-Null
+            } 'Start menu icons start the staged PRE' $null | Out-Null
+        }
+    }
+
+    # -- PRE, running
+    $preUp = Check 'PRE' { if (-not (Test-Pre)) { "PRE does not answer on 127.0.0.1:$PrePort" } } { Start-Pre } $null $null
+    if ($preUp) {
+        $protocol = {
+            $seen = Test-PreProtocol
+            if (-not $seen) { return $null }
+            if (-not $seen.accepted) { return 'the running PRE refuses the dashboard''s connection (it was started without the origin list)' }
+            if ($staged -and -not $seen.policies) { return 'the running PRE does not speak Holon''s protocol: it was started from another copy' }
+            return $null
+        }
+        $spoke = Check 'PRE' $protocol { Stop-Pre; Start-Pre } $null $null
+        if ($spoke) {
+            $status = Get-Json "http://127.0.0.1:$PrePort/api/status"
+            $seen = Test-PreProtocol
+            $modes = ''
+            if ($seen -and $seen.policies) { $modes = '; modes: ' + (($seen.policies | ForEach-Object { switch ($_) { 'guide' { 'Show me' } 'step' { 'Step' } default { 'PRE' } } }) -join ', ') }
+            Good 'PRE' ("answers on 127.0.0.1:$PrePort, accepts the dashboard" + $modes)
+            if ($status -and $status.provider -and $status.provider -ne 'ollama') {
+                $router = Get-Json "http://127.0.0.1:$PrePort/api/router"
+                if ($router -and $router.enabled) { Note 'router' 'PRE''s router is on: short messages go to a local fast tier, not to the wired model (PRE settings > Model)' }
+            }
+        }
+    }
+
+    # -- ears
+    $hasVoice = Test-Path -LiteralPath $VoiceStart
+    if ($hasVoice) {
+        $voicePort = Get-VoicePort
+        Check 'ears' { if ((Get-Listener $voicePort).Count -eq 0) { "the speech server is not running (port $voicePort)" } } {
+            Start-Voice
+            for ($i = 0; $i -lt 30 -and (Get-Listener $voicePort).Count -eq 0; $i++) { Start-Sleep -Seconds 2 }
+        } ("speech server on port $voicePort (" + (Get-VoiceSetting -Name 'HOLON_VOICE_MODEL' -Default 'whisper') + ')') $null | Out-Null
+    } else {
+        Row '-' 'ears' 'none set up (no voice folder beside the checkout): a deck you type to'
+    }
+
+    # -- dashboard
+    if ($haveRepo) {
+        if ((Test-Path -LiteralPath $PidFile) -and -not (Get-DeckProcess)) { Remove-Item -LiteralPath $PidFile -Force }
+        $deckUp = Check 'dashboard' { if (-not (Test-Deck)) { "the dashboard does not answer at $Base" } } { Start-Deck } $null $null
+        if ($deckUp) {
+            $deckOk = Check 'dashboard' {
+                $wide = @((Get-Listener $Port) | Where-Object { $_.LocalAddress -notin @('127.0.0.1', '::1') })
+                if ($wide.Count) { return "the dashboard listens beyond this machine ($($wide[0].LocalAddress):$Port)" }
+                if ($hasVoice) {
+                    $voice = Get-Json "$Base/voice"
+                    if (-not $voice -or -not $voice.available) { return 'the dashboard was started without its ears' }
+                }
+                $who = Find-DeckProcess
+                if ($who -and -not $who.CommandLine.Contains($Server)) { return 'the dashboard runs from another copy of holon' }
+                # Python read server.py once, when it started: a newer file is not what runs.
+                if ($who -and $who.CreationDate -and (Get-Item -LiteralPath $Server).LastWriteTime -gt $who.CreationDate) {
+                    return 'the dashboard was started before its server was last updated'
+                }
+                return $null
+            } { Stop-Deck | Out-Null; Start-Deck } $null $null
+            if ($deckOk) { Good 'dashboard' ("$Base/  loopback only" + $(if ($hasVoice) { ', with ears' } else { '' })) }
+        }
+    }
+
+    # -- companion
+    if (Test-Path -LiteralPath (Join-Path $CompanionDir 'main.cjs')) {
+        Check 'companion' {
+            $exe = Join-Path $CompanionDir 'node_modules\electron\dist\electron.exe'
+            if (-not (Test-Path -LiteralPath $exe)) { return 'the companion''s Electron is not installed (no electron.exe)' }
+            $src = Join-Path $Repo 'app\companion\package-lock.json'
+            $stampLock = Join-Path $CompanionDir 'node_modules\.holon-lock'
+            if ((Test-Path -LiteralPath $src) -and ((-not (Test-Path -LiteralPath $stampLock)) -or (Get-FileHash -LiteralPath $src).Hash -ne (Get-FileHash -LiteralPath $stampLock).Hash)) {
+                return 'the companion''s packages are behind the checkout'
+            }
+            return $null
+        } { Install-Companion | Out-Null } $null $null | Out-Null
+        $exe = Join-Path $CompanionDir 'node_modules\electron\dist\electron.exe'
+        if (Test-Path -LiteralPath $exe) {
+            $stampLock = Join-Path $CompanionDir 'node_modules\.holon-lock'
+            $src = Join-Path $Repo 'app\companion\package-lock.json'
+            if ((Test-Path -LiteralPath $stampLock) -and (Test-Path -LiteralPath $src) -and (Get-FileHash -LiteralPath $src).Hash -eq (Get-FileHash -LiteralPath $stampLock).Hash) {
+                Good 'companion' ('installed, Electron ' + (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion)
+            }
+        }
+    } else {
+        Row '-' 'companion' 'not installed (holon companion --install)'
+    }
+
+    # -- desktop latch, memory
+    if ((Get-GateState) -eq 'paused') { Note 'desktop' 'desktop actions are paused. holon resume re-arms them (the doctor never does)' } else { Good 'desktop' 'desktop actions are armed' }
+    $free = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)
+    if ($free -lt 1.5) { Note 'memory' "$free GB free: close the companion or stop the ears when they are not in use" }
+
+    # -- the mind: the deck client's own doctor
+    $mindWrong = $false
+    if ($quick) {
+        Row '-' 'mind' 'not checked (--quick)'
+    } elseif ($python -and (Test-Path -LiteralPath $Client) -and (Test-Pre)) {
+        Write-Host ''
+        $env:PYTHONUTF8 = '1'
+        $before = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        $said = @(& $python $Client --doctor 2>&1 | ForEach-Object { "$_" })
+        $mindExit = $LASTEXITCODE
+        $ErrorActionPreference = $before
+        # An engine that streams its thinking under another name can fill the
+        # short speed test with thinking alone. Ask once more before believing it.
+        if ($mindExit -ne 0 -and ($said -join "`n") -match 'returned no tokens') {
+            $ErrorActionPreference = 'Continue'
+            $said = @(& $python $Client --doctor 2>&1 | ForEach-Object { "$_" })
+            $mindExit = $LASTEXITCODE
+            $ErrorActionPreference = $before
+        }
+        $said | ForEach-Object { Write-Host "  $_" }
+        if ($mindExit -ne 0) { $mindWrong = $true; $script:Wrong++ }
+    } else {
+        Row 'FAIL' 'mind' 'not checked: PRE is not answering'
+    }
+
+    Write-Host ''
+    $summary = "$($script:Wrong) wrong"
+    if ($script:Repaired) { $summary += ", $($script:Repaired) repaired" }
+    if ($script:Warned) { $summary += ", $($script:Warned) to know about" }
+    if ($script:Wrong -eq 0) {
+        Write-Host "  verdict   the deck is in order ($summary)"
+    } elseif (-not $fix -and ($script:Wrong -gt 1 -or -not $mindWrong)) {
+        Write-Host "  verdict   $summary. holon doctor --fix repairs what it can"
+    } else {
+        Write-Host "  verdict   $summary"
+    }
+    Write-Host ''
+    $script:InDoctor = $false
+    if ($script:Wrong -eq 0) { return 0 }
+    return 1
+}
+
+# ---- go ---------------------------------------------------------------------
+
+switch ($Command) {
+    'open' {
+        Start-Deck
+        if (-not (Test-Path -LiteralPath $AppScript)) { Start-Process "$Base/" | Out-Null; exit 0 }
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $AppScript -Port $Port -Mode $Mode
+        exit $LASTEXITCODE
+    }
+    'start' { Start-Deck; Say "the deck is up:  $Base/"; exit 0 }
+    'stop' { Stop-Deck; exit 0 }
+    'restart' { Stop-Deck; Start-Deck; Say "the deck is up again:  $Base/  (reload an open window)"; exit 0 }
+    'status' {
+        if (Test-Deck) { Say "the deck is up:  $Base/" } else { Say 'the deck is down. (holon starts it.)' }
+        if (Test-Pre) { Say "PRE answers on 127.0.0.1:$PrePort" } else { Say "PRE does not answer on 127.0.0.1:$PrePort" }
+        if (Test-Path -LiteralPath $VoiceStart) {
+            $voice = Get-Json "$Base/voice"
+            if ($voice -and $voice.available) { Say "ears: $($voice.name)" } else { Say 'ears: not available to the dashboard (holon doctor)' }
+        }
+        if (Get-Command git -ErrorAction SilentlyContinue) {
+            $line = "holon $(Invoke-Git @('-C', $Repo, 'rev-parse', '--short', 'HEAD') | Select-Object -Last 1)"
+            $stamp = Get-Stamp
+            if ($stamp) { $line += "   PRE $("$($stamp.pre_ref)".Substring(0,7)) (staged" + $(if ($stamp.integrated) { ', with Holon''s protocol' } else { '' }) + ')' }
+            Say $line
+        }
+        if ((Get-GateState) -eq 'paused') { Say 'desktop actions are paused (holon resume re-arms them)' }
+        exit 0
+    }
+    { $_ -eq 'talk' -or $_ -eq 'doctor' } {
+        if ($Command -eq 'doctor') { $verdict = Invoke-Doctor | Select-Object -Last 1; exit ([int]$verdict) }
+        $python = Find-Python
+        if (-not $python) { Stop-With 'Python 3 was not found on this machine.' }
+        $env:PYTHONUTF8 = '1'
+        if (@($Rest | Where-Object { "$_" -in @('-h', '--help') }).Count -eq 0) { Start-Pre }
+        & $python $Client @Rest
+        exit $LASTEXITCODE
+    }
+    'resume' {
+        $was = Get-GateState
+        Resume-Gate
+        if ($was -eq 'paused') { Say 'desktop actions are armed again. Start a fresh turn.' } else { Say 'desktop actions were not paused; the latch has a new epoch all the same.' }
+        exit 0
+    }
+    'update' {
+        if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Stop-With 'git was not found.' }
+        & git -C $Repo pull --ff-only
+        if ($LASTEXITCODE -ne 0) { Stop-With 'git pull did not go through; the deck is as it was.' }
+        # The staged PRE follows holon's pin: stage again when the pin or holon's
+        # integration moved (this restarts PRE).
+        $stamp = Get-Stamp
+        if ((Test-Path -LiteralPath $StagePre) -and $stamp) {
+            $pin = Get-Pin
+            $moved = @(Invoke-Git @('-C', $Repo, 'diff', '--name-only', "$($stamp.holon_ref)", 'HEAD', '--', 'image/classes/deck-container/integrate.py', 'image/classes/deck-container/holon-jobs.cjs', 'image/classes/deck-container/holon-gate.cjs'))
+            if ($pin -ne "$($stamp.pre_ref)" -or $moved.Count -gt 0) {
+                if (Test-InsidePre) { Stop-With 'PRE has to be staged again, which restarts it, and this was started from inside a PRE turn. Run holon update from a terminal.' }
+                & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $StagePre
+                if ($LASTEXITCODE -ne 0) { Stop-With 'PRE could not be staged again; see above.' }
+            }
+        }
+        if (Find-DeckProcess) { Stop-Deck; Start-Deck; Say "the deck is up again:  $Base/  (reload an open window)" }
+        exit 0
+    }
+    'stage-pre' {
+        if (Test-InsidePre) { Stop-With 'staging restarts PRE, and this was started from inside a PRE turn. Run it from a terminal.' }
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $StagePre @Rest
+        exit $LASTEXITCODE
+    }
+    'companion' {
+        #   holon companion            start the panel
+        #   holon companion --install  stage and install only
+        $exe = Install-Companion
+        if ($Rest -contains '--install') { Say "the companion is installed in $CompanionDir"; exit 0 }
+        Push-Location $CompanionDir
+        try { & $exe .; exit $LASTEXITCODE } finally { Pop-Location }
+    }
+    default {
+        [Console]::Error.WriteLine("[holon] unknown command: $Command")
+        Show-Help
+        exit 2
+    }
+}

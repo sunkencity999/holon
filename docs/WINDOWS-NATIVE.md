@@ -1,0 +1,57 @@
+# Holon on Windows without WSL or Docker
+
+Holon's installer builds the deck in Docker, which on Windows means WSL 2. This is the other way to run it there: the dashboard runs on Windows itself, beside a PRE that is already installed on the machine. Nothing is built into a container, and nothing needs WSL.
+
+It has run on one machine so far (Windows 11, Windows PowerShell 5.1, Node 26, Python 3.12, a mind reached over an OpenAI-compatible endpoint). The [WSL install](DESKTOP.md) remains the supported one. CI checks only that these scripts parse, explain themselves, and that the installer writes and removes its files (`tests/windows/native.ps1`).
+
+## What it needs
+
+- Git, Node.js with npm, Python 3 and `tar` (Windows ships it), all for Windows.
+- A [PRE](https://github.com/sunkencity999/pre) checkout at `%USERPROFILE%\pre`, already wired to a mind. `PRE_SRC` names another place.
+- This repository, checked out anywhere.
+
+## Install
+
+In Windows PowerShell, from the checkout:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File app\windows\native\install.ps1
+```
+
+It writes the `holon` command (`%USERPROFILE%\.local\bin\holon.cmd`, added to your `PATH`), the Start menu entries **Holon** and **Holon Companion**, and a login entry that starts PRE. Then it runs `holon doctor --fix`, which does the rest. `-Plan` says what would be written and writes nothing; `-Remove` takes the command, the icons and its own login entry away.
+
+## What runs where
+
+| Piece | Where | Notes |
+|---|---|---|
+| Dashboard | `image\classes\deck-container\ambient\server.py`, from the checkout | `127.0.0.1:7750`, loopback only |
+| PRE | a staged copy in `%LOCALAPPDATA%\Holon\pre` | PRE at the revision Holon pins (`PRE_REVISION`), with Holon's protocol added by `integrate.py`: the same thing the container build does. `127.0.0.1:7749` |
+| PRE's data | `%USERPROFILE%\.pre` | shared with the PRE checkout; staging never touches it |
+| Companion | `%LOCALAPPDATA%\Holon\companion` | copied from `app\companion`, packages from its lockfile |
+| Logs | `%LOCALAPPDATA%\Holon\logs` | |
+
+The PRE checkout is only read. Its `web\` folder at the pinned revision is taken from Git history, so the checkout may stand at any revision. Uncommitted edits under `web\` come along when the checkout stands at the pinned revision; the doctor says when the running copy and the checkout disagree.
+
+**Ears.** The dashboard hears through an OpenAI-compatible transcription endpoint. If there is a `voice\start_stt.ps1` beside the checkout's top level that starts one (naming its port and model in `$env:HOLON_VOICE_PORT` and `$env:HOLON_VOICE_MODEL`), the launcher starts it and points the dashboard at it. Without one, the deck is one you type to.
+
+## Every day
+
+```powershell
+holon                 # open the deck; starts PRE, the ears and the dashboard if they are down
+holon --window        # in a window rather than full-screen
+holon talk            # talk to it in this terminal
+holon status          # what is up, and which revisions are installed
+holon companion       # the floating panel for window control
+holon doctor          # check everything and say what is wrong
+holon --doctor        # ... and repair what can be repaired (holon doctor --fix)
+holon resume          # arm desktop actions again after a Stop
+holon update          # pull holon; stage PRE again if its pin or the integration moved
+holon help <command>  # one command in full
+```
+
+`holon doctor --fix` starts what is down, restarts what was started wrongly, stages PRE again when it is behind the checkout, repoints PRE's own launchers at the staged copy, and reinstalls a companion that is behind its lockfile. It never updates Holon, never arms a paused desktop, and never changes PRE's model. Started from inside a PRE turn it will not restart PRE, because that would end the turn.
+
+## What not to run here
+
+- `update.ps1` and `update.sh` at the top of this repository, and `./holon`: they act on a WSL and Docker installation.
+- PRE's own `update.ps1` and `install.ps1`: they act on the PRE checkout, which is not what runs. Use `holon update`, or `holon stage-pre -Ref <commit>` for another PRE revision. The copy that was replaced is kept beside the new one as `pre.old`.
