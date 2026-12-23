@@ -33,16 +33,18 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
     private val briefs = Briefs(platform) { input, abort ->
         draft("You are Holon. Produce a text draft from this request only. No actions or tools are available.",input,abort)
     }
-    internal fun draft(system: String, input: String, abort: Abort): String {
+    internal fun draft(system: String, input: String, abort: Abort, budget: Int = 1536): String {
         val current = config.mind
         val cfg = MindConfig(current.type, current.baseUrl, current.model, current.apiVersion,
-            current.context, minOf(current.maxTokens ?: 1536, 1536))
+            current.context, minOf(current.maxTokens ?: budget, budget))
         val base = if (cfg.type == "local") (localBase(true) ?: throw Refused("Local model unavailable.")) + "/v1" else null
-        return Minds.ask(cfg, mindKey(cfg), system,
+        val result=Minds.ask(cfg, mindKey(cfg), system,
             listOf(Msg("user", input)), emptyList(), object : Sink {
                 override fun text(piece: String) {}
                 override fun thinking(piece: String) {}
-            }, abort, base).text
+            }, abort, base)
+        if (budget>1536 && result.stop=="length") throw Refused("limit")
+        return result.text
     }
     val harness = Harness()
     private val server = Server(Deck(this), wantedPort)

@@ -9,6 +9,17 @@ const exec=async(file,args)=>{
   try{return (await run(file,args,{timeout:2600,maxBuffer:16384,windowsHide:true})).stdout.trim();}
   catch{return '';}
 };
+async function freeBytes(folder,platform=process.platform,command=exec) {
+  // Linux statfs exposes f_bsize, which can be the preferred I/O size.
+  // df uses f_frsize for block counts, including Docker Desktop bind mounts.
+  if(platform==='linux'){
+    const text=await command('/bin/df',['-Pk',folder]);
+    const match=text.split('\n').pop().match(/\s+\d+\s+-?\d+\s+(-?\d+)\s+\d+%\s+/);
+    if(match)return Math.max(0,Number(match[1])*1024);
+  }
+  const stats=fs.statfsSync(folder);
+  return stats.bavail*stats.bsize;
+}
 function cpu(){
   let idle=0,total=0,count=0;
   for(const c of os.cpus()){
@@ -96,4 +107,4 @@ async function health(){
   }catch{}
   return describe(null);
 }
-module.exports={sample,describe,health};
+module.exports={sample,describe,health,freeBytes};

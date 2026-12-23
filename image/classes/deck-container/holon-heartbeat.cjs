@@ -71,7 +71,7 @@ async function health() {
   const dir = path.join(os.homedir(),'.pre');
   const {checks,issues}=await require('./holon-body.cjs').health();
   try{
-    const s=fs.statfsSync(dir),free=s.bavail*s.bsize;
+    const free=await require('./holon-body.cjs').freeBytes(dir);
     checks.push('Deck storage · '+(free/1073741824).toFixed(1)+' GiB free');
     if(free<1073741824)issues.push('Storage · Under 1 GiB free. Back up work and review large downloads.');
     fs.accessSync(dir,fs.constants.W_OK);
@@ -140,8 +140,10 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
   async function tick(run='auto'){
     if(!state.enabled || active)return;
     const at=now(),{date,hour}=clock(at,state.zone);
-    const morning=(run==='review'||(hour>=8&&hour<12))&&state.day!==date;
-    const explore=!!state.curiosity && (run==='review'||hour>=8) && state.threadDay!==date;
+    const retry=run==='retryReading'&&state.threadDay===date&&state.retryDay!==date&&state.curiosity?.status==='unavailable';
+    if(run==='retryReading'&&!retry)return;
+    const morning=!retry&&(run==='review'||(hour>=8&&hour<12))&&state.day!==date;
+    const explore=retry || (!!state.curiosity && (run==='review'||hour>=8) && state.threadDay!==date);
     if(!morning&&!explore&&run!=='check'&&at>=state.at&&at-state.at<HOUR)return;
     const task=active=new AbortController();
     const safe=()=>active===task && state.enabled;
@@ -182,11 +184,11 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
         save({...state,brief:{at,body:body||fallback(text),model},unread:state.unread||!state.curiosity});
       }
       if(explore&&safe()&&state.curiosity){
-        save({...state,threadDay:date});
+        save({...state,threadDay:date,retryDay:retry?date:state.retryDay});
         let result;
         try{
           result=await bounded(signal=>curiosity.scan({previous:state.curiosity,at,signal,get,judge,
-            notes:context(at,true),body:report.checks.filter(s=>/^(Host ·|Host memory ·|System storage ·)/.test(s))}),80000);
+            notes:context(at,true),body:report.checks.filter(s=>/^(Host ·|Host memory ·|System storage ·)/.test(s))}),175000);
         }catch{result={...state.curiosity,at,status:'unavailable',available:[]};}
         if(safe()&&state.curiosity)save({...state,curiosity:result,unread:state.unread||result.status==='new'});
       }
@@ -206,10 +208,11 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
       clock(now(),zone);
       save({...state,enabled:true,zone});
     }else if(m.op==='read'&&state.unread)save({...state,unread:false});
-    if(['enable','check','review'].includes(m.op))tick(m.op).catch(()=>{});
+    if(['enable','check','review','retryReading'].includes(m.op))tick(m.op).catch(()=>{});
     if(m.op==='badge')return {enabled:state.enabled,unread:!!state.unread};
     const today=clock(now(),state.zone).date;
     return {...state,curiosity:curiosity.summary(state.curiosity),running:!!active,
+      retryAllowed:state.threadDay===today&&state.retryDay!==today&&state.curiosity?.status==='unavailable',
       reviewed:state.day===today&&(!state.curiosity||state.threadDay===today)};
   }
   return {handle,tick};

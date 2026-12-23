@@ -745,6 +745,11 @@
     }
     const state=c.status==="unavailable"?"Review incomplete":c.status==="new"?"New findings":"No new findings";
     block.append(noteLine(c.at?stamp(c.at)+" · "+state+" · "+c.available+"/"+c.feeds+" feeds":"On · First review scheduled for 8 a.m. or the next check after that."));
+    if(c.status==="unavailable"&&!h.running){
+      block.append(noteLine(c.reason==="limit"?"The configured model reached its output limit.":c.reason==="model"?
+        "The model did not return a usable reading. Check the provider and output limit.":"The reading could not finish. Check network and model availability."));
+      if(h.retryAllowed)block.append(noteLine("One optional retry today sends the excerpts again and may cost tokens."),row(btn("Retry incomplete reading",run("retryReading"))));
+    }
     details.append(consent,noteLine(c.watch+" subjects tracked · "+c.count+" findings saved. Up to 12 recent findings appear here."));
     function link(container,url,title){
       if(!url || !/^https:\/\/(?:declassification\.blogs\.archives\.gov\/\?p=\d+|news\.ycombinator\.com\/item\?id=\d+|doi\.org\/10\.\d+\/[a-zA-Z0-9._/:()-]+|arxiv\.org\/abs\/[\d.]+|github\.com\/(?:ml-explore\/mlx|ollama\/ollama|ggml-org\/llama\.cpp)\/releases\/tag\/[\w.+-]+)$/.test(url))return;

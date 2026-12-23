@@ -436,7 +436,21 @@ test('curiosity is separate consent, persists across restarts, and makes empty m
   deck=heartbeat.create(opts);await deck.tick('review');await deck.tick('check');assert.equal(feeds,count);
   now+=86400000;await deck.tick();assert.equal(feeds,count*2);assert.equal(model,1);
   assert.equal(deck.handle({op:'badge'}).unread,false);
+  assert.equal(deck.handle({op:'status'}).retryAllowed,true);
+  await deck.tick('retryReading');
+  deck=heartbeat.create(opts);
+  assert.equal(deck.handle({op:'status'}).retryAllowed,false);
+  await deck.tick('retryReading');assert.equal(feeds,count*3);
   assert.equal(deck.handle({op:'forgetThreads'}).curiosity,null);
-  now+=86400000;await deck.tick();assert.equal(feeds,count*2);
+  now+=86400000;await deck.tick();assert.equal(feeds,count*3);
   assert.equal(deck.handle({op:'status'}).enabled,true);
+});
+
+test('Linux uses filesystem allocation units on Docker Desktop bind mounts',async()=>{
+  const {freeBytes}=require('../image/classes/deck-container/holon-body.cjs');
+  const value=await freeBytes('/root/.pre','linux',async(cmd,args)=>{
+    assert.deepEqual(args,['-Pk','/root/.pre']);
+    return 'Filesystem 1024-blocks Used Available Capacity Mounted on\nvirtual share 3902665360 1987678156 1914987204 51% /root/.pre';
+  });
+  assert.equal(value,1914987204*1024);
 });

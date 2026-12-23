@@ -26,7 +26,7 @@ class Heartbeat(
     private val feed: (String,Abort)->String = Curiosity::get,
     private val judge: (String,Abort)->String = { input,abort ->
         require(engine.config.mind.configured)
-        engine.draft(Curiosity.prompt,input,abort)
+        engine.draft(Curiosity.prompt,input,abort,4096)
     }
 ) {
     private val platform = engine.platform
@@ -185,28 +185,34 @@ class Heartbeat(
                 active=null
                 save(state.with("curiosity" to Skip))
             }
-            "check","review" -> request(op)
+            "check","review","retryReading" -> request(op)
         }
         val today=SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(now()))
         val threads=state["curiosity"].obj()
         return state.with("running" to (active!=null),"zone" to TimeZone.getDefault().id,
             "curiosity" to Curiosity.summary(threads),
+            "retryAllowed" to retryAllowed(today),
             "reviewed" to (state["day"].str()==today && (threads==null || state["threadDay"].str()==today)))
     }
+
+    private fun retryAllowed(date:String)=state["threadDay"].str()==date && state["retryDay"].str()!=date &&
+        state["curiosity"]["status"].str()=="unavailable"
 
     @Synchronized private fun request(op:String) {
         if (!enabled || active!=null) return
         val at=now()
         val date=SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(at))
         val hour=SimpleDateFormat("HH",Locale.US).format(Date(at)).toInt()
-        val morning=(op=="review" || hour in 8..11) && state["day"].str()!=date
-        val explore=state["curiosity"].obj()!=null && (op=="review" || hour>=8) && state["threadDay"].str()!=date
+        val retry=op=="retryReading"
+        if(retry&&!retryAllowed(date))return
+        val morning=!retry && (op=="review" || hour in 8..11) && state["day"].str()!=date
+        val explore=retry || (state["curiosity"].obj()!=null && (op=="review" || hour>=8) && state["threadDay"].str()!=date)
         val last=state["at"].long()
         if (!morning && !explore && op!="check" && last!=null && at-last in 0 until HOUR) return
         val abort=Abort()
         active=abort
         thread(name="holon-health",isDaemon=true) {
-            try { run(at,date,morning,explore,abort) }
+            try { run(at,date,morning,explore,retry,abort) }
             catch (_:Exception) { /* keep the prior report on transient failure */ }
             finally { synchronized(this) { if (active===abort) active=null } }
         }
@@ -218,7 +224,7 @@ class Heartbeat(
         while (!stopped() && synchronized(this) { active===job }) Thread.sleep(100)
     }
 
-    private fun run(at:Long,date:String,morning:Boolean,explore:Boolean,abort:Abort) {
+    private fun run(at:Long,date:String,morning:Boolean,explore:Boolean,retry:Boolean,abort:Abort) {
         val report=health()
         val issues=report["issues"].arr().orEmpty().mapNotNull { it.str() }
         val prior=synchronized(this) { state["web"].obj() }
@@ -256,11 +262,11 @@ class Heartbeat(
             val previous=synchronized(this){
                 if(active!==abort||!enabled)return
                 val priorThreads=state["curiosity"].obj() ?: return
-                save(state.with("threadDay" to date))
+                save(state.with("threadDay" to date,"retryDay" to if(retry)date else state["retryDay"]))
                 priorThreads
             }
             val timeout=Timer("holon-curiosity-deadline",true)
-            timeout.schedule(80000){ abort.fire() }
+            timeout.schedule(175000){ abort.fire() }
             val failed=previous.with("at" to at,"status" to "unavailable","available" to emptyList<String>())
             val reading=try {
                 val body=report["checks"].arr().orEmpty().mapNotNull { it.str() }.filter {

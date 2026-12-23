@@ -26,7 +26,7 @@ internal object Curiosity {
 
     fun get(source:String,abort:Abort):String {
         val res=Http.call(requireNotNull(feeds[source].str()),headers=mapOf("User-Agent" to "Holon-Heartbeat","Accept" to "application/json"),
-            abort=abort,timeoutMs=8000,cap=1000001)
+            abort=abort,timeoutMs=if(source=="corrections")26000 else 10000,cap=1000001)
         require(res.ok && res.body.size<=1000000)
         return res.text()
     }
@@ -115,16 +115,18 @@ internal object Curiosity {
             if(text.isBlank()||key in seen||!ids.add(key))continue
             sources[(if(role=="assistant")"A" else "D")+(++n)]=json("text" to text,"key" to key,"source" to role)
         }
-        val base=previous.with("at" to at,"available" to available,"baseline" to baseline,"seen" to seen)
+        val base=previous.with("at" to at,"available" to available,"baseline" to baseline,"seen" to seen,"reason" to Skip)
         if(sources.isEmpty())return base.with("status" to if(available.isEmpty())"unavailable" else "quiet")
         val interests=terms(sources.values.joinToString(" ") { it["text"].str().orEmpty() })
         val known=watch+journal.map { json("topic" to it["quote"],"text" to (it["quote"].str()+" — "+it["change"].str()),"at" to it["at"],"url" to it["url"]) }
         known.asReversed().sortedByDescending { terms(it["topic"].str().orEmpty()).intersect(interests).size }
             .take(14).forEachIndexed { i,r -> sources["K"+(i+1)]=r }
         val input=json("body" to body,"records" to sources.mapValues { it.value.with("key" to Skip,"url" to Skip) })
-        val answer=runCatching { parseJson(judge(input.compact(),abort).trim().removePrefix("\u0060\u0060\u0060json")
-            .removePrefix("\u0060\u0060\u0060").removeSuffix("\u0060\u0060\u0060").trim()).obj() }.getOrNull()
-        val items=answer["items"].arr() ?: return base.with("status" to "unavailable")
+        val attempt=runCatching { parseJson(judge(input.compact(),abort).trim().removePrefix("```json")
+            .removePrefix("```").removeSuffix("```").trim()).obj() }
+        val answer=attempt.getOrNull()
+        val items=answer["items"].arr() ?: return base.with("status" to "unavailable",
+            "reason" to if(attempt.exceptionOrNull()?.message=="limit")"limit" else "model")
         val used=mutableSetOf<String>()
         var count=0
         for(r in items.take(8)){
@@ -164,7 +166,7 @@ internal object Curiosity {
     fun summary(s:JsonObject?):Any {
         if(s==null)return Skip
         val items=s["journal"].arr().orEmpty()
-        return json("threads" to config["threads"],"at" to s["at"],"status" to s["status"],"count" to items.size,
+        return json("threads" to config["threads"],"at" to s["at"],"status" to s["status"],"reason" to s["reason"],"count" to items.size,
             "watch" to s["watch"].arr().orEmpty().size,"feeds" to feeds.size,"available" to s["available"].arr().orEmpty().size,
             "items" to items.takeLast(12).asReversed())
     }

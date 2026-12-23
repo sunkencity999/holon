@@ -95,6 +95,11 @@ class CuriosityTest {
                 assertFalse(h.handle("status")["unread"].bool()!!)
                 h.close();h=create();h.due()
                 assertEquals(Curiosity.feeds.size,calls.get())
+                assertTrue(h.handle("status")["retryAllowed"].bool()!!)
+                h.handle("retryReading");h.due()
+                assertFalse(h.handle("status")["retryAllowed"].bool()!!)
+                h.close();h=create();h.handle("retryReading");h.due()
+                assertEquals(2*Curiosity.feeds.size,calls.get())
                 low=true
                 day+=Heartbeat.HOUR;h.due()
                 assertTrue(h.handle("status")["report"]["issues"]!!.compact().contains("Connect the phone"))

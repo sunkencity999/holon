@@ -34,7 +34,7 @@ function records(source,data) {
   return rows;
 }
 async function fetchFeed(source,signal){
-  const res=await fetch(feeds[source],{signal:AbortSignal.any([signal,AbortSignal.timeout(9000)]),
+  const res=await fetch(feeds[source],{signal:AbortSignal.any([signal,AbortSignal.timeout(source==='corrections'?26000:10000)]),
     redirect:'error',headers:{'User-Agent':'Holon-Heartbeat',Accept:'application/json'}});
   if(!res.ok)throw Error();
   const chunks=[];let bytes=0;
@@ -46,7 +46,8 @@ async function fetchFeed(source,signal){
 }
 async function infer(input,signal){
   const r=await require('./src/ollama').streamChat({messages:[{role:'system',content:instructions.join('\n')},{role:'user',content:input}],
-    tools:[],think:false,maxTokens:1350,signal,onToken:()=>{}});
+    tools:[],think:false,maxTokens:4096,signal,onToken:()=>{}});
+  if(r.truncated)throw Error('limit');
   return r.response;
 }
 const safe=(s,n)=>typeof s==='string' && s.trim().length>=4 && s.length<=n &&
@@ -92,14 +93,14 @@ async function scan({previous={},at,notes='',body=[],signal,get=fetchFeed,judge=
   const known=[...watch,...prior.map(i=>({topic:i.quote,text:i.quote+' — '+i.change,at:i.at,url:i.url}))].reverse()
     .sort((a,b)=>matches(b.topic,interests)-matches(a.topic,interests)).slice(0,14);
   known.forEach((r,i)=>add('K',i+1,r));
-  const base={...previous,at,available,baseline:[...baseline],seen:[...seen]};
+  const base={...previous,at,available,baseline:[...baseline],seen:[...seen],reason:undefined};
   if(!index&&!fresh.length)return {...base,status:available.length?'quiet':'unavailable'};
   let answer;
   try{
     const raw=await judge(JSON.stringify({body,records:input}),signal);
     answer=JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi,''));
     if(!Array.isArray(answer?.items))throw Error();
-  }catch{return {...base,status:'unavailable'};}
+  }catch(e){return {...base,status:'unavailable',reason:e.message==='limit'?'limit':'model'};}
   const journal=prior.slice(),subjects=watch.slice(),used=new Set();
   for(const r of answer.items.slice(0,8)){
     if(!r||!Number.isInteger(r.thread)||r.thread<1||r.thread>5)continue;
@@ -127,7 +128,7 @@ async function scan({previous={},at,notes='',body=[],signal,get=fetchFeed,judge=
 }
 function summary(s){
   if(!s)return null;
-  return {threads,at:s.at,status:s.status,count:s.journal?.length||0,watch:s.watch?.length||0,
+  return {threads,at:s.at,status:s.status,reason:s.reason,count:s.journal?.length||0,watch:s.watch?.length||0,
     feeds:Object.keys(feeds).length,available:s.available?.length||0,items:(s.journal||[]).slice(-12).reverse()};
 }
 module.exports={scan,summary,records,fetchFeed};
