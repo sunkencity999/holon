@@ -34,7 +34,8 @@
 @media(max-height:395px){body.typing #mobile-tools:not(.active){display:none} body.typing #mobile-tools.active {position:fixed;top:3px;right:8px;z-index:125;width:auto}body.typing #mobile-tools.active button:not(#mobile-stop){display:none}}
 @media(max-width:62rem) and (min-height:30.01rem) and (max-height:42rem) {
   body:not(.typing)[data-theme="yako"] .yk-stage {min-height:5.25rem}
-  body:not(.typing)[data-theme="yako"] #yk {grid-template-rows:auto minmax(min-content,27vh) minmax(0,1fr) auto}
+  /* Home collapses the ring on narrow screens, leaving a three-row grid. */
+  body:not(.typing):not(.studio-open)[data-theme="yako"] #yk {grid-template-rows:auto minmax(min-content,27vh) minmax(0,1fr) auto}
   body[data-theme="yako"] #talkhint:not(.warn):not(.live) {display:none}
   body[data-theme="yako"] form {padding-top:.24rem}
   #mobile-status {max-height:1.45em}

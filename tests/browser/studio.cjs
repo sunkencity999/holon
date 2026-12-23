@@ -61,10 +61,12 @@ const mobile=process.env.HOLON_ENGINE;
         const size=await p.evaluate(()=>{
           const find=s=>document.querySelector(s);
           const pane=find('.studio-pane'),b=find('#studioToggle').getBoundingClientRect();
+          const form=find('#f').getBoundingClientRect();
           return [document.body.scrollWidth-innerWidth, pane.scrollWidth-pane.clientWidth,
-            Math.floor(pane.getBoundingClientRect().height),b.left,b.right-innerWidth,b.bottom-innerHeight];
+            Math.floor(pane.getBoundingClientRect().height),b.left,b.right-innerWidth,b.bottom-innerHeight,
+            form.bottom-innerHeight];
         });
-        assert(size[0]<=2 && size[1]<=2 && size[2]>70 && size[3]>=0 && size[4]<=1 && size[5]<=1,theme+' '+width+' geometry '+size);
+        assert(size[0]<=2 && size[1]<=2 && size[2]>70 && size[3]>=0 && size[4]<=1 && size[5]<=1 && size[6]<=1,theme+' '+width+' geometry '+size);
         if(process.env.STUDIO_PICTURES && ['hadal','riso','relay','yako'].includes(theme) && [390,1360].includes(width)){
           await p.screenshot({path:path.join(process.env.STUDIO_PICTURES,(mobile?'phone':'desk')+theme+width+'.png')});
         }
