@@ -1,0 +1,3 @@
+/* label: Hadal */
+body.wear-hadal { --bg:#04161f; --panel:#092532; --ink:#ecf9f6; --dim:#adcbd0; --accent:#83f7d8; --line:#294850; --ask:#ff9263; --act:#84d8fc; }
+.wear-hadal .studio-hero {background:radial-gradient(ellipse at 10% 50%,#0c3947,transparent 68%)}

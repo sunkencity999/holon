@@ -2,6 +2,8 @@
 
 The dashboard, terminal and optional desktop companion can run independently. These features target Windows with WSL, Linux and macOS. The Android app keeps its own runtime.
 
+Open **Home → Style** to change the look of the deck. The [workspace guide](STUDIO.md) covers saved work, checkpoints, memory, handoffs and keyboard shortcuts.
+
 ## Install the desktop deck
 
 1. Install Docker with Compose, Git, Python 3, curl and tar. On Windows, [set up WSL 2](https://learn.microsoft.com/en-us/windows/wsl/install) and [enable Docker Desktop integration](https://docs.docker.com/desktop/features/wsl/) for your default Linux distribution. Use the Linux tools inside WSL. On Mac, the Xcode Command Line Tools allow the installer to build the native window.

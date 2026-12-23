@@ -28,11 +28,11 @@ class PairedDeck(private val platform: Platform) {
         val body=when(action) {
             "pair" -> json("code" to input["code"].str().orEmpty().trim().take(32))
             "revoke" -> json()
-            "start","status","stop" -> {
+            "start","status","stop","push","pull" -> {
                 if(!id.matches(Regex("[a-f0-9]{32}"))) throw Refused("Invalid receipt.")
                 val text=input["text"].str().orEmpty()
-                if(action=="start" && (text.isBlank() || text.length>4000)) throw Refused("Select 1 to 4000 characters.")
-                json("id" to id,"text" to if(action=="start") text else "")
+                if(action in setOf("start","push") && (text.isBlank() || text.length>4000)) throw Refused("Select 1 to 4000 characters.")
+                json("id" to id,"text" to if(action in setOf("start","push")) text else "")
             }
             else -> throw Refused("Unknown operation.")
         }

@@ -1,0 +1,813 @@
+// The same controller runs on the desktop and in the Android engine.
+// Only explicit changes go to the versioned workspace. No automatic chat,
+// microphone, camera, clipboard, memory or screen snapshots.
+;(() => {
+  "use strict";
+  const api = window.holon, look = HOLON.theme;
+  const palette = HOLON.themes.map(t => t.name);
+  const legacy = ["plain","yako","yako-ii"].includes(look);
+  const body = document.body;
+  body.classList.add("wear-" + look);
+  if (!legacy) {
+    body.classList.add("living");
+    document.querySelector("header h1").append(el("span","",look));
+  }
+
+  const ui = el("section"), nav = el("nav","studio-nav"), pane = el("div","studio-pane");
+  const page = el("div","studio-pad"), info = el("div","studio-notice");
+  ui.id = "studio"; ui.hidden = true;
+  ui.setAttribute("aria-label","Holon workspace"); nav.setAttribute("aria-label","Workspace views");
+  info.setAttribute("role","status"); pane.append(page);ui.append(nav,info,pane);
+  log.before(ui);
+  let state, view = "", seq = 0, saving = false, changing = false, dirty = false;
+  let currentEdit = null, editSession, staged = null, history = [], opened = false;
+  const scratch = new Map(), requests = new Map();
+  const artifacts = new Set();
+  const artifactPath = /^\/artifacts\/(?:[a-z0-9_-]+\/)*[a-z0-9_-][a-z0-9_.-]*$/i;
+  const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => ("0"+b.toString(16)).slice(-2)).join("");
+  const clone = x => JSON.parse(JSON.stringify(x));
+  const stamp = t => new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+  const cut = (text,n) => text.length>n ? text.slice(0,n-1)+"…" : text;
+  const active = () => S.busy || S.voiceLoop || V.state !== "idle" || V.held || S.asks.size || changing;
+  const privateMode = () => !!api.privateGuide;
+  const space = (doc,id) => (doc || state).spaces[id || talkingIn] || {};
+  const cards = () => space().cards || [];
+  const jobs = () => space().jobs || [];
+  const checkItems = c=>c.text.split("\n").filter(line=>line.trim());
+  const completed = line=>/^\[x\] /i.test(line);
+  function progress(c){
+    const items=checkItems(c);
+    return items.filter(completed).length+" of "+items.length+" complete";
+  }
+  const nameOf = (id,s) => s.name || (id === "web:general" ? "Main deck" : "Conversation " + id.split(":").pop().slice(-8));
+  const name = () => nameOf(talkingIn,space());
+  const tips = {
+    hadal:"Mark a return point and pick up your work where you left it.",
+    relay:"Dictate into the composer, then save your words as a field note.",
+    riso:"Pin a reply or open a blank sheet. Keep drafts and their sources together.",
+    canopy:"Capture observations and turn the ones that matter into decisions.",
+    kintsugi:"Keep a private journal here. Send only the excerpts you choose.",
+    orrery:"Find a connection between a memory and the work in front of you.",
+    strata:"Capture field notes offline. Hand off a chosen excerpt when you reconnect.",
+    monolith:"Keep a working file, checkpoint and task list next to the conversation.",
+    ghost:"A quiet surface for notes, decisions and the next thing to do."
+  };
+  function notice(message,problem) {
+    info.classList.toggle("problem",!!problem);info.textContent=message || "";
+  }
+  function failure(e) {
+    const text=String(e && e.message || "Action unavailable.");
+    if(ui.hidden) meta(text,"warn"); else notice(text,true);
+  }
+  function btn(title,fn,cls) {
+    const b=el("button",cls || "",title);b.type="button";
+    b.onclick=async () => {
+      if (saving || changing || b.disabled) return;
+      try { await fn(); } catch(e) { failure(e); }
+    };
+    return b;
+  }
+  const primary=(text,fn)=>btn(text,fn,"primary");
+  const heading=text=>el("h3","",text);
+  const noteLine=text=>el("p","studio-note",text);
+  const label=text=>el("div","studio-label",text);
+  function row() {const node=el("div","studio-row");for(const c of arguments)if(c)node.append(c);return node;}
+  function panel(title,text) {
+    const p=el("div","studio-card");p.append(el("strong","",title));
+    if(text)p.append(el("p","",text));return p;
+  }
+  function field(parent,title,value,rows,max) {
+    const wrap=el("label","",title), input=el(rows?"textarea":"input");
+    input.value=value || "";input.maxLength=max || 24000;
+    if(rows)input.rows=rows;
+    wrap.append(input);parent.append(wrap);return input;
+  }
+  function choice(parent,title,items,value) {
+    const wrap=el("label","",title), menu=el("select");
+    items.forEach(pair=>menu.add(new Option(pair[1],pair[0])));
+    menu.value=value;wrap.append(menu);parent.append(wrap);return menu;
+  }
+  function checked(parent,title,on){
+    const wrap=el("label","studio-check"),input=el("input");input.type="checkbox";input.checked=!!on;
+    wrap.append(input,document.createTextNode(title));parent.append(wrap);return input;
+  }
+  function begin(title,sub) { page.append(label(name()),el("h2","",title));if(sub)page.append(noteLine(sub)); }
+  const toggle=btn("Home",()=>ui.hidden ? show("Home") : chat());
+  toggle.id="studioToggle";toggle.setAttribute("aria-controls","studio");
+  const bar=$(MOBILE?"mobile-tools":"desk");
+  bar.insertBefore(toggle,MOBILE?bar.querySelector("#mobile-stop"):bar.firstChild);
+  const tabs=["Home","Desk","Tasks","Recall","Style","More"];
+  const tabButtons=tabs.map(t=>btn(t,()=>show(t)));
+  tabButtons.forEach(b=>nav.append(b));
+  const oldDraftKey=()=>"holon.reopen."+talkingIn;
+  function fillDraft(text) {
+    if(!text || privateMode() || active())throw Error("Return to an idle conversation first.");
+    if(box.value.trim())throw Error("The composer already has a draft. Save it or clear it first.");
+    box.value=text;box.dispatchEvent(new Event("input"));chat();box.focus();
+  }
+  try {
+    const saved=sessionStorage.getItem(oldDraftKey());
+    if(saved && (!box.value || box.value===saved)){
+      box.value=saved;box.dispatchEvent(new Event("input"));sessionStorage.removeItem(oldDraftKey());
+    }
+  } catch(e){ /* Storage can be disabled. Never reload with an unsaved draft in that case. */ }
+  api.chooseLook=async theme=>{
+    if(!palette.includes(theme) || active() || saving || dirty || scratch.size || privateMode()){
+      failure(Error("Finish the turn and save open edits before switching themes."));return;
+    }
+    if(!MOBILE && box.value){
+      try { sessionStorage.setItem(oldDraftKey(),box.value); }
+      catch(e){ failure(Error("Save your composer before changing themes."));return; }
+    }
+    if(MOBILE && box.value){
+      try { if(localStorage.getItem("deck.draft."+talkingIn)!==box.value)throw Error(); }
+      catch(e){failure(Error("Save your composer before changing themes."));return;}
+    }
+    const before=talkingIn,text=box.value;
+    changing=true;
+    try {
+      await save({theme});
+      if (V.set.theme === theme && !S.busy && before===talkingIn && text===box.value && V.state==="idle"){
+        location.replace(location.pathname);
+      }else{
+        try {sessionStorage.removeItem(oldDraftKey());} catch(e){}
+        failure(Error("The page was kept open. Check the theme in settings."));
+      }
+    } finally {changing=false;}
+  };
+  function putText(parent,what,value) {
+    const input=field(parent,what,value,5,2200000);input.readOnly=true;
+    input.onfocus=()=>input.select();
+    parent.append(btn("Select text",()=>{input.focus();input.select();}));
+    return input;
+  }
+  async function apiJSON(url,method,input) {
+    const opts={method,cache:"no-store"};
+    if(input!==undefined){opts.headers={"Content-Type":"application/json"};opts.body=JSON.stringify(input);}
+    const r=await fetch(url,opts);
+    const d=await r.json();
+    if(!r.ok)throw Error(d.error || "Deck request failed.");
+    return d;
+  }
+  async function load() {
+    const before=state;
+    const doc=await apiJSON("/studio","GET");
+    if(doc.version!==1 || !doc.spaces || typeof doc.spaces!=="object")throw Error("Unsupported workspace format.");
+    if(!saving && before===state && (!before || doc.rev>=before.rev))state=doc;
+  }
+  async function change(fn,id) {
+    if(!state || saving || privateMode())throw Error("Workspace unavailable.");
+    saving=true;
+    const next=clone(state),key=id||talkingIn;
+    const target=next.spaces[key] || (next.spaces[key]={});
+    try {
+      fn(target,next);target.at=Date.now();
+      const r=await apiJSON("/studio","PUT",next);
+      next.rev=r.rev;state=next;dirty=false;applyStyle();
+    } catch(e) {
+      // Reload the baseline, retaining edited text in the UI. An edited
+      // card also checks its original version before it can be replaced.
+      if(String(e.message).includes("Another window")){
+        const live=await apiJSON("/studio","GET");if(live.version===1)state=live;
+        throw Error("Another window saved changes. Your input is here. Review it before saving again.");
+      }
+      throw e;
+    } finally {saving=false;}
+  }
+  function call(action,values) {
+    return new Promise((resolve,reject)=>{
+      if(!ws || ws.readyState!==1 || privateMode())return reject(Error("Reconnect to the deck first."));
+      const request=uid(),session=talkingIn;
+      const timer=setTimeout(()=>{requests.delete(request);reject(Error("No receipt. Refresh before retrying."));},9000);
+      requests.set(request,m=>{
+        clearTimeout(timer);requests.delete(request);
+        if(session!==talkingIn || m.error)reject(Error(m.error || "Conversation changed."));
+        else resolve(m);
+      });
+      ws.send(JSON.stringify(Object.assign({type:"holon_studio",request,action,session},values)));
+    });
+  }
+  function chat() {
+    if(!ui.hidden && dirty) rememberEditor();
+    ui.hidden=true;body.classList.remove("studio-open");seq++;
+    toggle.textContent="Home";toggle.setAttribute("aria-expanded","false");dirty=false;
+    log.scrollTop=log.scrollHeight;
+    if(!TOUCH && !S.busy)box.focus();
+  }
+  function rememberEditor(){
+    const text=$("studioText");
+    if(text && currentEdit)scratch.set(editSession,{card:currentEdit,text:text.value,title:$("studioTitle").value,
+      kind:$("studioKind").value,pin:$("studioPin").checked});
+  }
+  function show(next,item) {
+    if(!state || active() || privateMode() || !$("settings").hidden){
+      if(!state)failure(Error("Workspace unavailable. Reload to reconnect."));
+      else if(privateMode())failure(Error("Leave private guidance first."));
+      else if(!$("settings").hidden)failure(Error("Close settings first."));
+      return;
+    }
+    if(!ui.hidden && dirty)rememberEditor();
+    dirty=false;currentEdit=null;
+    opened=true;view=next;
+    ui.hidden=false;body.classList.add("studio-open");
+    toggle.textContent="Chat";toggle.setAttribute("aria-expanded","true");
+    const token=++seq;
+    pane.scrollTop=0;page.textContent="";notice("");
+    tabButtons.forEach((b,i)=>b.setAttribute("aria-pressed",String(tabs[i]===next)));
+    if(next==="Home")home();
+    if(next==="More")more();
+    if(next==="Desk")surface();
+    if(next==="Edit")edit(item);
+    if(next==="Tasks")tasks(token);
+    if(next==="Recall")recall(token);
+    if(next==="Style")style();
+    if(next==="Transfer")transfer();
+    if(next==="Mark")mark();
+    if(next==="Spaces")spaces();
+    if(next==="Briefing")briefing(token);
+    if(next==="Focus")focusItem(item);
+    if(next==="Compare")compare(item);
+    if(next==="Home" || next==="Desk")illustrate();
+  }
+  function goTo(where){return ()=>show(where);}
+  function now(text) {return {title:cut((text||"").trim().split("\n")[0]||"New note",64),text:text||"",kind:"Note"};}
+  function capture(text,source,kind){
+    if(privateMode())return;
+    const c=now(text);c.source=source || "Typed here";c.kind=kind||"Note";
+    if(scratch.has(talkingIn)){show("Desk");notice("Finish or discard your working draft first.");return;}
+    show("Edit",c);
+  }
+  function lastReply(){
+    const turns=log.querySelectorAll(".turn:not(.you):not(.streaming)");
+    const last=turns[turns.length-1];return last && replySource.get(last);
+  }
+  function resume(){ chat(); }
+  function home(){
+    const sp=space(),land=el("div","studio-landing"),hero=el("div","studio-hero");
+    const art=el("canvas","studio-art"),copy=el("div","studio-info");
+    art.setAttribute("aria-hidden","true");
+    const recent=cards().slice().sort((a,b)=>b.at-a.at)[0];
+    const decisions=cards().filter(c=>c.kind==="Decision" && !c.closed);
+    const checkpoint=sp.mark;
+    const top=checkpoint || recent;
+    const focus=top ? cut(top.text,215) : (tips[look] || "Keep a note or a checkpoint here. Your conversation stays in Chat.");
+    const hdr=checkpoint?"Where you left off":recent?"Last edit · "+recent.kind:"Your workspace";
+    copy.append(label(hdr),el("h2","",name()),el("p","",focus));
+    if(top)copy.append(el("time","",stamp(top.at)));
+    const continueWith=checkpoint ? primary("Resume →",goTo("Mark")) :
+      recent?primary("Open "+recent.kind.toLowerCase()+" →",()=>show("Focus",recent)):primary("Catch a thought",()=>capture(box.value,"Composer"));
+    copy.append(row(continueWith,btn("Hold my place",goTo("Mark"))));
+    if(!legacy && look!=="ghost")hero.append(art);
+    else hero.classList.add("text-only");
+    hero.append(copy);land.append(hero);
+    const pads=el("div","studio-pads");
+    const style=design();
+    const widgets={desk:["Desk",cards().length+" saved",goTo("Desk")],
+      tasks:["Tasks",jobs().length+" requests",goTo("Tasks")],
+      brief:["What changed?",sp.seen?"Since "+stamp(sp.seen):"Review activity",goTo("Briefing")],
+      capture:["Catch this","Save a draft",()=>capture(box.value,"Composer")],
+      projects:["Spaces",Math.max(1,Object.keys(state.spaces).length)+" workspaces",goTo("Spaces")],
+      decisions:["Decisions",decisions.length+" open",goTo("Desk")],
+      recall:["Recall","Search memory",goTo("Recall")]};
+    style.pads.forEach(k=>{
+      const w=widgets[k],b=btn("",w[2]);b.append(el("strong","",w[0]),el("small","",w[1]));pads.append(b);
+    });
+    cards().filter(c=>c.pin && c.kind==="Checklist").forEach(c=>{
+      const b=btn("",()=>show("Focus",c));
+      b.append(el("strong","",c.title),el("small","",progress(c)));pads.append(b);
+    });
+    land.append(pads);page.append(land);
+    if(scratch.has(talkingIn))page.append(row(primary("Continue unsaved edit",()=>show("Edit",scratch.get(talkingIn).card))));
+    if(decisions.length)page.append(heading("Waiting for you"),row(...decisions.slice(0,4).map(c=>btn(c.title,()=>show("Focus",c)))));
+    if(cards().length){
+      const grid=el("div","studio-grid");
+      cards().slice().sort((a,b)=>Number(!!b.pin)-Number(!!a.pin)||b.at-a.at).slice(0,3).forEach(c=>grid.append(tile(c)));
+      page.append(heading("On your desk"),grid);
+    }
+    page.append(row(btn("Switch space",goTo("Spaces")),btn("Return to chat",resume)));
+  }
+  function illustrate(){
+    const canvas=page.querySelector(".studio-art");
+    if(canvas && !ui.hidden && api.illustrate){
+      // The three waypoints follow the actual progress of this space.
+      const stage=space().mark?2:cards().length?1:0;
+      api.illustrate(canvas,look,stage);
+    }
+  }
+  window.addEventListener("resize",illustrate);
+  function mark(){
+    const old=space().mark, session=talkingIn;
+    begin("Hold my place","Checkpoint this conversation and the next step. Only include drafts you want saved locally.");
+    if(old){
+      const card=panel("Last checkpoint · "+stamp(old.at),old.text);
+      card.append(row(primary("Return to chat",resume),old.draft&&btn("Restore draft",()=>fillDraft(old.draft)),
+        btn("Discuss next step",()=>fillDraft(old.text))));
+      if(old.draft)card.append(noteLine("Saved draft · "+cut(old.draft,320)));
+      page.append(card);
+    }
+    const text=field(page,"Next step",old?old.text:"",4,4000);
+    const include=box.value && checked(page,"Include the current composer draft",false);
+    page.append(row(primary("Save checkpoint",async()=>{
+      if(!text.value.trim())throw Error("Write a next step first.");
+      const data={text:text.value.trim(),at:Date.now(),draft:include&&include.checked?box.value:""};
+      await change(s=>{
+        if(s.mark && s.mark.draft && s.mark.draft!==data.draft){
+          const c=Object.assign(now(s.mark.draft),{id:uid(),at:s.mark.at,source:"Previous checkpoint"});
+          s.cards=[c].concat(s.cards||[]);
+        }
+        s.mark=data;
+      },session);
+      show("Home");notice("Checkpoint saved.");
+    })));
+  }
+  function tile(c) {
+    const card=panel((c.pin?"★ ":"")+c.title,c.kind==="Checklist"?progress(c):cut(c.text,140));
+    card.append(el("time","",c.kind+(c.closed?" · resolved":"")+" · "+stamp(c.at)),
+      row(btn("Open",()=>show("Focus",c)),btn("Edit",()=>show("Edit",c))));
+    return card;
+  }
+  function surface(){
+    begin("Desk","Notes, decisions and documents stay here until you choose to share them.");
+    const scratchpad=scratch.get(talkingIn);
+    if(scratchpad)page.append(row(primary("Continue edit",()=>show("Edit",scratchpad.card)),btn("Discard edit",()=>{
+      scratch.delete(talkingIn);show("Desk");
+    })));
+    page.append(row(primary("New sheet",()=>capture("","Typed here","Document")),btn("Catch composer",()=>capture(box.value,"Composer")),
+      btn("Pin last reply",()=>{const t=lastReply();if(!t)throw Error("No reply in this chat yet.");capture(t,"Assistant reply","Document");})));
+    if(artifacts.size){
+      const references=el("details","studio-card");
+      references.append(el("summary","","Files from this conversation · "+artifacts.size),
+        noteLine("Save a reference on your desk. The file stays where the agent created it."));
+      artifacts.forEach(path=>references.append(row(btn("Keep "+path,()=>capture(path,MOBILE?"Android workspace":"PRE artifact","Link")))));
+      page.append(references);
+    }
+    const query=field(page,"Find a title, word or tag","",0,120);
+    const list=el("div","studio-grid");
+    const draw=()=>{
+      list.textContent="";
+      cards().slice().sort((a,b)=>Number(!!b.pin)-Number(!!a.pin)||b.at-a.at).filter(c=>
+        [c.title,c.kind,c.text].join(" ").toLowerCase().includes(query.value.trim().toLowerCase())
+      ).forEach(c=>list.append(tile(c)));
+      if(!list.firstChild)list.append(noteLine("No matching sheets."));
+    };
+    query.oninput=draw;draw();page.append(list);
+  }
+  function edit(item){
+    const pending=scratch.get(talkingIn);
+    if(pending && pending.card!==item){show("Desk");notice("Continue or discard the open edit first.");return;}
+    currentEdit=item;editSession=talkingIn;
+    const existing=item.id && cards().find(c=>c.id===item.id);
+    begin(existing?"Edit sheet":"Catch this",item.source);
+    const draft=pending||item;
+    const title=field(page,"Title",draft.title,null,100);title.id="studioTitle";
+    const kind=choice(page,"Type",["Note","Decision","Checklist","Document","Code","Journal","Link"].map(k=>[k,k]),draft.kind);kind.id="studioKind";
+    const help=noteLine("One item per line. Pin this checklist to add a progress widget to Home.");
+    page.append(help);kind.onchange=()=>{help.hidden=kind.value!=="Checklist";};kind.onchange();
+    const text=field(page,"Contents",draft.text,8,64000);text.id="studioText";text.className="studio-editor";
+    const pin=checked(page,"Pin on Home",pending?pending.pin:existing?existing.pin:true);pin.id="studioPin";
+    const saveCard=async fork=>{
+      if(!text.value.trim() || text.value.length>64000)throw Error("Use 1 to 64,000 characters.");
+      const record={id:existing&&!fork?existing.id:uid(),at:Date.now(),title:title.value.trim()||cut(text.value,60),
+        kind:kind.value,text:text.value,source:fork?"Branch of "+item.title:item.source||"Typed here",pin:pin.checked};
+      await change(s=>{
+        const list=s.cards||(s.cards=[]),i=list.findIndex(c=>c.id===record.id);
+        if(existing&&!fork){
+          if(i<0 || list[i].at!==item.at)throw Error("This sheet changed. Save a branch to keep both.");
+          const previous=Object.assign({},list[i]);delete previous.versions;
+          record.versions=[previous].concat(item.versions||[]).slice(0,10);
+          record.closed=kind.value==="Decision" && item.closed;
+          list[i]=record;
+        }else list.unshift(record);
+      });
+      scratch.delete(talkingIn);show("Focus",record);
+    };
+    page.append(row(primary("Save sheet",()=>saveCard(false)),existing&&btn("Save branch",()=>saveCard(true)),btn("Cancel",()=>{
+      dirty=false;scratch.delete(talkingIn);show("Desk");
+    })));
+    dirty=!!pending || !existing;
+    page.oninput=()=>{if(view==="Edit")dirty=true;};
+  }
+  function focusItem(c){
+    begin(c.title,c.kind+" · "+stamp(c.at)+" · "+c.source);
+    const contents=el(c.kind==="Code"?"pre":"div","studio-ticket",c.text);
+    if(c.kind==="Checklist"){
+      contents.textContent="";
+      const count=label(progress(c));contents.append(count);
+      const lines=c.text.split("\n");
+      lines.forEach((line,i)=>{
+        if(!line.trim())return;
+        const input=checked(contents,line.replace(/^\[[ x]\] /i,""),completed(line));
+        input.onchange=async()=>{
+          if(saving){input.checked=!input.checked;return;}
+          const copy=lines.slice();
+          copy[i]=(input.checked?"[x] ":"[ ] ")+line.replace(/^\[[ x]\] /i,"");
+          const text=copy.join("\n");
+          try{
+            await change(s=>{
+              const item=s.cards.find(x=>x.id===c.id);
+              if(!item || item.at!==c.at)throw Error("This list changed. Reopen it to see the latest items.");
+              if(text.length>64000)throw Error("Shorten the checklist to make room for check marks.");
+              item.text=text;item.at=Date.now();
+            });
+            lines[i]=copy[i];
+            c=cards().find(x=>x.id===c.id);
+            count.textContent=progress(c);
+          }catch(e){input.checked=!input.checked;failure(e);}
+        };
+      });
+    }
+    page.append(contents);
+    const actions=row(primary("Edit",()=>show("Edit",c)),btn("Discuss",()=>fillDraft("Discuss this "+c.kind.toLowerCase()+" as reference material. Ask before acting on it.\n\n"+c.text)),
+      btn("Compare",()=>show("Compare",c)),btn("Hand off",()=>{staged=c;show("Transfer");}));
+    if(!MOBILE && c.kind==="Link" && artifactPath.test(c.text) && HOLON.pre && HOLON.pre.page){
+      const a=el("a","","Open artifact in PRE");
+      a.href=new URL(HOLON.pre.page).origin+c.text;
+      a.target="_blank";a.rel="noopener noreferrer";actions.append(a);
+    }
+    if(c.kind==="Document"){
+      let formatted=false;
+      const read=btn("Read Markdown",()=>{
+        formatted=!formatted;
+        if(formatted)contents.innerHTML=markdown(c.text);else contents.textContent=c.text;
+        contents.classList.toggle("formatted",formatted);
+        read.textContent=formatted?"Show source":"Read Markdown";
+      });
+      actions.append(read);
+    }
+    if(c.kind==="Decision")actions.append(btn(c.closed?"Reopen":"Resolve",async()=>{
+      await change(s=>{const copy=s.cards.find(v=>v.id===c.id);copy.closed=!copy.closed;copy.at=Date.now();});
+      show("Desk");
+    }));
+    page.append(actions);
+    if(c.versions && c.versions.length){
+      page.append(heading("Earlier versions"));
+      c.versions.forEach(v=>{
+        const d=el("details","studio-card");d.append(el("summary","",stamp(v.at)+" · "+v.title),el("p","",v.text),
+          btn("Branch this version",()=>capture(v.text,"Earlier version of "+c.title,v.kind)));page.append(d);
+      });
+    }
+    page.append(row(btn("Remove from desk",()=>{
+      notice("Remove this sheet and its versions? The chat and saved memories are untouched.");
+      actions.append(btn("Confirm removal",async()=>{
+        await change(s=>{s.cards=s.cards.filter(x=>x.id!==c.id);});show("Desk");
+      },"danger"));
+    })));
+  }
+  function compare(c){
+    begin("Compare sheets");
+    const items=cards().filter(x=>x.id!==c.id).concat(c.versions||[]);
+    if(!items.length){page.append(noteLine("Save another sheet or revision to compare."));return;}
+    const menu=choice(page,"Compare with",items.map((v,i)=>[String(i),v.title+" · "+stamp(v.at)]),"0");
+    const grid=el("div","studio-grid");page.append(grid);
+    menu.onchange=()=>{const v=items[Number(menu.value)];grid.textContent="";grid.append(panel(c.title,c.text),panel(v.title,v.text));};
+    menu.onchange();
+    page.append(row(btn("Return to sheet",()=>show("Focus",c))));
+  }
+  function taskRows(list,token,onlyNew) {
+    const id=talkingIn;
+    const states=jobs(),seen=space().seen||0;
+    states.forEach(j=>{
+      const p=panel(j.title),msg=noteLine("Checking receipt…"),out=el("p"),actions=row();
+      p.append(el("time","",stamp(j.at)),msg,out,actions);list.append(p);
+      async function check(action){
+        if(seq!==token || ui.hidden || id!==talkingIn)return;
+        try{
+          const r=await call(action,{id:j.id});
+          if(seq!==token || ui.hidden || id!==talkingIn)return;
+          const t=r.task;
+          if(!t || t.id!==j.id || t.session!==id)throw Error("Mismatched receipt.");
+          if(onlyNew && t.state!=="running" && (t.finished||t.at)<=seen){p.remove();return;}
+          msg.textContent=t.state+(t.finished?" · "+stamp(t.finished):"");
+          out.textContent=t.text||"";actions.textContent="";
+          if(t.state==="running"){
+            actions.append(btn("Stop task",()=>check("stop"),"danger"));
+            setTimeout(()=>check("status"),3500);
+          }else if(t.text)actions.append(btn("Save to desk",()=>capture(t.text,"Background task · "+j.title,"Document")));
+        }catch(e){
+          msg.textContent=e.message;actions.textContent="";
+          actions.append(btn("Check receipt",()=>check("status")));
+        }
+      }
+      check("status");
+    });
+    if(!states.length)list.append(noteLine("No background requests here yet."));
+  }
+  function tasks(token){
+    begin("Background drafts","One request to your selected model. Text only, no tools or chat history. Two minutes, up to 1,536 output tokens. You can leave the page. Stopping the engine interrupts the task.");
+    const input=field(page,"Request",box.value,4,8000);
+    page.append(row(primary("Start background task",async()=>{
+      if(!input.value.trim() || input.value.length>8000 || !S.link)throw Error("Connect and enter 1 to 8,000 characters.");
+      const id=uid(),session=talkingIn,job={id,title:cut(input.value.trim(),90),at:Date.now()},text=input.value.trim();
+      // Reserve the id before dispatch. An uncertain result can only be
+      // checked with this id, never automatically replayed.
+      await change(s=>{s.jobs=[job].concat(s.jobs||[]);});
+      if(session!==talkingIn || token!==seq || ui.hidden)return;
+      try{await call("start",{id,text});}catch(e){failure(e);return;}
+      if(token===seq)show("Tasks");
+    }),btn("Refresh",goTo("Tasks"))),heading("Receipts"));
+    taskRows(page,token,false);
+    if(history.length){
+      page.append(heading("Foreground activity"),noteLine("This window · "+(S.busy?"working":"idle")));
+      history.slice(-20).reverse().forEach(t=>page.append(noteLine(t)));
+    }
+  }
+  function briefing(token){
+    begin("What changed?",space().seen?"Since "+stamp(space().seen):"From this workspace’s saved activity.");
+    const seen=space().seen||0;
+    if(space().mark && space().mark.at>seen)page.append(panel("Checkpoint",space().mark.text));
+    const recent=cards().filter(c=>c.at>seen).sort((a,b)=>b.at-a.at);
+    page.append(heading("Edited sheets · "+recent.length));
+    recent.forEach(c=>page.append(tile(c)));
+    page.append(heading("New or active background work"));
+    const list=el("div","studio-receipts");page.append(list);
+    taskRows(list,token,true);
+    page.append(row(btn("Mark changes reviewed",async()=>{
+      await change(s=>{s.seen=Date.now();});show("Home");
+    })));
+  }
+  function recall(token){
+    begin("Recall","Search local notes and deck memory. Only the words you explicitly bring to Chat can be sent from this view.");
+    const input=field(page,"Name, keyword or phrase","",0,120);
+    const results=el("div"), local=el("div");
+    let searchNumber=0;
+    const search=async()=>{
+      const request=++searchNumber;
+      const query=input.value.trim();
+      results.textContent="";local.textContent="";
+      cards().filter(c=>[c.title,c.text].join(" ").toLowerCase().includes(query.toLowerCase())).forEach(c=>local.append(tile(c)));
+      const data=await call("recall",{query});
+      if(token!==seq || ui.hidden || request!==searchNumber)return;
+      results.append(heading("Deck memory · "+data.notes.length),noteLine("First 40 matches, up to 4,000 characters each. Edit a copy on the Desk. Manage originals in Connections or PRE."));
+      data.notes.forEach(m=>{
+        const block=el("details","studio-card");
+        const related=el("div");
+        block.append(el("summary","",m.name),noteLine([m.kind,m.at].filter(Boolean).join(" · ")),el("p","",m.body),
+          row(btn("Copy to desk",()=>capture(m.body,"Memory · "+m.name)),
+            btn("Related sheets",()=>{
+              const words=text=>new Set((text.toLowerCase().match(/[a-z0-9\u00c0-\uffff]{4,}/g)||[])
+                .filter(w=>!["that","this","with","from","have","your","about","when","their","there","they","were","will"].includes(w)));
+              const terms=words(m.name+" "+m.body);
+              const found=cards().map(card=>({card,shared:Array.from(words(card.title+" "+card.text)).filter(w=>terms.has(w))}))
+                .filter(hit=>hit.shared.length).sort((a,b)=>b.shared.length-a.shared.length).slice(0,5);
+              related.textContent="";
+              if(!found.length)related.append(noteLine("No matching words on this desk."));
+              found.forEach(hit=>related.append(row(btn(hit.card.title,()=>show("Focus",hit.card)),noteLine("In common · "+hit.shared.slice(0,5).join(", ")))));
+            })),related);
+        results.append(block);
+      });
+    };
+    page.append(row(primary("Search locally",search),btn("Manage memory",()=>{
+      const link=$(MOBILE?"doorconn":"doorpre");if(link && link.href)link.click();else throw Error("Open Connections from settings.");
+    })),results,local);
+  }
+  function applyPolicy(){
+    if(privateMode()||!state||S.busy)return;
+    const mode=space().mode;
+    if(!["guide","step"].includes(mode))return;
+    if(MOBILE)api.restrictMode(mode);
+    else if($("jobMode") && (S.mode==="pre"||mode==="guide")){
+      $("jobMode").value=mode;$("jobMode").dispatchEvent(new Event("change"));
+    }
+  }
+  async function switchTo(id){
+    if(active()||privateMode()||box.value||dirty)throw Error("Save the composer and finish work before switching spaces.");
+    if(id===talkingIn){show("Home");return;}
+    changing=true;
+    const old=talkingIn;
+    try{await converse(id);}finally{changing=false;toggle.disabled=!!active()||privateMode();}
+    if(old===talkingIn)throw Error("The conversation could not be opened.");
+    staged=null;applyPolicy();applyStyle();
+    show("Home");
+    if(space().theme && space().theme!==look && palette.includes(space().theme))await api.chooseLook(space().theme);
+  }
+  function spaces(){
+    begin("Spaces","A workspace follows one conversation. Other spaces keep their own sheets and checkpoints. The model and engine memory are shared across spaces.");
+    const nameInput=field(page,"Name this space",name(),0,70);
+    const theme=choice(page,"Look on return",[["","Use deck choice"]].concat(HOLON.themes.map(t=>[t.name,t.label])),space().theme||"");
+    const mode=choice(page,"Start with",[["","Keep current tool policy"],["guide","Text only"],["step","Review every step"]],space().mode||"");
+    page.append(row(primary("Save workspace",async()=>{
+      if(!nameInput.value.trim())throw Error("Name the workspace.");
+      await change(s=>{s.name=nameInput.value.trim();s.theme=theme.value;s.mode=mode.value;});
+      applyPolicy();show("Home");
+    })));
+    const title=field(page,"New workspace name","",0,70);
+    page.append(row(btn("Create with a fresh conversation",async()=>{
+      const text=title.value.trim();
+      if(!text)throw Error("Name the new workspace.");
+      if(!state.spaces[talkingIn])await change(s=>{s.name=name();});
+      // Empty Android conversations have no history file yet. Using the
+      // engine's default "new" can return the current id a second time.
+      await switchTo("web:space-"+uid());
+      await change(s=>{s.name=text;});show("Home");
+    })),heading("Recent spaces"));
+    Object.entries(state.spaces).sort((a,b)=>b[1].at-a[1].at).forEach(([key,s])=>{
+      const b=btn(nameOf(key,s)+(key===talkingIn?" · here":""),()=>switchTo(key));
+      page.append(row(b,noteLine(stamp(s.at))));
+    });
+  }
+  const padNames=["desk","tasks","brief","capture","projects","decisions","recall"];
+  const fonts={System:"system-ui,sans-serif",Book:"Georgia,serif",Terminal:"ui-monospace,monospace"};
+  const hotActions=["Home","Desk","Mark","Capture","Tasks","Recall"];
+  function defaults(theme){
+    theme=theme||look;
+    const pads={riso:["desk","decisions","recall"],relay:["capture","desk","tasks"],canopy:["capture","brief","decisions"],
+      strata:["capture","desk","projects"],kintsugi:["desk","capture","brief"],orrery:["recall","projects","brief"]};
+    return {version:1,theme,font:["riso","kintsugi","orrery"].includes(theme)?"Book":["monolith","strata"].includes(theme)?"Terminal":"System",
+      size:16,layout:"Standard",pads:pads[theme]||["desk","tasks","brief"],key:"Off",action:"Capture"};
+  }
+  // Import only known values. Never evaluate user or model CSS, scripts,
+  // paths, markup, URLs or bindings for privileged actions.
+  function parseStyle(obj){
+    const allow=(arr,v)=>arr.includes(v);
+    if(!obj||obj.version!==1||Object.keys(obj).some(k=>!Object.keys(defaults()).includes(k))||
+      !allow(palette,obj.theme)||!allow(Object.keys(fonts),obj.font)||!Number.isInteger(obj.size)||obj.size<14||obj.size>23||
+      !allow(["Standard","Compact","Focus"],obj.layout)||!allow(["Off","F6","F7","F8","F9","F10","F12"],obj.key)||
+      !allow(hotActions,obj.action)||!Array.isArray(obj.pads)||obj.pads.length!==3||new Set(obj.pads).size!==3||
+      obj.pads.some(p=>!allow(padNames,p)))throw Error("Use a valid look, font, reading size and three different widgets.");
+    return obj;
+  }
+  function design(theme){
+    theme=theme||look;
+    try{return parseStyle((state.styles||{})[theme]);}catch(e){return defaults(theme);}
+  }
+  function applyStyle(){
+    const d=design();
+    if((state.styles||{})[look]){
+      body.style.setProperty("--read-size",d.size+"px");body.style.setProperty("--read-face",fonts[d.font]);
+    }else{body.style.removeProperty("--read-size");body.style.removeProperty("--read-face");}
+    pane.classList.toggle("compact",d.layout==="Compact");pane.classList.toggle("focus",d.layout==="Focus");
+  }
+  function style(){
+    begin("Personalize","Preview a look and three Home widgets. Each theme keeps its own layout. Original Yako and Plain stay available.");
+    const d=design(),grid=el("div","studio-grid"),preview=el("div","studio-preview");
+    page.append(preview,grid);
+    const pairs=arr=>arr.map(k=>[k,k]);
+    const theme=choice(grid,"Look",HOLON.themes.map(t=>[t.name,t.label]),look);
+    const font=choice(grid,"Text",pairs(Object.keys(fonts)),d.font);
+    const size=choice(grid,"Reading size",pairs(Array.from({length:10},(_,i)=>String(i+14))),String(d.size));
+    const layout=choice(grid,"Layout",pairs(["Standard","Compact","Focus"]),d.layout);
+    const pads=d.pads.map((p,i)=>choice(grid,"Home pad "+(i+1),pairs(padNames),p));
+    const key=choice(grid,"Hardware key",pairs(["Off","F6","F7","F8","F9","F10","F12"]),d.key);
+    const action=choice(grid,"Key opens",pairs(hotActions),d.action);
+    const value=()=>parseStyle({version:1,theme:theme.value,font:font.value,size:Number(size.value),layout:layout.value,pads:pads.map(p=>p.value),key:key.value,action:action.value});
+    function reflect(x){
+      theme.value=x.theme;font.value=x.font;size.value=String(x.size);layout.value=x.layout;
+      x.pads.forEach((p,i)=>{pads[i].value=p;});key.value=x.key;action.value=x.action;paintPreview();
+    }
+    function paintPreview(){
+      preview.textContent="";
+      const colors=api.samples[theme.value] || ["#0e0f12","#e8e6e1","#d4a373"];
+      preview.style.background=colors[0];preview.style.color=colors[1];
+      preview.style.fontFamily=fonts[font.value];preview.style.fontSize=size.value+"px";
+      preview.style.padding=layout.value==="Compact"?".5rem":"1.2rem";
+      const head=el("h3","",name());head.style.color=colors[2];
+      preview.append(el("span","",theme.value.toUpperCase()),head,el("p","",pads.map(p=>p.value).join("  /  ")));
+    }
+    theme.onchange=()=>reflect(design(theme.value));
+    grid.addEventListener("change",paintPreview);paintPreview();
+    page.append(row(primary("Apply layout",async()=>{
+      const profile=value();
+      if(profile.key!=="Off" && V.set.ptt && V.set.ptt.code===profile.key)throw Error("This is the talk key. Choose another.");
+      if(profile.theme!==look && scratch.size)throw Error("Save or discard open sheet edits before changing looks.");
+      await change((s,doc)=>{doc.styles=doc.styles||{};doc.styles[profile.theme]=profile;});
+      if(profile.theme!==look)await api.chooseLook(profile.theme);else show("Home");
+    }),btn("Restore default",async()=>{
+      await change((s,doc)=>{if(doc.styles)delete doc.styles[look];});show("Style");
+    })));
+    const json=field(page,"Portable style · paste or copy JSON",JSON.stringify(d),4,1600);
+    page.append(row(btn("Copy settings to field",()=>{json.value=JSON.stringify(value());json.select();}),
+      btn("Preview imported style",()=>reflect(parseStyle(JSON.parse(json.value)))),
+      btn("Preview last reply",()=>{
+        const text=(lastReply()||"").trim().replace(/^```(?:json)?\s*([\s\S]+?)\s*```$/i,"$1");
+        if(!text || text.length>1600)throw Error("Ask Holon for a single style object first.");
+        const profile=parseStyle(JSON.parse(text));
+        reflect(profile);json.value=JSON.stringify(profile);
+        pane.scrollTop=0;notice("Preview only. Review the layout and key before applying.");
+      }),
+      btn("Ask Holon to design",()=>fillDraft("Suggest a Holon layout. Return one JSON object only, using this exact schema "+JSON.stringify(value())+". Choose a theme from "+palette.join(", ")+", font System, Book or Terminal, size 14–23, layout Standard, Focus or Compact, and three distinct pads from "+padNames.join(", ")+". Keep key and action unchanged. Do not operate the deck. My preference is "))));
+  }
+  function more(){
+    begin("Workspace tools","Local to this deck. The PRE or Android engine owns conversation history and memory.");
+    page.append(row(primary("Spaces",goTo("Spaces")),btn("Hold my place",goTo("Mark")),btn("Catch this",()=>capture(box.value,"Composer")),
+      btn("What changed?",goTo("Briefing")),btn("Hand off",goTo("Transfer")),btn("Talk and theme settings",()=>{chat();$("talkset").click();})));
+    const mind=(api.identity||{}).live || (api.identity||{}).mind || {};
+    page.append(heading("Current deck"),noteLine((MOBILE?"Android":"Desktop")+" · "+(mind.model || S.mind || "model unknown")+" · "+(S.mode || "current")+" · "+look),
+      noteLine("Ctrl/⌘ + Shift + J captures the composer while this window is active. No text is sent."));
+    page.append(row(btn("Reload local workspace",async()=>{await load();applyStyle();show("Home");})));
+    const backup=el("details","studio-card");backup.append(el("summary","","Export workspace data"));
+    backup.ontoggle=()=>{
+      if(backup.open && !backup.querySelector("textarea")){
+        backup.append(noteLine("Private text from every space, including saved drafts. Keep this copy private."));
+        putText(backup,"Workspace JSON",JSON.stringify(state));
+      }
+    };
+    page.append(backup);
+  }
+  function transfer(){
+    begin("Hand off a sheet","Only the selected title and text travel. No chat, memory, earlier versions, tools, permissions or connection settings. Review incoming text before saving a copy.");
+    const options=cards().map(c=>[c.id,c.title]);
+    const choose=choice(page,"Outgoing sheet",[["","Choose a sheet"]].concat(options),staged?staged.id:"");
+    const raw=field(page,"Portable note · up to 4,000 characters of JSON","",5,4000);
+    function packed(){
+      const card=cards().find(c=>c.id===choose.value);
+      if(!card)throw Error("Choose a sheet first.");
+      const text=JSON.stringify({format:"holon-note-1",title:card.title,text:card.text});
+      if(text.length>4000)throw Error("Save a shorter excerpt to hand off. No text was sent.");
+      return text;
+    }
+    function inspect(){
+      let item;
+      try{item=JSON.parse(raw.value);}catch(e){throw Error("Paste a portable Holon note.");}
+      if(!item || item.format!=="holon-note-1" || typeof item.title!=="string" || typeof item.text!=="string" ||
+        !item.text.trim() || item.title.length>100 || raw.value.length>4000)throw Error("Invalid handoff.");
+      return item;
+    }
+    choose.onchange=()=>{try{raw.value=choose.value?packed():"";}catch(e){raw.value="";failure(e);}};
+    choose.onchange();
+    page.append(row(btn("Select to copy",()=>{raw.focus();raw.select();}),
+      btn("Review incoming copy",()=>{
+        const item=inspect();
+        if(scratch.has(talkingIn))throw Error("Finish the existing edit first.");
+        show("Edit",{title:item.title,text:item.text,kind:"Note",source:"Imported text · review before use"});
+      })));
+    const send=async()=>{
+      const text=packed();
+      if(text!==raw.value)throw Error("Choose the sheet again to review the exact text before sharing.");
+      if(MOBILE){
+        await apiJSON("/api/peer","POST",{action:"push",id:uid(),text});
+        notice("Copy delivered. Review it on the desktop in Hand off.");
+      }else{
+        await change((s,doc)=>{doc.offer={text,at:Date.now()};});
+        notice("One sheet offered to the paired phone for ten minutes.");
+      }
+    };
+    if(MOBILE){
+      page.append(heading("Paired desktop"),noteLine("Use Work → Paired PRE first. The desktop relay must allow handoffs."),
+        row(btn("Send sheet to desktop",send),btn("Get offered sheet",async()=>{
+          const r=await apiJSON("/api/peer","POST",{action:"pull",id:uid()});
+          if(!r.text)throw Error("No sheet offered.");raw.value=r.text;inspect();notice("Review the incoming copy before saving.");
+        })));
+    }else{
+      page.append(heading("Paired phone"),noteLine("Requires a paired relay started with --handoff. Offers expire after ten minutes."),
+        row(btn("Offer sheet to phone",send),btn("Withdraw offer",async()=>{await change((s,doc)=>{delete doc.offer;});notice("Withdrawn.");}),
+          btn("Check incoming",async()=>{
+            await load();
+            if(!state.inbox)throw Error("No incoming sheet.");
+            raw.value=state.inbox.text;inspect();notice("Received "+stamp(state.inbox.at)+". Review it before saving.");
+          }),btn("Clear inbox",async()=>{await change((s,doc)=>{delete doc.inbox;});notice("Desktop inbox cleared.");})));
+    }
+  }
+  const allowed=()=>!active()&&!privateMode()&&!V.grab && $("settings").hidden &&
+    (!$("work") || !$("work").open) && (!$("mobile-work") || $("mobile-work").hidden);
+  api.closers.push(()=>{if(ui.hidden)return false;chat();return true;});
+  document.addEventListener("keydown",e=>{
+    if(e.defaultPrevented || e.repeat || !state || !allowed())return;
+    const profile=design();
+    let action="";
+    if(e.code==="Escape"&&!ui.hidden){chat();return;}
+    if(e.code==="KeyJ"&&(e.metaKey||e.ctrlKey)&&e.shiftKey&&!e.altKey)action="Capture";
+    if(e.code===profile.key&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey)action=profile.action;
+    if(!action)return;
+    e.preventDefault();
+    if(action==="Capture")capture(box.value,"Composer");else show(action);
+  });
+  $("talkset").addEventListener("click",()=>{if(!ui.hidden)chat();});
+  $("fresh").addEventListener("click",()=>{if(!ui.hidden)chat();});
+  function activity(text){history.push(stamp(Date.now())+" · "+text);history=history.slice(-40);}
+  document.addEventListener("holon:session",()=>{
+    staged=null;history=[];artifacts.clear();chat();if(state){applyPolicy();applyStyle();}
+  });
+  document.addEventListener("holon:turn",()=>{
+    if(!ui.hidden)chat();if(!privateMode())activity("Started");
+  });
+  document.addEventListener("holon:paint",()=>{
+    toggle.disabled=!!active() || privateMode();
+    if(!ui.hidden && (S.busy||S.voiceLoop||S.asks.size||privateMode()))chat();
+    if(!legacy && !MOBILE && presence()==="listening")$("state").textContent="Ready · mic closed";
+  });
+  document.addEventListener("holon:event",e=>{
+    const m=e.detail;
+    if(m.type==="studio_result"){
+      const done=requests.get(m.request);if(done)done(m);return;
+    }
+    if(privateMode())return;
+    if(m.type==="tool_result" && !m.failed && m.status!=="skipped"){
+      const match=String(m.output||"").match(MOBILE?/^Wrote (.{1,240}) \(\d+ bytes\)\.$/:/View at: (\/artifacts\/[^\s]+)/);
+      if(match && (MOBILE || artifactPath.test(match[1])))artifacts.add(match[1]);
+    }
+    if(m.type==="tool_call")activity("Using "+(m.name||"tool"));
+    if(m.type==="confirm_request")activity("Review requested");
+    if(m.type==="done")activity(m.aborted?"Stopped":"Finished");
+    if(m.type==="error")activity("Error");
+  });
+  // Releasing a conversation never submits a draft or starts an old job.
+  const original=api.canSubmit;
+  api.canSubmit=text=>!changing && !saving && original(text);
+  toggle.disabled=true;
+  load().then(()=>{
+    applyStyle();applyPolicy();toggle.disabled=!!active()||privateMode();
+    if(!opened && look!=="plain" && look!=="yako" && allowed() && !box.value && !location.hash)show("Home");
+  }).catch(e=>{toggle.disabled=false;toggle.onclick=async()=>{
+    try{await load();applyStyle();show("Home");}catch(error){failure(error);}
+  };});
+})();

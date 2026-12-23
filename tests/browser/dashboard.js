@@ -335,12 +335,13 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
     const ways = await page.$$eval("#prerow a", (ns) => ns.map((a) => a.getAttribute("href")));
     check("the settings say where the connections and the rest are kept", JSON.stringify(ways) === JSON.stringify([preAt + "?open=connections", preAt])
       && !(await page.$eval("#prerow", (n) => n.hidden)) && !(await page.$eval("#prenote", (n) => n.hidden)), ways);
-    check("the settings offer the looks this deck has", JSON.stringify(await page.$$eval('input[name="look"]', (ns) => ns.map((n) => n.value))) === '["plain","yako"]');
+    check("the settings offer the looks this deck has", await page.$$eval('input[name="look"]', ns => ["plain","yako","yako-ii","hadal","riso","relay"].every(name=>ns.some(n=>n.value===name))));
     await choose(other);
     check("choosing a look dresses the page", await worn() === other, await worn());
     check("and the deck keeps the choice", (await get(spy + "/settings-file")).theme === other, await get(spy + "/settings-file"));
     check("the talk key came through the change", (await hint()) === "hold V to talk", await hint());
-    await page.$eval("#box", (b) => b.blur());
+    check("changing looks preserves the unsent dictation", await page.$eval("#box", b => b.value === "back again"));
+    await page.$eval("#box", (b) => { b.value = ""; b.dispatchEvent(new Event("input")); b.blur(); });
     check("and still talks", (await hold(["KeyV"])) && (await page.$eval("#box", (b) => b.value)) === "back again", await page.$eval("#box", (b) => b.value));
     await choose(THEME || "plain");
     check("choosing the first look again undoes it", await worn() === (THEME || "plain"), await worn());

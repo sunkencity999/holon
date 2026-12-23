@@ -29,6 +29,17 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
     private val own: List<Tool> = listOf(clockTool(), cameraTool()) + webTools(web) + memoryTools(memory) + fileTools(workspace) +
         listOfNotNull(platform.hands()?.let { screenTool(it) }, platform.notices()?.let { noticesTool(it) }) + selfTool(this)
     val receipts = Receipts(platform.dataDir)
+    private val briefs = Briefs(platform) { input, abort ->
+        val current = config.mind
+        val cfg = MindConfig(current.type, current.baseUrl, current.model, current.apiVersion,
+            current.context, minOf(current.maxTokens ?: 1536, 1536))
+        val base = if (cfg.type == "local") (localBase(true) ?: throw Refused("Local model unavailable.")) + "/v1" else null
+        Minds.ask(cfg, mindKey(cfg), "You are Holon. Produce a text draft from this request only. No actions or tools are available.",
+            listOf(Msg("user", input)), emptyList(), object : Sink {
+                override fun text(piece: String) {}
+                override fun thinking(piece: String) {}
+            }, abort, base).text
+    }
     val harness = Harness()
     private val server = Server(Deck(this), wantedPort)
     val port: Int get() = server.port
@@ -37,6 +48,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
     @Volatile var pauseMs = PAUSE_MS
 
     fun stop() {
+        briefs.close()
         harness.close()
         server.stop()
     }
@@ -128,6 +140,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                 }
             }
             // What this device could let the deck do and has not: so that the mind can say where it is switched on, instead of saying it cannot be done.
+            append("\nHome has named workspaces, checkpoints, local sheets and text-only background tasks. Only use sheet content the person shares with you.\n")
             val off = config.toolsOff
             if ("screen" !in names && "screen" !in off) platform.hands()?.unavailable()?.let {
                 append("OTHER APPS: you cannot see or operate the other apps on this device, because ").append(it).append(". If the person asks for something that needs it, tell them that.\n")
@@ -185,6 +198,20 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
         private fun handle(client: Client, text: String) {
             val m = parseJson(text).obj() ?: return
             when (m["type"].str()) {
+                "holon_studio" -> {
+                    val request = m["request"].str()?.takeIf { it.matches(Regex("[a-f0-9]{32}")) } ?: return
+                    val result = try {
+                        require(platform.unlocked() && client.session == m["session"].str())
+                        if (m["action"].str() == "recall") {
+                            val term = m["query"].str().orEmpty().take(120)
+                            val found = memory.all().filter { (it.name + " " + it.description + " " + it.body).contains(term, true) }
+                            json("notes" to found.take(40).map { json("name" to it.name, "at" to it.created,
+                                "kind" to it.type, "body" to it.body.take(4000)) })
+                        } else json("task" to briefs.handle(client.session, m))
+                    } catch (e: Refused) { json("error" to e.message) }
+                    catch (_: Exception) { json("error" to "Task unavailable. No automatic retry.") }
+                    client.ws.send(result.with("type" to "studio_result", "request" to request).compact())
+                }
                 "switch_session" -> {
                     val id = m["sessionId"].str()?.takeIf { Sessions.valid(it) } ?: return
                     client.session = id

@@ -8,7 +8,37 @@ const hex = n => crypto.randomBytes(n).toString('hex');
 const valid = id => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id);
 const hash = s => crypto.createHash('sha256').update(s).digest('hex');
 
-function bridge({dir, connect, accept, invite=hex(12), now=Date.now}) {
+// Only an explicitly enabled relay can move selected notes. Read and
+// compare-and-swap the dashboard locally. Never return its workspace document.
+async function exchange(action, body, earliest, now) {
+  const port=Number(process.env.AMBIENT_PORT || 7750);
+  const url='http://127.0.0.1:'+port+'/studio';
+  async function local(data) {
+    const r=await fetch(url,{method:data?'PUT':'GET',redirect:'error',signal:AbortSignal.timeout(4500),
+      headers:{'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined});
+    if(!r.ok)throw Error('unavailable');
+    return r.json();
+  }
+  function check(text){
+    if(typeof text!=='string'||text.length>4000)throw Error('invalid');
+    const item=JSON.parse(text);
+    if(item.format!=='holon-note-1'||typeof item.title!=='string'||item.title.length>100 ||
+       typeof item.text!=='string'||!item.text.trim())throw Error('invalid');
+    return JSON.stringify({format:item.format,title:item.title,text:item.text});
+  }
+  const doc=await local();
+  if(action==='pull'){
+    const {offer}=doc;
+    if(!offer || !Number.isSafeInteger(offer.at)||offer.at<earliest||offer.at>now||now-offer.at>600000) throw Error('expired');
+    return {id:body.id,text:check(offer.text),state:'offered'};
+  }
+  if(doc.inbox)throw Error('check existing delivery');
+  doc.inbox={text:check(body.text),at:now};
+  await local(doc);
+  return {id:body.id,state:'delivered'};
+}
+
+function bridge({dir, connect, accept, handoff=false, invite=hex(12), now=Date.now}) {
   fs.mkdirSync(dir, {recursive:true,mode:0o700});
   const auth = path.join(dir,'phone'), running = new Map();
   const deadline=now()+180000;
@@ -83,6 +113,9 @@ function bridge({dir, connect, accept, invite=hex(12), now=Date.now}) {
       return {state:'revoked'};
     }
     if (!valid(body.id)) throw Error('invalid');
+    if (handoff && (action==='push'||action==='pull')) {
+      return exchange(action,body,Math.floor(fs.statSync(auth).mtimeMs),now());
+    }
     if (action==='start' && typeof body.text==='string' && body.text.trim() && body.text.length<=4000) return start(body.id,body.text);
     if (action==='stop') running.get(body.id)?.('revoked');
     if (action==='status'||action==='stop') return status(body.id);
@@ -93,7 +126,7 @@ function bridge({dir, connect, accept, invite=hex(12), now=Date.now}) {
     res.setHeader('Cache-Control','no-store');
     try {
       if (req.method!=='POST'||req.headers.origin||req.headers['content-type']!=='application/json') throw Error();
-      const route=/^\/holon\/v1\/(pair|start|stop|status|revoke)$/.exec(req.url);
+      const route=/^\/holon\/v1\/(pair|push|pull|start|stop|status|revoke)$/.exec(req.url);
       if (!route) throw Error();
       let data='';
       req.setEncoding('utf8');
@@ -115,14 +148,16 @@ if (require.main===module) {
     process.exit(0);
   }
   const WebSocket=require(require.resolve('ws',{paths:[process.env.PRE_WEB||path.join(home,'pre','web')]}));
-  const service=bridge({dir,connect(){
+  const handoff=process.argv.includes('--handoff');
+  if(handoff)console.log('Manual handoff enabled for the paired phone. Only offered sheets are shared.');
+  const service=bridge({dir,handoff,connect(){
     const tokenFile=process.env.HOLON_TOKEN_FILE||path.join(home,'.pre','auth-token');
     const token=fs.existsSync(tokenFile)?fs.readFileSync(tokenFile,'utf8').trim():'';
     const port=Number(process.env.AMBIENT_PRE_PORT||7749);
     return new WebSocket('ws://127.0.0.1:'+port+'/'+(token?'?token='+encodeURIComponent(token):''));
   },async accept(){
     const rl=createInterface({input:process.stdin,output:process.stdout});
-    try { return (await rl.question('Allow this phone to request text-only PRE guidance? Type yes to confirm. ')).trim()==='yes'; }
+    try { return (await rl.question('Allow this phone to request text-only PRE guidance'+(handoff?' and exchange selected sheets':'')+'? Type yes to confirm. ')).trim()==='yes'; }
     finally { rl.close(); }
   }});
   service.server.listen(7753,'127.0.0.1',()=>{

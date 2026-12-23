@@ -163,6 +163,7 @@
 <!-- A theme, when the deck wears one. Empty on the plain page. -->
 <style id="theme">/*HOLON_THEME_CSS*/</style>
 <style>/*HOLON_DESKTOP_CSS*/
+/*HOLON_STUDIO_CSS*/
   #camera-review { background:#07141e; color:#e9f6ff; border:1px solid #458497; border-radius:16px; width:32rem;
     max-width:90vw; max-height:90vh; padding:1.15rem; box-sizing:border-box; margin:auto; overflow:auto; font:1rem/1.45 system-ui,sans-serif; }
   #camera-review::backdrop { background:rgba(1,7,14,.86); }
@@ -329,6 +330,7 @@ function markdown(src) {
   return out.join("");
 }
 
+const replySource = new WeakMap();
 function speak(text) {          // a streamed piece of the mind's reply
   if (!cur) cur = { el: add(el("div", "turn streaming")), raw: "" };
   const stick = nearBottom();
@@ -339,6 +341,7 @@ function speak(text) {          // a streamed piece of the mind's reply
 function settle() {             // the current stretch of reply is complete
   if (!cur) return;
   cur.el.classList.remove("streaming");
+  if (!window.holon.privateGuide) replySource.set(cur.el, cur.raw);
   cur.el.innerHTML = markdown(cur.raw);
   cur = null;
 }
@@ -548,7 +551,11 @@ function showHistory(messages) {
   for (const m of (messages || []).slice(-40)) {
     if (typeof m.content !== "string" || !m.content.trim()) continue;
     if (m.role === "user") add(el("div", "turn you old", m.content));
-    else if (m.role === "assistant") add(el("div", "turn old")).innerHTML = markdown(m.content);
+    else if (m.role === "assistant") {
+      const reply = add(el("div", "turn old"));
+      replySource.set(reply, m.content);
+      reply.innerHTML = markdown(m.content);
+    }
   }
   log.scrollTop = log.scrollHeight;
 }
@@ -622,7 +629,7 @@ function onEvent(m) {
       break;
     }
     case "error": discardSpeech(); endTurn(); meta("⚠ " + (m.message || "the harness reported an error"), "warn"); break;
-    case "session_history": showHistory(m.messages); break;
+    case "session_history": if (!m.sessionId || m.sessionId === talkingIn) showHistory(m.messages); break;
     // A harness that says so when this page arrives in the middle of a turn (the
     // window was closed and opened again): the turn is shown as going on.
     case "turn_state": if (m.busy && !S.busy) { S.busy = true; S.activity = "thinking"; } break;
@@ -686,6 +693,7 @@ async function converse(to) {        // "new", or the name of one to return to
   }
   fresh.disabled = false;
   paint();
+  return before !== talkingIn;
 }
 $("fresh").addEventListener("click", () => converse("new"));
 
@@ -1387,8 +1395,12 @@ if ((HOLON.themes || []).length > 1) {
     r.type = "radio"; r.name = "look"; r.value = t.name; r.checked = t.name === HOLON.theme;
     r.addEventListener("change", async () => {
       if (!r.checked) return;
-      await save({ theme: t.name });
-      if (V.set.theme === t.name) location.replace(location.pathname);
+      if (window.holon.chooseLook) await window.holon.chooseLook(t.name);
+      else if (!box.value && !S.busy && V.state === "idle") {
+        await save({ theme:t.name });
+        if (V.set.theme === t.name) location.replace(location.pathname);
+      }
+      for (const radio of $("looks").querySelectorAll("input")) radio.checked = radio.value === HOLON.theme;
     });
     label.append(r, " " + t.label);
     $("looks").appendChild(label);
@@ -1432,6 +1444,7 @@ hearCheck();
 connect();
 </script>
 <script nonce="__NONCE__">/*HOLON_THEME_JS*/
-/*HOLON_DESKTOP_JS*/</script>
+/*HOLON_DESKTOP_JS*/
+/*HOLON_STUDIO_JS*/</script>
 </body>
 </html>

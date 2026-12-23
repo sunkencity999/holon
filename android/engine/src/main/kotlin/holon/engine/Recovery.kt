@@ -20,7 +20,7 @@ object Recovery {
     }
     private fun safe(path: String) = path.length <= 256 &&
         path.split('/').all { it !in listOf("",".","..") && it.none { c -> c < ' ' || c == '\\' } } &&
-        (path == "deck-settings.json" || path.matches(Regex("sessions/[^/]+\\.jsonl|memory/[^/]+\\.md|workspace/.+")))
+        (path in setOf("deck-settings.json", "studio-v1.json") || path.matches(Regex("sessions/[^/]+\\.jsonl|memory/[^/]+\\.md|workspace/.+")))
 
     fun read(input: InputStream, max: Int): ByteArray {
         val out = ByteArrayOutputStream()

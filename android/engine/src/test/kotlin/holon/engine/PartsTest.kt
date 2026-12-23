@@ -220,6 +220,7 @@ Café ☺""", text)
         settings.change(json("theme" to "plain"))
         assertEquals("plain", settings.load()["theme"].str())
         assertFalse(File(desk.dir, "deck-settings.json").readText().contains("ptt\""), "what nobody chose is not written down")
-        assertEquals(mapOf("plain" to "plain", "yako" to "夜光 yakō"), PageFiles.themes)
+        assertEquals("夜光 yakō", PageFiles.themes["yako"])
+        assertTrue(PageFiles.themes.keys.containsAll(listOf("plain", "yako-ii", "hadal", "riso", "relay")))
     }
 }

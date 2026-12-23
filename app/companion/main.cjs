@@ -208,6 +208,12 @@ async function windowAction(action,value) {
 async function act(action,value) {
   try {
     if (action === 'stop') return stop();
+    if (action === 'catch') {
+      if (typeof value !== 'string' || !value.trim() || value.length>4000) return update('Type or paste 1 to 4,000 characters.');
+      const port=Number(process.env.AMBIENT_PORT || 7750);
+      await shell.openExternal('http://127.0.0.1:'+port+'/#say='+encodeURIComponent(value));
+      return update('Opened in a new Holon composer. Use Home to pin it. No prompt sent.');
+    }
     if (typeof action === 'string' && /Windows?$/.test(action)) {
       const request = windowAction(action,value);
       const generation = captureGeneration;

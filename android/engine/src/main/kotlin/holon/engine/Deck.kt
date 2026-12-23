@@ -33,6 +33,7 @@ import java.security.SecureRandom
 
 class Deck(private val engine: Engine) : Site {
     private val platform get() = engine.platform
+    private val studio = Studio(platform.dataDir)
     private val peer by lazy { PairedDeck(platform) }
     private val random = SecureRandom()
 
@@ -89,6 +90,7 @@ class Deck(private val engine: Engine) : Site {
                 "/basic" -> basic(host, req)
                 "/identity" -> reply(200, identity())
                 "/voice" -> reply(200, voice())
+                "/studio" -> if (platform.unlocked() && fromThisPage(req)) studioRequest(null) else error(403,"Unlock first")
                 "/settings" -> reply(200, engine.settings.load())
                 "/icon-32.png", "/icon-256.png" -> PageFiles.bytes("icons/holon-" + req.path.substring(6))?.let { send(200, "image/png", it, cache = "max-age=86400") } ?: plain(404, "not found")
                 "/connections" -> connections(host)
@@ -98,6 +100,7 @@ class Deck(private val engine: Engine) : Site {
             "PUT", "POST", "DELETE" -> {
                 if (!fromThisPage(req)) return error(403, "this is changed from the deck's own page")
                 when {
+                    req.method == "PUT" && req.path == "/studio" -> if (platform.unlocked()) studioRequest(req) else error(403,"Unlock first")
                     req.method == "PUT" && req.path == "/settings" -> putSettings(req)
                     req.method == "POST" && req.path == "/transcribe" -> transcribe(req)
                     req.method == "POST" && req.path == "/hear" -> hear(req)
@@ -114,6 +117,11 @@ class Deck(private val engine: Engine) : Site {
         if (req.body.size > limit) throw Refused("that is more than this deck will take in one request")
         return parseJson(req.body.toString(Charsets.UTF_8)).obj() ?: throw Refused("that is not a JSON object")
     }
+
+    private fun studioRequest(req: Request?): Response = try {
+        val (code, response) = studio.change(if (req == null) null else body(req, Studio.LIMIT))
+        reply(code, response)
+    } catch (_: Exception) { error(400, "Workspace unavailable. Original file kept.") }
 
     // ── the page ──
     private fun nonce(): String = ByteArray(16).also { random.nextBytes(it) }.let { B64.encode(it, url = true) }
@@ -136,7 +144,10 @@ class Deck(private val engine: Engine) : Site {
         )
         val nonce = nonce()
         fun mobile(name: String) = requireNotNull(Deck::class.java.classLoader?.getResourceAsStream("holon/mobile.$name")).bufferedReader().use { it.readText() }
-        val html = fill(template, mapOf("/*HOLON_DESKTOP_JS*/" to mobile("js"), "/*HOLON_DESKTOP_CSS*/" to mobile("css"), "/*HOLON_CONFIG*/null" to config.forScript(), "/*HOLON_THEME_CSS*/" to css, "/*HOLON_THEME_JS*/" to script, "__NONCE__" to nonce))
+        val html = fill(template, mapOf(
+            "/*HOLON_STUDIO_JS*/" to (PageFiles.text("instruments.js").orEmpty() + "\n" + PageFiles.text("studio.js").orEmpty()),
+            "/*HOLON_STUDIO_CSS*/" to PageFiles.text("studio.css").orEmpty(),
+            "/*HOLON_DESKTOP_JS*/" to mobile("js"), "/*HOLON_DESKTOP_CSS*/" to mobile("css"), "/*HOLON_CONFIG*/null" to config.forScript(), "/*HOLON_THEME_CSS*/" to css, "/*HOLON_THEME_JS*/" to script, "__NONCE__" to nonce))
         val csp = "default-src 'none'; script-src 'nonce-$nonce'; style-src 'unsafe-inline'; img-src 'self'; " +
             "connect-src 'self' ws://$host; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         return send(200, "text/html; charset=utf-8", html.toByteArray(), csp)

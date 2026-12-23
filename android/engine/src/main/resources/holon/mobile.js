@@ -87,6 +87,9 @@
     mode = pair[0]; refresh();
     status(mode==="guide"?"Only this question · no tools or history":mode==="step"?"Review every step · one target window":"Phone tools · your approval settings");
   }));
+  api.restrictMode = next => {
+    if (!S.busy && !api.privateGuide && (mode === "pre" || next === "guide")) { mode = next; S.mode = next; refresh(); }
+  };
   const work = button(bar,"Work",() => home());
   const stop = button(bar,"Stop",() => {close();stopTurn();if(!S.voiceLoop) native("stop");status("Stopped · check any effect already handed off.");});
   stop.id = "mobile-stop";

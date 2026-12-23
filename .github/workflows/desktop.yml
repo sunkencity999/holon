@@ -144,7 +144,7 @@ jobs:
           grep -q "holon-presence.cjs').blocked" "$web/src/host-bridge-agent.js"
           grep -q "if (!usedComputerUse) { try { desktop.turnDone(); }" "$web/src/tools.js"
           for f in server.js src/context.js src/ollama.js src/tools.js src/host-bridge-agent.js src/tools/computer.js src/tools/desktop-local.js \
-                   holon-jobs.cjs holon-senses.cjs holon-self.cjs holon-gate.cjs holon-presence.cjs; do node --check "$web/$f"; done
+                   holon-jobs.cjs holon-studio.cjs holon-senses.cjs holon-self.cjs holon-gate.cjs holon-presence.cjs; do node --check "$web/$f"; done
           npm ci --prefix "$web" --ignore-scripts --no-audit --no-fund
           node --test tests/desktop-jobs.cjs
           node tests/desktop-vision.cjs "$web"

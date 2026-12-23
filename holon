@@ -9,7 +9,7 @@
 #   holon doctor --fix     the same, repairing what it can (also: holon --doctor)
 #   holon doctor --desktop   calibrate text guidance on synthetic tasks
 #   holon resume           arm desktop actions again after a Stop
-#   holon look [name]      say which look it wears, or change it (yako, plain)
+#   holon look [name]      say which look it wears, or change it (for example, yako, hadal or plain)
 #   holon status           is it up, and where
 #   holon companion        summon window controls, workbook previews and Stop
 #   holon desktop          can the deck see and operate this computer's desktop,
@@ -133,7 +133,7 @@ EOF
     look) cat <<'EOF'
 holon look [name]
 
-Without a name, says which look the deck wears. With one (yako, plain),
+Without a name, says which look the deck wears. With one (for example, yako, hadal or plain),
 changes it from the deck's next opening.
 EOF
       ;;

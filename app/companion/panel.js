@@ -32,7 +32,7 @@ function windowState(s) {
 
 $('text').oninput = () => deck.act('edit');
 for (const b of document.querySelectorAll('button:not(#observe)')) {
-  b.onclick = () => deck.act(b.id, b.id === 'apply' ? id : ['ask','suggest'].includes(b.id) ? $('text').value : undefined);
+  b.onclick = () => deck.act(b.id, b.id === 'apply' ? id : ['ask','suggest','catch'].includes(b.id) ? $('text').value : undefined);
 }
 $('inspectWindow').onclick = () => deck.act('inspectWindow',Number($('windows').value));
 for (const key of ['elements','replacement','instruction']) $(key).oninput = () => deck.act('editWindow');

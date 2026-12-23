@@ -153,7 +153,7 @@ def themes():
     """{name: label} for every look this deck can wear, plain first."""
     found = {PLAIN: PLAIN}
     try:
-        names = sorted(os.listdir(THEME_DIR))
+        names = sorted(os.listdir(THEME_DIR), key=lambda n: (n != "yako.css", n))
     except OSError:
         names = []
     for name in names:
@@ -202,6 +202,11 @@ def theme_parts(name):
         if closer in text.lower() or "<!--" in text:
             return "", ""
         parts.append(text)
+    if name == "yako-ii" and parts[0]:
+        base, cockpit = theme_parts("yako")
+        if not base or not cockpit:
+            return "", ""
+        return base + "\n" + parts[0], cockpit
     return parts[0], parts[1]
 
 
@@ -325,6 +330,55 @@ def load_settings():
 # read-merge-write: two that overlap would lose one of the changes — or, both
 # writing through the same temporary file, leave something that is not JSON.
 SETTINGS_LOCK = threading.Lock()
+
+
+# One independent, revisioned file. Never repair a damaged workspace by
+# replacing it with defaults. Existing sessions and settings are not part of it.
+STUDIO_LIMIT = 2 * 1024 * 1024
+
+
+def studio(change=None):
+    with SETTINGS_LOCK:
+        path = os.path.join(os.path.dirname(SETTINGS_PATH), "studio-v1.json")
+        try:
+            with open(path, "rb") as f:
+                data = f.read(STUDIO_LIMIT + 1)
+                if len(data) > STUDIO_LIMIT:
+                    raise ValueError("Workspace too large")
+                current = json.loads(data.decode())
+        except FileNotFoundError:
+            current = {"version": 1, "rev": 0, "spaces": {}}
+
+        def valid(doc):
+            return (isinstance(doc, dict) and type(doc.get("version")) is int and doc["version"] == 1 and
+                    type(doc.get("rev")) is int and doc["rev"] >= 0 and
+                    isinstance(doc.get("spaces"), dict) and
+                    all(SESSION_ID.fullmatch(k) and isinstance(v, dict) for k, v in doc["spaces"].items()))
+
+        if not valid(current):
+            raise ValueError("Unreadable workspace")
+        if change is None:
+            return 200, current
+        if not valid(change):
+            return 400, {"error": "Invalid workspace"}
+        if change["rev"] != current["rev"]:
+            return 409, {"error": "Another window saved changes. Reopen Home before saving."}
+        change["rev"] += 1
+        data = json.dumps(change, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+        if len(data) > STUDIO_LIMIT:
+            return 413, {"error": "Workspace storage full"}
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        tmp = path + "." + secrets.token_hex(8)
+        try:
+            with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        return 200, {"rev": change["rev"]}
 
 
 def save_settings(settings):
@@ -604,6 +658,13 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, voice)
         elif path == "/settings":
             self._json(200, load_settings())
+        elif path == "/studio":
+            if not self._from_this_page():
+                return self._json(403, {"error": "Open in Holon"})
+            try:
+                return self._json(*studio())
+            except (ValueError, OSError, RecursionError):
+                return self._json(500, {"error": "Workspace unavailable. Original file kept."})
         elif path in ICONS:
             try:
                 with open(os.path.join(HERE, "icons", ICONS[path]), "rb") as f:
@@ -617,6 +678,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self):
         if self._host() is None:
             return
+        if self.path == "/studio":
+            if not self._from_this_page():
+                return self._json(403, {"error": "Open in Holon"})
+            if self.headers.get_content_type() != "application/json":
+                return self._json(415, {"error": "Use JSON"})
+            raw = self._body(STUDIO_LIMIT)
+            if raw is None:
+                return
+            try:
+                value = json.loads(raw.decode())
+                if not isinstance(value, dict):
+                    raise ValueError()
+                return self._json(*studio(value))
+            except (ValueError, OSError, RecursionError):
+                return self._json(400, {"error": "Could not save workspace. Original file kept."})
         if self.path.split("?", 1)[0] != "/settings":
             self._send(404, "text/plain; charset=utf-8", b"not found\n")
             return
@@ -711,8 +787,8 @@ class Handler(BaseHTTPRequestHandler):
         # it over: a fragment is not sent to any server.
         pre = f"http://{host}:{PRE_PORT}/"
         key = ("#token=" + urllib.parse.quote(token, safe="")) if token else ""
-        def asset(name):
-            with open(os.path.join(HERE, "desktop." + name), encoding="utf-8") as f:
+        def asset(name, prefix="desktop"):
+            with open(os.path.join(HERE, prefix + "." + name), encoding="utf-8") as f:
                 return f.read()
 
         try:
@@ -729,6 +805,8 @@ class Handler(BaseHTTPRequestHandler):
             "/*HOLON_CONFIG*/null": json.dumps(config).replace("</", "<\\/"),
             "/*HOLON_THEME_CSS*/": css,
             "/*HOLON_THEME_JS*/": script,
+            "/*HOLON_STUDIO_JS*/": asset("js", "instruments") + "\n" + asset("js", "studio"),
+            "/*HOLON_STUDIO_CSS*/": asset("css", "studio"),
             "/*HOLON_DESKTOP_JS*/": asset("js"),
             "/*HOLON_DESKTOP_CSS*/": asset("css"),
             "__NONCE__": nonce,

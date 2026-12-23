@@ -31,7 +31,7 @@ dependencies {
 val deckPage = rootProject.layout.projectDirectory.dir("../image/classes/deck-container/ambient")
 tasks.processResources {
     from(deckPage) {
-        include("index.html", "themes/*.css", "themes/*.js", "icons/holon-32.png", "icons/holon-256.png")
+        include("index.html", "studio.css", "studio.js", "instruments.js", "themes/*.css", "themes/*.js", "icons/holon-32.png", "icons/holon-256.png")
         into("holon/page")
     }
     // A program cannot list a folder inside itself, so the looks are named in a file.
@@ -57,7 +57,7 @@ tasks.processResources {
     from(androidDir.dir("app/src/main/kotlin/org/holon/deck")) { include("*.kt"); into("holon/source/app"); rename(asText) }
     from(androidDir.dir("app/src/main")) { include("AndroidManifest.xml", "res/xml/*.xml", "res/values/*.xml"); into("holon/source/app"); rename(asText) }
     from(androidDir) { include("README.md"); into("holon/source/docs"); rename(asText) }
-    from(repoDir.dir("docs")) { include("ANDROID.md"); into("holon/source/docs"); rename(asText) }
+    from(repoDir.dir("docs")) { include("ANDROID.md", "STUDIO.md"); into("holon/source/docs"); rename(asText) }
     from(androidDir) {
         include("build-apk.sh", "install-apk.sh", "settings.gradle.kts", "build.gradle.kts", "engine/build.gradle.kts", "app/build.gradle.kts", "llama/build-llama.sh")
         into("holon/source/build"); rename(asText)

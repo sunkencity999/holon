@@ -113,7 +113,7 @@ $said = Invoke-Quiet $python @((Join-Path $Class 'integrate.py'), $web)
 $integrated = (Test-Path -LiteralPath (Join-Path $web 'holon-jobs.cjs')) -and (Test-Path -LiteralPath (Join-Path $web 'holon-gate.cjs'))
 if ($integrated) {
     if (-not (Test-Path -LiteralPath (Join-Path $web 'holon-sources.json'))) { Stop-With 'Missing Holon source catalog. The live PRE is untouched.' }
-    foreach ($f in @('server.js', 'src\context.js', 'src\ollama.js', 'src\tools.js', 'src\host-bridge-agent.js', 'src\tools\computer.js', 'src\tools\desktop-local.js', 'holon-jobs.cjs', 'holon-senses.cjs', 'holon-self.cjs', 'holon-gate.cjs', 'holon-presence.cjs')) {
+    foreach ($f in @('server.js', 'src\context.js', 'src\ollama.js', 'src\tools.js', 'src\host-bridge-agent.js', 'src\tools\computer.js', 'src\tools\desktop-local.js', 'holon-jobs.cjs', 'holon-studio.cjs', 'holon-senses.cjs', 'holon-self.cjs', 'holon-gate.cjs', 'holon-presence.cjs')) {
         $check = Invoke-Quiet node @('--check', (Join-Path $web $f))
         if ($LASTEXITCODE -ne 0) { $check | Select-Object -Last 6 | ForEach-Object { Write-Host "    $_" }; Stop-With "the integrated $f does not parse; the live PRE is untouched." }
     }

@@ -136,6 +136,7 @@ function attach(ws, session, api) {
     } catch (e) { emit({type:'error', message:e.message || 'Job failed'}); }
   }
   return msg => {
+    if (msg.type === 'holon_studio') return require('./holon-studio.cjs').handle(msg, session(), send, api);
     if (msg.type === 'holon_status') {
       send(receipts.get(msg.id) || {type:'holon_receipt', id:msg.id, state:'unknown'});
       return true;

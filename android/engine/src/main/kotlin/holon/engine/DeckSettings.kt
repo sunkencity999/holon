@@ -23,7 +23,8 @@ object PageFiles {
     val themes: Map<String, String> by lazy {
         val found = LinkedHashMap<String, String>()
         found[PLAIN] = PLAIN
-        for (name in (text("themes.list") ?: "").lines().map { it.trim() }.filter { THEME_NAME.matches(it) && it != PLAIN }.sorted()) {
+        val names = (text("themes.list") ?: "").lines().map { it.trim() }.filter { THEME_NAME.matches(it) && it != PLAIN }
+        for (name in names.sortedWith(compareBy({ it != STARTS_IN }, { it }))) {
             val css = text("themes/$name.css") ?: continue
             found[name] = LABEL.matchEntire(css.lineSequence().firstOrNull() ?: "")?.groupValues?.get(1) ?: name
         }
@@ -40,6 +41,10 @@ object PageFiles {
             val text = text("themes/$name$ext") ?: ""
             if (text.lowercase().contains(closer) || text.contains("<!--")) return "" to ""
             parts.add(text)
+        }
+        if (name == "yako-ii" && parts[0].isNotEmpty()) {
+            val (base, cockpit) = themeParts("yako")
+            return if (base.isEmpty() || cockpit.isEmpty()) "" to "" else (base + "\n" + parts[0]) to cockpit
         }
         return parts[0] to parts[1]
     }

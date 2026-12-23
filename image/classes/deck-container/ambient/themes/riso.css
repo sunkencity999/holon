@@ -1,0 +1,3 @@
+/* label: Riso */
+body.wear-riso { --bg:#f6f0df; --panel:#fffaf0; --ink:#162645; --dim:#45516a; --accent:#223f9b; --line:#cbc3ad; --ask:#ac3219; --act:#294d9e; }
+.wear-riso #studio {background-image:repeating-linear-gradient(34deg,transparent 0 3px,#6a421105 3px 4px)}

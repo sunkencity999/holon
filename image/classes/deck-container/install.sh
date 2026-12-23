@@ -121,7 +121,16 @@ case "$ACCEL_CHOICE" in ""|cpu|cuda|vulkan) ;; nvidia) ACCEL_CHOICE=cuda ;; *) d
 case "$NET_CHOICE" in ""|bridge|host) ;; *) die "unknown --net: $NET_CHOICE (bridge, host)" ;; esac
 # A look is a stylesheet this deck carries; anything else is refused here
 # rather than quietly ignored by the dashboard later.
-looks() { local f n out="plain"; for f in "$HERE"/ambient/themes/*.css; do [[ -f "$f" ]] || continue; n="${f##*/}"; out="$out, ${n%.css}"; done; echo "$out"; }
+looks() {
+  local f n out="plain"
+  [[ -f "$HERE/ambient/themes/yako.css" ]] && out="$out, yako"
+  for f in "$HERE"/ambient/themes/*.css; do
+    [[ -f "$f" ]] || continue
+    n="${f##*/}"
+    [[ "$n" == yako.css ]] || out="$out, ${n%.css}"
+  done
+  echo "$out"
+}
 case "$THEME" in
   plain) ;;
   ""|*[!a-z0-9-]*|[!a-z]*) die "unknown --theme: $THEME (this deck has: $(looks))" ;;

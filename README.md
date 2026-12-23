@@ -51,15 +51,15 @@ Download the launcher for your desktop, then open it to start setup. **PRE is in
 
 | System | Download | Start setup |
 |---|---|---|
-| macOS | [Holon for Mac](https://github.com/sunkencity999/holon/releases/download/desktop-v1.1.2/Holon-macOS.zip) | Extract the ZIP and open **Install Holon.command**. |
-| Windows | [Holon for Windows](https://github.com/sunkencity999/holon/releases/download/desktop-v1.1.2/Holon-Windows.zip) | Extract both files together and open **Install-Holon.cmd**. The deck runs inside your default WSL 2 Linux distribution. |
-| Linux | [Holon for Linux](https://github.com/sunkencity999/holon/releases/download/desktop-v1.1.2/Holon-Linux.sh) | Run `bash ~/Downloads/Holon-Linux.sh` in a terminal. |
+| macOS | [Holon for Mac](https://github.com/sunkencity999/holon/releases/download/desktop-v1.2.0/Holon-macOS.zip) | Extract the ZIP and open **Install Holon.command**. |
+| Windows | [Holon for Windows](https://github.com/sunkencity999/holon/releases/download/desktop-v1.2.0/Holon-Windows.zip) | Extract both files together and open **Install-Holon.cmd**. The deck runs inside your default WSL 2 Linux distribution. |
+| Linux | [Holon for Linux](https://github.com/sunkencity999/holon/releases/download/desktop-v1.2.0/Holon-Linux.sh) | Run `bash ~/Downloads/Holon-Linux.sh` in a terminal. |
 
 Start Docker with Compose and make sure Git, Python 3, curl and tar are available. Windows needs these tools inside WSL and Docker integration enabled for that distribution. Choose whether to enable desktop control during setup. Host control requires Node.js 18+ and separate OS permissions. To get answers, start a local model server or configure a provider in **Connections**.
 
 On a Windows machine that already runs PRE, Holon can also run without WSL or Docker: `app\windows\native\install.ps1` puts the dashboard on Windows itself. It has run on one machine so far; see [Holon on Windows without WSL](docs/WINDOWS-NATIVE.md).
 
-[Setup details and developer options](docs/DESKTOP.md#install-the-desktop-deck) · [Checksums](https://github.com/sunkencity999/holon/releases/download/desktop-v1.1.2/SHA256SUMS) · [Android app](android/README.md)
+[Setup details and developer options](docs/DESKTOP.md#install-the-desktop-deck) · [Checksums](https://github.com/sunkencity999/holon/releases/download/desktop-v1.2.0/SHA256SUMS) · [Android app](android/README.md)
 
 Already installed? Use `./holon update` from your checkout to preserve your settings and history.
 
@@ -142,6 +142,12 @@ Open **Work** above the composer for desktop status, text-only guidance, step re
 
 Use `./holon update --dry-run` to check the upstream revisions, then `./holon update` to upgrade both Holon and PRE. Windows users can run `update.ps1` through PowerShell. The [desktop guide](docs/DESKTOP.md) covers installation, backup locations, recovery and capability limits.
 
+### Home and workspaces
+
+Open **Home → Style** for twelve looks, including the original **夜光 yakō**. Try **Hadal** for a map of your work, **Riso** for writing or **Relay** for field notes. Your current look stays selected through the update.
+
+**Hold my place** saves a next step for the current conversation. Keep replies and drafts on **Desk**, ask for a background draft under **Tasks**, and find connections to saved memory in **Recall**. [Learn how Home, handoffs and portable styles work](docs/STUDIO.md).
+
 ### Opening it, and the look
 
 One command opens the deck. If the deck is down it starts it first; if it was never built it says so.
@@ -152,7 +158,7 @@ One command opens the deck. If the deck is down it starts it first; if it was ne
 ../../../holon doctor      # is the deck in order, what mind does it carry — and does a message come back?
 ../../../holon --doctor    # the same, repairing what it can: Docker Desktop, the containers, the companion's packages
 ../../../holon resume      # arm desktop actions again after a Stop (the doctor never does)
-../../../holon look plain  # change what it wears (yako, plain); `holon look` says which
+../../../holon look hadal  # choose a look; `holon look` says which
 ../../../holon desktop     # can the deck see and operate this computer's desktop (after install --desktop)
 ../../../holon app         # its icon among this machine's apps (the installer puts it there; see below)
 ../../../holon --help      # --window, --kiosk, --tab, --theme <name>, --dry-run; status, start, stop, install
@@ -216,7 +222,7 @@ It speaks the harness's WebSocket protocol directly. Replies stream as text; too
 
 ## On Android — the deck as an app
 
-**[Download Android 1.1.0](https://github.com/sunkencity999/holon/releases/download/android-v1.1.0/holon-deck-1.1.0.apk)** · [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.1.0/holon-deck-1.1.0-lite.apk) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/android-v1.1.0/SHA256SUMS-1.1.0) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/android-v1.1.0)
+**[Download Android 1.2.0](https://github.com/sunkencity999/holon/releases/download/android-v1.2.0/holon-deck-1.2.0.apk)** · [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.2.0/holon-deck-1.2.0-lite.apk) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/android-v1.2.0/SHA256SUMS-1.2.0) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/android-v1.2.0)
 
 Choose the full APK for ARM64 phones or Lite for other processors. Save any unsent draft before upgrading. Open the APK and choose **Update** to keep your data. If Android reports a signing conflict, keep the installed app and use an update from the same signer.
 

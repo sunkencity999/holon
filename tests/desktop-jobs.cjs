@@ -251,3 +251,48 @@ test('multiple model frames keep their order and encoding across providers',()=>
   assert.deepEqual(gemini[2].inlineData,{mimeType:'image/jpeg',data:images[1]});
   assert.throws(()=>senses.parts({images:['not an image']},'openai'),/Unsupported/);
 });
+test('explicit background drafts survive disconnect, are isolated, cancellable and never replayed', async t => {
+  const fs=require('node:fs'), path=require('node:path'), os=require('node:os');
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'holon-briefs-'));
+  t.mock.method(os,'homedir',()=>home);
+  t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+  const session=id(), first=id(), second=id();
+  let calls=0, finish, signal;
+  const api={streamChat(opts) {
+    calls++;
+    assert.deepEqual(opts.tools,[]);
+    assert.equal(opts.messages.length,2);
+    signal=opts.signal;
+    return new Promise(resolve=>{ finish=resolve; });
+  }};
+  const issue=(c,action,job,sid=session)=>{
+    c.dispatch({type:'holon_studio',action,request:id(),session:sid,id:job,text:'write a sample'});
+    return c.events.at(-1);
+  };
+  const a=connect(api,session), b=connect(api,session);
+  assert.equal(issue(a,'start',first).task.state,'running');
+  a.socket.readyState=3;
+  a.socket.emit('close');
+  await tick();
+  assert.equal(signal.aborted,false);
+  assert.match(issue(b,'start',second).error,/already running/);
+  finish({response:'finished draft'});
+  await tick();
+  assert.equal(issue(b,'status',first).task.text,'finished draft');
+  const other=id();
+  assert.ok(issue(connect(api,other),'status',first,other).error);
+  assert.equal(issue(b,'start',first).task.state,'done');
+  assert.equal(calls,1);
+  assert.equal(issue(b,'start',second).task.state,'running');
+  await tick();
+  assert.equal(issue(b,'stop',second).task.state,'cancelled');
+  assert.equal(signal.aborted,true);
+  finish({response:'late'});
+  await tick();
+  assert.equal(issue(b,'status',second).task.text,'');
+  assert.deepEqual(a.history.concat(b.history),[]);
+  const orphan=id();
+  fs.writeFileSync(path.join(home,'.pre','holon-briefs',orphan+'.json'),JSON.stringify({session,id:orphan,state:'running'}));
+  assert.equal(issue(b,'start',orphan).task.state,'interrupted');
+  assert.equal(calls,2);
+});

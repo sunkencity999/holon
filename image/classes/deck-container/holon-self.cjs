@@ -31,7 +31,7 @@ const flow = [
   'Input: the dashboard accepts text or transcribes push-to-talk audio through its own speech service. The agent receives the transcript. The camera tool requests a reviewed still.',
   'Turn: the dashboard sends a job and mode. PRE builds context from history and memory, routes inference to the configured model and dispatches tools under the active approval policy.',
   'Desktop: the helper reaches the host from a container. Native PRE can use a local session. Element descriptions and requested model screenshots return to inference. Live View previews are separate.',
-  'Output: replies, approvals and receipts return to the dashboard. Conversation and memory state live outside the installed program. The optional companion handles scoped work.',
+  'Output: replies, approvals and receipts return to the dashboard. Conversation and memory state live outside the installed program. Home holds local workspaces, checkpoints, pinned documents and text-only background tasks. Only use workspace content the person shares here. The optional companion handles scoped work.',
   'Maintenance: inspect the matching host integration and PRE engine together. A container edit does not update the host app. Use the host updater for durable releases.'
 ];
 

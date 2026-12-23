@@ -64,3 +64,36 @@ test('No fallback when guide support is missing',async t=>{
   assert.equal((await handle('status',{id},key)).state,'incompatible');
   assert.equal(sent,0);
 });
+test('handoff requires opt-in, a current offer and an empty inbox', async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'holon-notes-'));
+  const oldPort=process.env.AMBIENT_PORT;
+  const note={format:'holon-note-1',title:'Report',text:'Selected line'};
+  let now=Date.now()+5000,doc={spaces:{private:{}},offer:{at:now,text:JSON.stringify({...note,hidden:'private'})}};
+  const server=require('node:http').createServer(async(req,res)=>{
+    assert.equal(req.url,'/studio');
+    let raw='';
+    for await(const chunk of req)raw+=chunk;
+    if(req.method==='PUT')doc=JSON.parse(raw);
+    res.end(JSON.stringify(doc));
+  });
+  t.after(()=>{
+    server.close();
+    if(oldPort===undefined)delete process.env.AMBIENT_PORT;
+    else process.env.AMBIENT_PORT=oldPort;
+    fs.rmSync(dir,{recursive:true,force:true});
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  process.env.AMBIENT_PORT=String(server.address().port);
+  const {handle,invite}=bridge({dir,handoff:true,now:()=>now,accept:async()=>true});
+  const {key}=await handle('pair',{code:invite});
+  await assert.rejects(bridge({dir}).handle('pull',{id},key));
+  await assert.rejects(handle('pull',{id},'bad'));
+  assert.deepEqual(await handle('pull',{id},key),{id,text:JSON.stringify(note),state:'offered'});
+  now+=600001;
+  await assert.rejects(handle('pull',{id},key));
+  await assert.rejects(handle('push',{id,text:'{}'},key));
+  await handle('push',{id,text:JSON.stringify(note)},key);
+  assert.deepEqual(doc.inbox,{at:now,text:JSON.stringify(note)});
+  await assert.rejects(handle('push',{id,text:JSON.stringify(note)},key));
+  assert.deepEqual(doc.spaces,{private:{}});
+});
