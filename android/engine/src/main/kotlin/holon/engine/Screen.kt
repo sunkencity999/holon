@@ -308,6 +308,26 @@ object Care {
 
 // ── the tool ──────────────────────────────────────────────────────────
 
+private val screenActions = listOf("see", "open", "tap", "long_press", "type", "scroll", "swipe", "press", "wait", "read", "point", "run")
+
+/** Check structure before reading the display or executing any part of a batch. */
+internal fun screenInputIssue(args: JsonObject): String? {
+    val action = args["action"].str()
+    val example = """For a fresh look, call screen with {"action":"see"}."""
+    if ("_invalid" in args) return "The screen arguments must be one valid JSON object. $example"
+    if (action.isNullOrBlank()) return "Missing or invalid top-level screen action. $example"
+    if (action !in screenActions) return "Unknown screen action. Choose one of ${screenActions.joinToString()}. $example"
+    if (action != "run") return null
+    val steps = args["steps"].arr() ?: return "run needs a list of steps, each with an action."
+    if (steps.size !in 1..12) return "run takes 1 to 12 steps."
+    for ((index, step) in steps.withIndex()) {
+        val part = step["action"].str()
+        if (part == "run") return "A step inside run cannot itself be run."
+        if (part !in screenActions) return "Step ${index+1} needs a valid screen action. No steps ran. $example"
+    }
+    return null
+}
+
 fun screenTool(hands: Hands): Tool {
     /** One conversation's view of the screen: [last] is the newest look, [shown] the place the mind was last shown. */
     class Eyes { val refs = Refs(); var last: Outline? = null; var shown = ""; var letInto = "" }
@@ -325,7 +345,7 @@ fun screenTool(hands: Hands): Tool {
         "run: several steps in a row (steps), stopping at the first that fails. " +
         "After a step the answer says what changed. Look (see) before the first step; numbers come from the last look.",
         json("type" to "object", "required" to listOf("action"), "properties" to json(
-            "action" to oneOf("what to do", "see", "open", "tap", "long_press", "type", "scroll", "swipe", "press", "wait", "read", "point", "run"),
+            "action" to oneOf("""Required. To inspect the screen send {"action":"see"}.""", *screenActions.toTypedArray()),
             "on" to text("the thing: its number from the last look, like [12], or its name, like \"Send\" or \"button:Send\""),
             "app" to text("open: the app's name, as the person would say it"),
             "text" to text("type: the text. wait: text to wait for. point: what to say beside the ring"),
@@ -342,15 +362,13 @@ fun screenTool(hands: Hands): Tool {
         override fun harmless(args: JsonObject): Boolean = args["action"].str() !in acting
 
         override fun run(args: JsonObject, ctx: ToolContext): String = try {
+            screenInputIssue(args)?.let { throw Refused(it) }
             val mine = eyes.getOrPut(ctx.session) { Eyes() }
             if (args["action"].str() == "run") batch(args, ctx, mine) else step(args, ctx, mine, true)
         } catch (e: Refused) { "Error: ${e.message}" }
 
         private fun batch(args: JsonObject, ctx: ToolContext, mine: Eyes): String {
-            val steps = args["steps"].arr()?.mapNotNull { it.obj() } ?: throw Refused("run needs steps: a list of steps, each with an action")
-            if (steps.isEmpty()) throw Refused("run needs at least one step")
-            if (steps.size > 12) throw Refused("run takes at most 12 steps at a time")
-            if (steps.any { it["action"].str() == "run" }) throw Refused("a step inside run cannot itself be run")
+            val steps = requireNotNull(args["steps"].arr()).map { requireNotNull(it.obj()) }
             val said = ArrayList<String>()
             for ((i, s) in steps.withIndex()) {
                 if (ctx.abort.on) { said.add("${i + 1}. Stopped by the person."); break }
@@ -442,7 +460,7 @@ fun screenTool(hands: Hands): Tool {
                 }
 
         private fun step(args: JsonObject, ctx: ToolContext, mine: Eyes, full: Boolean, chained: Boolean = false): String {
-            val action = args["action"].str() ?: throw Refused("action is what to do: see, open, tap, type, scroll, press, wait, read, point or run")
+            val action = requireNotNull(args["action"].str())
             val does = action in acting
             if (does) hold(action, ctx)
             val previous = mine.last

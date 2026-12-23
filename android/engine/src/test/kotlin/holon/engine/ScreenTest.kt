@@ -152,6 +152,83 @@ class ScreenTest {
     }
     private fun screen(id: String, args: String) = Answer(Openai.call(id, "screen", args))
 
+    @Test fun redactedCallsAreNotExamplesForTheNextTurn() {
+        val hands = FakeHands(settings())
+        deck("screen-replay", hands) { engine, w, fake, _ ->
+            val id = Sessions.FIRST
+            engine.sessions.append(id, Msg("user","Read the controls"))
+            repeat(24) { i ->
+                engine.sessions.append(id, Msg("assistant","",listOf(ToolCall("old$i","screen",json()))))
+                engine.sessions.append(id, Msg("tool","[private device result omitted]",callId="old$i",name="screen"))
+            }
+            engine.sessions.append(id, Msg("assistant","The controls were visible."))
+            val saved = engine.sessions.read(id).map { it.toJson() }
+            fake.say(chat, screen("now", """{"action":"see"}"""), Answer(Openai.words("Read.")))
+            w.connect().say("Check the screen again")
+            assertTrue(w.await("tool_result")!!["output"].str()!!.startsWith("Screen: Settings"))
+            w.turn()
+            val initial = fake.posts(chat)[0].json!!["messages"].arr()!!
+            assertEquals(0, initial.sumOf { it["tool_calls"].arr().orEmpty().size })
+            assertFalse(initial.compact().contains("private device result omitted"))
+            assertTrue(initial.compact().contains("The controls were visible."))
+            val live = fake.posts(chat)[1].json!!["messages"].arr()!!
+            assertEquals("""{"action":"see"}""", live.dropLast(1).last()["tool_calls"].arr()!!.single()["function"]["arguments"].str())
+            assertTrue(live.last()["content"].str()!!.startsWith("Screen: Settings"))
+            val after = engine.sessions.read(id).map { it.toJson() }
+            assertEquals(saved,after.take(saved.size))
+            assertFalse(after.toString().contains("Network & internet"))
+            assertTrue(hands.did.isEmpty())
+        }
+    }
+
+    @Test fun modelCanCorrectMissingScreenActionWithoutAnImplicitTouch() {
+        val hands = FakeHands(settings())
+        deck("screen-args", hands) { _, w, fake, _ ->
+            fake.say(chat, screen("blank","{}"), screen("fixed","""{"action":"see"}"""), Answer(Openai.words("Done.")))
+            w.connect().say("Look")
+            val error = w.await("tool_result")!!["output"].str()!!
+            assertTrue(error.contains("""{"action":"see"}"""),error)
+            assertTrue(w.await("tool_result")!!["output"].str()!!.startsWith("Screen: Settings"))
+            w.turn()
+            assertTrue(hands.did.isEmpty())
+            val repair = fake.posts(chat)[1].json!!["messages"].arr()!!
+            assertTrue(repair.first()["content"].str()!!.contains("rejected before execution"))
+            assertFalse(repair.any { it["tool_calls"] != null || it["role"].str()=="tool" })
+        }
+    }
+
+    @Test fun mixedReplayKeepsTheOrdinaryCallAndItsResult() {
+        deck("mixed",FakeHands(settings())) { engine, w, fake, _ ->
+            val calls=listOf(ToolCall("private","screen",json()), ToolCall("public","get_time",json()))
+            listOf(Msg("user","Check the clock"),Msg("assistant","Checking.",calls),
+                Msg("tool","[private device result omitted]",callId="private",name="screen"),
+                Msg("tool","3 o'clock",callId="public",name="get_time")
+            ).forEach { engine.sessions.append(Sessions.FIRST,it) }
+            fake.say(chat,Answer(Openai.words("Ready.")))
+            w.connect().say("What did it say?")
+            w.turn()
+            val messages=fake.posts(chat).single().json!!["messages"].arr()!!
+            val assistant=messages.single { it["role"].str()=="assistant" }
+            assertEquals("Checking.",assistant["content"].str())
+            assertEquals("public",assistant["tool_calls"].arr()!!.single()["id"].str())
+            assertEquals("3 o'clock",messages.single { it["role"].str()=="tool" }["content"].str())
+        }
+    }
+
+    @Test fun malformedRequestsStopBeforeLookingOrRunningBatchSteps() {
+        val hands = FakeHands(settings()).apply { blind=1 }
+        deck("bad-action",hands) { _, w, fake, _ ->
+            fake.say(chat, screen("bad-batch","""{"action":"run","steps":[{"action":"open","app":"Clock"},{}]}"""),
+                screen("bad-again","""{"action":"  ","on":"Send"}"""),screen("ignored","""{"action":"see"}"""))
+            w.connect().say("Check the clock")
+            assertTrue(w.await("tool_result")!!["output"].str()!!.contains("Step 2"))
+            assertTrue(w.turn().first.contains("two invalid screen requests"))
+            assertEquals(2,fake.posts(chat).size)
+            assertTrue(hands.did.isEmpty())
+            assertEquals(1,hands.blind)
+        }
+    }
+
     @Test fun `the mind looks, presses a thing by its number, and is told what changed`() {
         val hands = FakeHands(settings())
         hands.then = { if (it == "click Wi-Fi") settings(wifi = false) else null }

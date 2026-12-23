@@ -105,6 +105,19 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
 
     fun allTools(): List<Tool> = own + platform.tools()
 
+    private val privateTools = setOf("camera","notifications","screen","location","contacts_find","read_messages","call_history","clipboard_read","calendar_events","send_message","place_call")
+
+    // Private calls on disk are empty placeholders. Replaying screen({}) teaches
+    // the model to omit action. Keep text and any ordinary calls in a mixed turn.
+    // Rebuild changed messages without provider-specific raw tool blocks.
+    private fun forReplay(msg: Msg): Msg? {
+        if (msg.role == "tool" && msg.name in privateTools) return null
+        if (msg.role != "assistant" || msg.calls.none { it.name in privateTools }) return msg
+        val calls = msg.calls.filterNot { it.name in privateTools }
+        if (calls.isEmpty() && msg.content.isBlank()) return null
+        return Msg("assistant",msg.content,calls,ts=msg.ts)
+    }
+
     /** The tools a mind with this window is given: all that work here, or only the essential ones when room is short. */
     fun offered(window: Int): List<Tool> {
         val off = config.toolsOff
@@ -136,7 +149,8 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                 if ("deck_health" in names) append("Use deck_health for live system health and proposed fixes. Heartbeat and morning follow-ups are opt-in under Home > Heartbeat. Do not perform repairs without the person asking.\\n")
                 if ("memory_save" in names) append("MEMORY: when the person tells you something lasting about themselves or their work, keep it with memory_save. Do not save secrets.\n")
                 if ("screen" in names) {
-                    append("THIS DEVICE'S SCREEN: with the screen tool you can do what the person's own hands could, in any app here. Look first (see), ")
+                    append("THIS DEVICE'S SCREEN: every screen call requires a top-level action. To look first, call screen with {\"action\":\"see\"}. ")
+                    append("Use the screen tool to ")
                     append("press a thing by the number the look gave it, and read what changed before the next step. Where another tool does the job outright ")
                     append("(an alarm, a timer, a text message), use that instead. To show the person how to do something themselves, point at it (action point) rather than pressing it. ")
                     append("If a step says the person touched the screen, stop there: your hands are off it until they speak again.\n")
@@ -383,6 +397,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                 val ctx = ToolContext(abort,session,turn=turn,step=mode=="step")
                 // Private tool results are available within this turn only.
                 val transient = mutableMapOf<Triple<String,Long,String>,Msg>()
+                var correction: String? = null
                 var steps = 0
                 var squeeze = 1.0                   // made smaller when the mind says what it was sent does not fit
                 while (!abort.on) {
@@ -391,8 +406,11 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     window = status.context
                     val tools = offered(window).filter { it.name != "camera" || (camera && !reviewed && cfg.type != "local") }
                     val specs = tools.map { it.spec }
-                    val (history, trimmed) = fit(sessions.read(session).map { transient[Triple(it.role,it.ts,it.callId ?: it.calls.firstOrNull()?.id.orEmpty())] ?: it }, specs, (window * squeeze).toInt())
-                    val system = system(tools, trimmed)
+                    val replay = sessions.read(session).mapNotNull { m ->
+                        transient[Triple(m.role,m.ts,m.callId ?: m.calls.firstOrNull()?.id.orEmpty())] ?: forReplay(m)
+                    }
+                    val (history, trimmed) = fit(replay, specs, (window * squeeze).toInt())
+                    val system = system(tools, trimmed) + correction?.let { "\nThe last screen request was rejected before execution. $it\n" }.orEmpty()
                     val words = StringBuilder()
                     var lastThought = 0L
                     val sink = object : Sink {
@@ -425,10 +443,15 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                         if (words.isNotBlank()) sessions.append(session, Msg("assistant", words.toString().trim()))
                         break
                     }
-                    val privateTools = setOf("camera","notifications","screen","location","contacts_find","read_messages","call_history","clipboard_read","calendar_events","send_message","place_call")
+                    // Give a malformed screen-only response one chance to repair
+                    // itself, without presenting the broken call as a new example.
+                    val malformed = turn.calls.takeIf { calls ->
+                        calls.isNotEmpty() && tools.any { it.name == "screen" } &&
+                            calls.all { it.name == "screen" && screenInputIssue(it.args) != null }
+                    }?.first()?.let { screenInputIssue(it.args) }
                     val assistant = Msg("assistant",turn.text,turn.calls,raw=turn.raw,rawOf=turn.rawOf)
                     if (turn.calls.any { it.name in privateTools }) {
-                        transient[Triple("assistant",assistant.ts,turn.calls.first().id)] = assistant
+                        if (malformed == null) transient[Triple("assistant",assistant.ts,turn.calls.first().id)] = assistant
                         sessions.append(session,Msg("assistant",turn.text,turn.calls.map {
                             if (it.name in privateTools) ToolCall(it.id,it.name,json()) else it
                         },ts=assistant.ts))
@@ -456,11 +479,18 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                         if (bad) receipt("running",call.name,if (status2=="skipped") "skipped" else "failed")
                         val message = Msg("tool",text,callId=call.id,name=call.name,failed=bad)
                         if (call.name in privateTools) {
-                            transient[Triple("tool",message.ts,call.id)]=message
+                            if (malformed == null) transient[Triple("tool",message.ts,call.id)]=message
                             sessions.append(session,Msg("tool","[private device result omitted]",callId=call.id,name=call.name,failed=bad,ts=message.ts))
                         } else sessions.append(session,message)
                         emit(session, json("type" to "tool_result", "id" to call.id, "status" to status2, "output" to text.take(4000), "failed" to failedResult(text)))
                     }
+                    if (malformed != null && correction != null && !abort.on) {
+                        val note = "I stopped after two invalid screen requests from the model. Neither request read or changed the screen."
+                        sessions.append(session,Msg("assistant",note))
+                        say("\n\n$note")
+                        break
+                    }
+                    correction = malformed
                     while (true) {
                         val next = steers.poll() ?: break
                         sessions.append(session, Msg("user", next))
@@ -475,6 +505,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
             private fun perform(call: ToolCall, scope: ToolContext): Pair<String, String> {
                 val tool = allTools().firstOrNull { it.name == call.name }
                     ?: return "Error: there is no tool called ${call.name} on this deck" to "done"
+                if (call.name == "screen") screenInputIssue(call.args)?.let { return "Error: $it" to "done" }
                 if (call.args.containsKey("_invalid")) return "Error: the arguments for ${call.name} were not valid JSON — send them again as one JSON object" to "done"
                 if (tool.name in config.toolsOff) return "Error: ${tool.name} is switched off on this deck" to "done"
                 tool.unavailable()?.let { return "Error: ${tool.name} is not possible here: $it" to "done" }
