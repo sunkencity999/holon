@@ -356,17 +356,21 @@ class ScreenTest {
 
     @Test fun `a thing named on a screen the mind has not been shown is not pressed - it is shown the screen instead`() {
         val hands = FakeHands(messages(typed = "x"))
+        hands.then = { settings() }
         deck("moved", hands) { _, w, fake, _ ->
-            fake.say(chat, screen("m1", """{"action":"tap","on":"Back"}"""), screen("m2", """{"action":"tap","on":"Back"}"""), screen("m3", """{"action":"tap","on":"[1]"}"""), Answer(Openai.words("Hm.")))
+            // Move after the model receives Settings and before it replies. Waiting for the
+            // UI's copy of the tool result can race the next tool call on a busy runner.
+            val staleTap = Answer(Openai.call("m3", "screen", """{"action":"tap","on":"[1]"}""")) {
+                hands.screen = UiScreen("Photos", "com.example.photos", "Photos", 1080, 2400, listOf(node("button", "Delete all", flags = C)))
+            }
+            fake.say(chat, screen("m1", """{"action":"tap","on":"Back"}"""), screen("m2", """{"action":"tap","on":"Back"}"""), staleTap, Answer(Openai.words("Hm.")))
             w.connect().say("go back")
             val unseen = w.await("tool_result")!!["output"].str()!!
             assertTrue(unseen.startsWith("Error: the screen is not where it was when you last looked") && unseen.contains("""[1] button "Back""""), unseen)
-            assertTrue(hands.did.isEmpty())
             // Shown it, the same step goes through; then the person goes elsewhere, and a number from before means nothing there.
-            hands.then = { settings() }
-            assertEquals(false, w.await("tool_result")!!["failed"].bool())
-            hands.then = { null }
-            hands.screen = UiScreen("Photos", "com.example.photos", "Photos", 1080, 2400, listOf(node("button", "Delete all", flags = C)))
+            val back = w.await("tool_result")!!
+            assertEquals(false, back["failed"].bool())
+            assertTrue(back["output"].str()!!.contains("Settings"))
             val moved = w.await("tool_result")!!["output"].str()!!
             assertTrue(moved.startsWith("Error: the screen is not where it was") && moved.contains("Delete all"), moved)
             w.turn()

@@ -39,7 +39,12 @@
     const items=checkItems(c);
     return items.filter(completed).length+" of "+items.length+" complete";
   }
-  const nameOf = (id,s) => s.name || (id === "web:general" ? "Main deck" : "Conversation " + id.split(":").pop().slice(-8));
+  function nameOf(id,s){
+    // Older versions sometimes saved the generated heading when leaving a chat.
+    // Recognise only that chat's exact placeholder, without rewriting saved names.
+    const placeholder="Conversation "+id.split(":").pop().slice(-8);
+    return s.name && (id==="web:general" || s.name!==placeholder) ? s.name : "Main deck";
+  }
   const name = () => nameOf(talkingIn,space());
   const tips = {
     hadal:"Mark a return point and pick up your work where you left it.",
@@ -601,8 +606,13 @@
       await switchTo("web:space-"+uid());
       await change(s=>{s.name=text;});show("Home");
     })),heading("Recent spaces"));
+    // Only the switcher needs to distinguish unnamed chats. Keep the numbering
+    // independent of the recently edited order. The original deck is chat one.
+    const chats=Object.keys(state.spaces).filter(key=>key!=="web:general" && nameOf(key,state.spaces[key])==="Main deck").sort();
     Object.entries(state.spaces).sort((a,b)=>b[1].at-a[1].at).forEach(([key,s])=>{
-      const b=btn(nameOf(key,s)+(key===talkingIn?" · here":""),()=>switchTo(key));
+      const title=nameOf(key,s);
+      const suffix=title==="Main deck" && key!=="web:general" ? " · Chat "+(chats.indexOf(key)+2) : "";
+      const b=btn(title+suffix+(key===talkingIn?" · here":""),()=>switchTo(key));
       page.append(row(b,noteLine(stamp(s.at))));
     });
   }

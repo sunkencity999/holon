@@ -133,6 +133,7 @@ const mobile=process.env.HOLON_ENGINE;
     const looks=['hadal','riso','relay','yako-ii','canopy','kintsugi','ghost','monolith','strata','orrery','yako','plain'];
     for(const theme of looks){
       await go(theme);
+      assert.equal(await p.$eval('.studio-info h2',h=>h.textContent),'Main deck',theme);
       for(const width of [320,390,820,1360]){
         await p.setViewport({width,height:width===320?640:830,isMobile:!!mobile,hasTouch:!!mobile});
         const size=await p.evaluate(()=>{
@@ -193,6 +194,7 @@ const mobile=process.env.HOLON_ENGINE;
     assert.equal(Object.keys(first.spaces).length,2);
     assert.equal(first.spaces[config.session].cards[0].versions.length,1);
     assert.equal((await (await fetch(base+'/settings')).json()).theme,config.theme);
+    assert.equal(await p.$eval('.studio-info h2',h=>h.textContent),'Workshop');
     await text('Switch space');await text('Main deck');await waitFor('Find the opening line');
     await text('Desk');await text('New sheet');
     await p.select('#studioKind','Checklist');
@@ -212,6 +214,27 @@ const mobile=process.env.HOLON_ENGINE;
       assert.deepEqual(mind.tools,[]);
       await go('hadal');await text('Tasks');await waitFor('echo: Write a sample');
     }else await go('hadal');
+    // A new conversation and an older saved placeholder both keep the deck title.
+    // Verify this across reloads without replacing the saved name or the active chat.
+    const session='web:general-mx42vf59';
+    const selectChat=async id=>{
+      const r=await fetch(base+'/settings',{method:'PUT',headers:{'Content-Type':'application/json',Origin:base},
+        body:JSON.stringify({session:id})});
+      assert.equal(r.status,200);
+      await go('hadal');
+      assert.equal(await p.evaluate(()=>window.holon.state().session),id);
+      assert.equal(await p.$eval('.studio-info h2',h=>h.textContent),'Main deck');
+    };
+    await selectChat(session);
+    const saved=await get();
+    saved.spaces[session]={name:'Conversation mx42vf59',at:Date.now()};
+    assert.equal((await put(saved)).status,200);
+    await selectChat(session);
+    await text('Switch space');
+    await waitFor('Main deck · Chat 2 · here');
+    assert.equal(await p.$eval('#studio input',n=>n.value),'Main deck');
+    assert.equal((await get()).spaces[session].name,'Conversation mx42vf59');
+    await selectChat(config.session);
     await text('Style');
     await p.$eval('#studio select',s=>{s.value='riso';s.dispatchEvent(new Event('change'));});
     assert.deepEqual(await p.$$eval('#studio select',ns=>ns.slice(4,7).map(n=>n.value)),['desk','decisions','recall']);

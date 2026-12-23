@@ -23,7 +23,8 @@ import kotlin.concurrent.thread
 // keeps what it was sent, a window on the deck's socket, and a device.
 
 /** What the stand-in server gives for one request: a status, and the lines of the answer, each after a pause. */
-class Answer(val lines: List<String>, val status: Int = 200, val pauseMs: Long = 0, val type: String = "text/event-stream")
+class Answer(val lines: List<String>, val status: Int = 200, val pauseMs: Long = 0, val type: String = "text/event-stream",
+             val beforeSend: () -> Unit = {})
 
 class FakeServer : AutoCloseable {
     private val listener = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
@@ -74,6 +75,7 @@ class FakeServer : AutoCloseable {
         got.add(Got(method, target, body.toString(Charsets.UTF_8), headers))
         val path = target.substringBefore('?')
         val answer = next(path) ?: fixed[path] ?: Answer(listOf("not found"), 404, 0, "text/plain")
+        answer.beforeSend()
         val out = s.getOutputStream()
         out.write("HTTP/1.1 ${answer.status} X\r\nContent-Type: ${answer.type}\r\nConnection: close\r\n\r\n".toByteArray())
         out.flush()
@@ -194,7 +196,7 @@ fun node(role: String, label: String = "", vararg children: UiNode, value: Strin
     UiNode(role, label, value, hint, flags, box, children.toList(), handle = label)
 
 /** A screen the test draws, and a record of everything the deck's hands did to it. */
-class FakeHands(var screen: UiScreen) : Hands {
+class FakeHands(@Volatile var screen: UiScreen) : Hands {
     val did = CopyOnWriteArrayList<String>()
     val marks = CopyOnWriteArrayList<String>()
     @Volatile var why: String? = null
