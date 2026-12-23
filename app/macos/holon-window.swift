@@ -591,8 +591,21 @@ final class EngineWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
             window.title = EngineWindow.title(for: url)
             web.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15))
         } else if !part.isEmpty {
-            // The same settings, asked for again: PRE's page opens them itself, without loading anew.
-            web.evaluateJavaScript("window.Settings && typeof Settings.open === 'function' && (Settings.open('\(part)'), true)", completionHandler: nil)
+            // Apply a new deck palette in place. Rebuilding an open Connections
+            // form here would discard any edits that have not been saved.
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let look = items.first(where: { $0.name == "holonLook" })?.value ?? ""
+            let theme = look.range(of: "^[a-z][a-z0-9-]{0,31}$", options: .regularExpression) == nil ? "" : look
+            web.evaluateJavaScript("""
+                (() => {
+                    if ('\(part)' === 'connections' && window.holonConnectionLook) {
+                        window.holonConnectionLook('\(theme)');
+                        const panel = document.getElementById('right-panel');
+                        if (panel && !panel.classList.contains('hidden') && panel.querySelector('#settings-connections')) return true;
+                    }
+                    return window.Settings && typeof Settings.open === 'function' && (Settings.open('\(part)'), true);
+                })()
+                """, completionHandler: nil)
         }
         if unseen { window.orderFrontRegardless() } else { window.makeKeyAndOrderFront(nil) }
     }

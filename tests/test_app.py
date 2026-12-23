@@ -699,7 +699,7 @@ class OwnWindow(unittest.TestCase):
         # window of its own, narrow enough that PRE's page shows the settings alone. (The
         # probe's second window is on no screen.)
         door = page["door"]
-        self.assertRegex(door, r"^http://127\.0\.0\.1:\d+/\?open=connections$")
+        self.assertRegex(door, r"^http://127\.0\.0\.1:\d+/\?open=connections&holonLook=yako$")
         self.assertFalse(door.startswith(base + "/"), door)                       # PRE's own page, not the deck's
         self.assertTrue(report["doorClicked"])
         self.assertEqual((report.get("beside"), report.get("outside")), ([door], None))

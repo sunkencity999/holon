@@ -62,7 +62,7 @@ const KEY = SYSTEM === "mac" ? "⌃⌘F" : "F11";
     // ── PRE's connections, in a small window beside the deck ──
     const door = await page.$eval("#door", (a) => ({ href: a.href, shown: !a.hidden && a.getBoundingClientRect().width > 0 }));
     const pre = door.href.split("/?")[0] + "/";
-    check("the page shows the way to PRE's connections", door.shown && door.href === pre + "?open=connections", door);
+    check("the page shows the way to PRE's connections", door.shown && door.href === pre + "?open=connections&holonLook=" + seen.look, door);
     const before = (await browser.targets()).filter((t) => t.type() === "page").length;
     const opening = browser.waitForTarget((t) => t.url().startsWith(pre), { timeout: 10000 }).catch(() => null);
     await page.click("#door");                               // a real pointer click, at the link's place in the window
@@ -73,7 +73,7 @@ const KEY = SYSTEM === "mac" ? "⌃⌘F" : "F11";
                                                          opened: (document.getElementById("opened") || {}).textContent || "" })).catch((e) => ({ error: String(e) })) : null;
     const smallWindow = small ? await windowOf(await there.createCDPSession()).catch(() => null) : null;
     check("clicked, it opens PRE's page in a window of its own beside the deck — not a tab, and not over the deck's page",
-          !!smallIs && there.url() === pre + "?open=connections" && smallIs.bars === false && !!smallWindow && smallWindow.windowId !== first.windowId
+          !!smallIs && there.url() === pre + "?open=connections&holonLook=" + seen.look && smallIs.bars === false && !!smallWindow && smallWindow.windowId !== first.windowId
           && page.url() === base + "/" && (await page.evaluate(() => document.body.dataset.presence)) === "listening",
           [there && there.url(), smallIs, smallWindow, page.url()]);
     check("  narrow enough that PRE's page shows the settings alone, and on the address that asks for the connections",

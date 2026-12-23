@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-holon-look="__HOLON_LOOK__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
@@ -10,9 +10,8 @@
 <!--
   The deck's connections, where the harness is part of the deck itself (the
   Android app): the mind it thinks with, its ears, what it may do on this
-  device, its conversations and what it remembers. The look is the deck's
-  own night glow — the same colours and type as themes/yako.css — on a page
-  made for a phone first: one column, everything large enough for a finger.
+  device, its conversations and what it remembers. The deck supplies the selected
+  palette, including temporary previews.
 
   Nothing is fetched from anywhere: no fonts, no images, no script but this.
   A key that is typed here is sent to the deck and never comes back.
@@ -51,11 +50,11 @@
     content: ""; position: absolute; left: 0; right: 0; bottom: -5px; height: 4px; opacity: .7; pointer-events: none;
     background: repeating-linear-gradient(to right, var(--faint) 0, var(--faint) 1px, transparent 1px, transparent 12px);
   }
-  .top h1 { font: 700 .8rem/1 var(--tech); letter-spacing: .3em; text-transform: uppercase; color: var(--dim); min-width: 0;
+  .top h1 { flex-shrink:0; font: 700 .8rem/1 var(--tech); letter-spacing: .3em; text-transform: uppercase; color: var(--dim); min-width: 0;
             white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .top h1 b { font: 800 1rem/1 var(--jp); letter-spacing: .1em; color: var(--mg); margin-right: .5em; }
   #chip {
-    margin-left: auto; font: .68rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap;
+    min-width:0; margin-left: auto; font: .68rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap;
     border: 1px solid var(--c, var(--dim)); color: var(--c, var(--dim)); padding: .36rem .55rem; background: rgba(10, 13, 26, .8);
     display: flex; align-items: center; gap: .45rem; max-width: 46%; overflow: hidden;
   }
@@ -175,11 +174,53 @@
     ul.list li.wide .acts { grid-column: 1; grid-row: auto; justify-content: flex-end; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+  /*HOLON_PALETTES*/
+  html[data-holon-look]:not([data-holon-look="yako"]) {
+    --deep:var(--bg); --cy:var(--accent); --mg:var(--accent); --vi:var(--act);
+    --rd:var(--ask); --am:var(--notice); --gr:var(--positive); --faint:var(--dim);
+  }
+  html[data-holon-look="yako-ii"] body {--mg:#ff9966}
+  html[data-holon-look]:not([data-holon-look^="yako"]) {
+    --tech:var(--deck-face);
+  }
+  html[data-holon-look]:not([data-holon-look^="yako"]) body {background:var(--bg)}
+  html:not([data-holon-look^="yako"]) body::before,
+  html:not([data-holon-look^="yako"]) .top::after,
+  html:not([data-holon-look^="yako"]) .top b,
+  html:not([data-holon-look^="yako"]) .card h2 b,
+  html:not([data-holon-look^="yako"]) button b {display:none}
+  html:not([data-holon-look^="yako"]) .top h1 span {display:inline}
+  html:not([data-holon-look^="yako"]) .chips button {border-color:var(--line);color:var(--act)}
+  html:not([data-holon-look^="yako"]) .chips button:hover {border-color:var(--act)}
+  html:not([data-holon-look^="yako"]) #chip::before {box-shadow:none}
+  html:not([data-holon-look^="yako"]) input:focus {box-shadow:0 0 0 1px var(--accent)}
+  html:not([data-holon-look^="yako"]) .top h1,
+  html:not([data-holon-look^="yako"]) .card h2 {font-size:1.05rem;letter-spacing:normal;text-transform:capitalize;color:var(--ink)}
+  html:not([data-holon-look^="yako"]) label.f>span,
+  html:not([data-holon-look^="yako"]) summary {font-size:.78rem;letter-spacing:.06em}
+  html:not([data-holon-look^="yako"]) #chip {max-width:37%;min-width:0;box-shadow:none;letter-spacing:normal}
+  html:not([data-holon-look^="yako"]) .card,
+  html:not([data-holon-look^="yako"]) .card>div {clip-path:none;border-radius:var(--deck-radius)}
+  html:not([data-holon-look^="yako"]) button,
+  html:not([data-holon-look^="yako"]) a.btn {font:600 .85rem/1.25 system-ui,sans-serif;text-transform:capitalize;letter-spacing:normal;border-radius:var(--deck-radius);color:var(--ink)}
+  html:not([data-holon-look="yako"]) #chip,
+  html:not([data-holon-look="yako"]) .card>div {background:var(--panel)}
+  html:not([data-holon-look="yako"]) input,
+  html:not([data-holon-look="yako"]) textarea,
+  html:not([data-holon-look="yako"]) select {background:var(--bg);border-radius:var(--deck-radius)}
+  html:not([data-holon-look="yako"]) button.bad {color:var(--rd);border-color:var(--rd)}
+  html:not([data-holon-look="yako"]) button.go,
+  html:not([data-holon-look="yako"]) button[aria-pressed="true"] {
+    color:var(--bg);background:var(--accent);border-color:var(--accent);box-shadow:none;text-shadow:none;
+  }
+  html:not([data-holon-look="yako"]) button.bad:hover:not(:disabled) {color:var(--bg)}
+  html:not([data-holon-look="yako"]) .bar {background:var(--line)}
 </style>
 </head>
 <body>
 <div class="top">
-  <a class="btn" id="back" href="/"><b>戻る</b>deck</a>
+  <a class="btn" id="back" href="__BACK__"><b>戻る</b>deck</a>
   <h1><b>接続</b><span>connections</span></h1>
   <div id="chip"><span id="chipword">—</span></div>
 </div>
@@ -317,6 +358,7 @@
 </main>
 <script nonce="__NONCE__">
 "use strict";
+document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
 let STATE = /*HOLON_STATE*/null;
 const $ = (id) => document.getElementById(id);
 function h(tag, attrs, ...kids) {
@@ -684,7 +726,7 @@ twice($("s-forget"), "really forget it?", async () => adopt(await act($("s-forge
 // ── conversations ──────────────────────────────────────────────────────
 async function openTalk(button, id) {
   const out = await act(button, "t-note", () => call("PUT", "/settings", { session: id }));
-  if (out) location.href = "/";
+  if (out) location.href = $("back").href;
 }
 $("t-new").addEventListener("click", () => openTalk($("t-new"), "new"));
 function paintTalks() {

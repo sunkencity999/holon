@@ -53,6 +53,83 @@ const mobile=process.env.HOLON_ENGINE;
       if(theme==='plain'||theme==='yako')await p.click('#studioToggle');
       await p.waitForSelector('#studio:not([hidden]) .studio-hero');
     };
+    const colors=new Set();
+    const door=async theme=>{
+      const href=await p.$eval('#door',a=>a.href);
+      assert.equal(await p.$eval('#doorconn',a=>a.href),href);
+      if(!mobile){
+        assert.equal(new URL(href).searchParams.get('holonLook'),theme);
+        assert.equal(new URL(await p.$eval('#doorpre',a=>a.href)).searchParams.has('holonLook'),false);
+        return;
+      }
+      const bg=await p.$eval('body',b=>getComputedStyle(b).getPropertyValue('--bg').trim());
+      await p.setViewport({width:320,height:640,isMobile:true,hasTouch:true});
+      await p.goto(href);
+      const state=await p.evaluate(()=>({
+        look:document.documentElement.dataset.holonLook,back:document.querySelector('#back').href,
+        bg:document.querySelector('meta[name="theme-color"]').content,
+        overflow:document.documentElement.scrollWidth-innerWidth,
+        clipped:document.querySelector('h1').scrollWidth-document.querySelector('h1').clientWidth,
+        panel:getComputedStyle(document.querySelector('.card>div')).backgroundColor
+      }));
+      assert.equal(state.look,theme);
+      assert.equal(state.back,base+'/?theme='+theme);
+      if(theme!=='yako')assert.equal(state.bg,bg);
+      assert(state.overflow<=1 && state.clipped<=1,theme+' Connections '+JSON.stringify(state));
+      colors.add(state.panel);
+      if(process.env.STUDIO_PICTURES && ['yako-ii','riso','hadal'].includes(theme))
+        await p.screenshot({path:path.join(process.env.STUDIO_PICTURES,'connections-'+theme+'.png')});
+    };
+    const reading=async(theme,width,height)=>{
+      await p.setViewport({width,height,isMobile:true,hasTouch:true});
+      await go(theme);
+      await p.click('#studioToggle');
+      const metrics=()=>p.evaluate(()=>{
+        const log=document.querySelector('#log'),r=log.getBoundingClientRect();
+        const clipped=['#mic','#door','#talkset','#fresh','#yk-reading','#box','#go'].filter(sel=>{
+          const b=document.querySelector(sel).getBoundingClientRect();
+          return b.width<35 || b.height<38 || b.left<0 || b.right>innerWidth+1 || b.bottom>innerHeight+1 || b.top<0;
+        });
+        return {read:document.querySelector('#yk-reading').getAttribute('aria-pressed'),height:r.height,
+          top:r.top,offset:r.top-log.scrollTop,mic:document.querySelector('#mic').clientWidth,clipped};
+      });
+      await p.evaluate(()=>{
+        const log=document.querySelector('#log'),turn=document.createElement('div');
+        turn.className='turn';turn.textContent=Array.from({length:150},(_,i)=>'Line '+i+' of a longer reply.').join('\n');
+        log.appendChild(turn);log.scrollTop=log.scrollHeight;
+      });
+      const before=await metrics();
+      assert.equal(before.read,'false');
+      const x=width/2,y=Math.round(before.top+before.height/2);
+      const swipe=async(dx,dy)=>{
+        await p.touchscreen.touchStart(x,y);
+        await p.touchscreen.touchMove(x+dx,y+dy);
+        await p.touchscreen.touchEnd();
+      };
+      await swipe(32,0);
+      assert.equal((await metrics()).read,'false');
+      await swipe(0,32);
+      await p.waitForSelector('#yk.yk-reading',{timeout:2500});
+      const after=await metrics();
+      console.log(theme,width,'chat height',before.height,'→',after.height);
+      assert(after.height>=before.height+100 && after.mic>=44,JSON.stringify(after));
+      assert.deepEqual(after.clipped,[]);
+      if(process.env.STUDIO_PICTURES)await p.screenshot({path:path.join(process.env.STUDIO_PICTURES,theme+width+'-reading.png')});
+      assert(await p.evaluate(()=>window.holon.back()));
+      assert.equal((await metrics()).height,before.height);
+      // Finish the native fling before testing the separate tap gesture.
+      await p.waitForFunction(()=>{
+        const log=document.querySelector('#log'),prev=log.dataset.offset;
+        log.dataset.offset=log.scrollTop;
+        return Number(prev)===log.scrollTop && document.querySelector('#mic').clientWidth>44;
+      },{polling:80,timeout:3000});
+      await p.evaluate(()=>{document.querySelector('#log').scrollTop=850});
+      const middle=await metrics();
+      await p.click('#yk-reading');
+      { const now=await metrics();assert(Math.abs(now.offset-middle.offset)<2,JSON.stringify([middle,now])); }
+      await p.click('#yk-reading');
+      { const now=await metrics();assert(Math.abs(now.offset-middle.offset)<2,JSON.stringify([middle,now])); }
+    };
     const looks=['hadal','riso','relay','yako-ii','canopy','kintsugi','ghost','monolith','strata','orrery','yako','plain'];
     for(const theme of looks){
       await go(theme);
@@ -71,6 +148,17 @@ const mobile=process.env.HOLON_ENGINE;
           await p.screenshot({path:path.join(process.env.STUDIO_PICTURES,(mobile?'phone':'desk')+theme+width+'.png')});
         }
       }
+      await door(theme);
+    }
+    if(mobile){
+      assert.equal(colors.size,looks.length);
+      await p.goto(base+'/connections?theme=%22bad%22');
+      assert.equal(await p.$eval('html',el=>el.dataset.holonLook),config.theme);
+      for(const look of ['yako','yako-ii']){
+        await reading(look,390,830);
+        await reading(look,320,640);
+      }
+      await p.setViewport({width:390,height:830,isMobile:true,hasTouch:true});
     }
     await go('hadal');
     await text('Catch a thought');

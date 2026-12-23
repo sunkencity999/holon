@@ -41,3 +41,35 @@
   #mobile-status {max-height:1.45em}
 }
 @media(max-width:360px){#mobile-tools.active button:disabled{display:none}}
+
+/* In portrait the ring shares a row with Connections while reading. The
+   keyboard and Home already have their own layouts without a ring. */
+#yk-reading {display:none}
+@media(max-width:62rem) and (min-height:30.01rem) {
+  body:not(.typing) #yk-reading {display:block;min-height:44px;font:700 .72rem/1 system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;color:var(--yk-cy);background:none;border:1px solid var(--yk-line);padding:0 .55rem;cursor:pointer}
+  #yk-reading[aria-pressed=true] {border-color:var(--yk-cy)}
+  body:not(.typing):not(.studio-open)[data-theme="yako"] #yk.yk-reading {grid-template-rows:auto auto minmax(0,1fr) auto}
+  #yk.yk-reading .yk-core {flex-direction:row;align-items:flex-start;gap:.4rem;padding:.35rem 0 0}
+  #yk.yk-reading .yk-core::before,#yk.yk-reading .yk-readout,#yk.yk-reading #yk-ring {display:none}
+  #yk.yk-reading .yk-stage {flex:0 0 48px;min-height:48px;height:48px}
+  #yk.yk-reading #mic {width:48px;height:48px;align-items:center;border-color:var(--yk-cy)}
+  #yk.yk-reading #mic.live {border-color:var(--yk-mg)}
+  #yk.yk-reading #mic svg {margin:0;width:1.35rem;height:1.35rem;color:var(--yk-cy)}
+  #yk.yk-reading #mic.live svg {color:var(--yk-mg)}
+  #yk.yk-reading #mic.deaf svg {color:var(--yk-dim)}
+  #yk.yk-reading #mic:focus-visible {outline:2px solid var(--yk-cy);outline-offset:1px}
+  #yk.yk-reading #talkbar {flex:1;min-width:0;gap:.3rem;padding:2px 0}
+  #yk.yk-reading #talkhint:not(.warn):not(.live) {display:none}
+  #yk.yk-reading #talkends {gap:.35rem}
+  #yk.yk-reading #talkends>* {font:650 .7rem/1 system-ui,sans-serif;letter-spacing:.03em;color:var(--yk-ink);padding:.35rem .45rem;min-height:44px;display:inline-flex;align-items:center}
+  #yk.yk-reading #talkends>[hidden] {display:none}
+}
+@media(max-width:34rem) {
+  #yk .yk-comm .yk-head {gap:.35rem;letter-spacing:.1em}
+  #yk .yk-comm .yk-head i {font-size:0;letter-spacing:0}
+  #yk .yk-comm #fresh {margin-left:0}
+  #yk.yk-reading #talkends>*::before {display:none}
+}
+@media(max-width:23rem) {
+  #yk .yk-comm .yk-head b {display:none}
+}

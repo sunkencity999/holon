@@ -21,6 +21,51 @@
   const button = (parent,label,action,cls) => {
     const b = el("button",cls || "",label); b.type = "button"; b.onclick = action; parent.appendChild(b); return b;
   };
+
+  // Both Yako layouts put the mic above chat on phones. Fold the ring around
+  // the same push-to-talk button, without replacing a live recording target.
+  if (document.body.dataset.theme === "yako") {
+    const deck = $("yk"), layout = matchMedia("(max-width:62rem) and (min-height:30.01rem)");
+    const toggle = button(deck.querySelector(".yk-comm .yk-head"), "Expand", () => resize(!reading()));
+    toggle.id = "yk-reading";
+    toggle.setAttribute("aria-controls","log");
+    toggle.setAttribute("aria-label","Expand chat");
+    toggle.setAttribute("aria-pressed","false");
+    const reading = () => deck.classList.contains("yk-reading");
+    const visible = () => layout.matches && log.clientHeight && !document.body.classList.contains("typing");
+    function resize(on) {
+      if (on === reading() || V.held || V.state === "recording" || V.state === "arming") return false;
+      const top = log.scrollTop, y = log.getBoundingClientRect().top;
+      const latest = log.scrollHeight - log.clientHeight - top <= 2;
+      deck.classList.toggle("yk-reading",on);
+      toggle.textContent = on ? "Full mic" : "Expand";
+      toggle.setAttribute("aria-label",on ? "Restore full microphone" : "Expand chat");
+      toggle.setAttribute("aria-pressed",String(on));
+      // Keep the same line under the reader's finger, or stay at the latest reply.
+      log.scrollTop = latest ? log.scrollHeight : top > 0 ? top + log.getBoundingClientRect().top - y : 0;
+      return true;
+    }
+    // Only deliberate vertical gestures count. Appending turns, restoring a
+    // session and horizontal pans inside code blocks also produce scroll events.
+    let start = null;
+    const canRead = () => !reading() && visible() && !S.asks.size && log.scrollHeight > log.clientHeight + 2;
+    log.addEventListener("touchstart",e => {
+      start = e.touches.length === 1 && canRead() ? e.touches[0] : null;
+    },{passive:true});
+    log.addEventListener("touchmove",e => {
+      if (!start || e.touches.length !== 1) { start = null; return; }
+      const dx = e.touches[0].clientX - start.clientX, dy = e.touches[0].clientY - start.clientY;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 20) return;
+      start = null;
+      if (Math.abs(dy) > Math.abs(dx) && canRead()) resize(true);
+    },{passive:true});
+    log.addEventListener("wheel",e => {
+      if (!e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && canRead()) resize(true);
+    },{passive:true});
+    api.closers.push(() => reading() && visible() && resize(false));
+    document.addEventListener("holon:session",() => resize(false));
+  }
+
   const heading = title => body.appendChild(el("h3","",title));
   const text = words => body.appendChild(el("p","",words));
   const group = () => body.appendChild(el("div","mActions"));

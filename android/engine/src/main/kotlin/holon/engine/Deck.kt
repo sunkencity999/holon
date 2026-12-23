@@ -93,7 +93,7 @@ class Deck(private val engine: Engine) : Site {
                 "/studio" -> if (platform.unlocked() && fromThisPage(req)) studioRequest(null) else error(403,"Unlock first")
                 "/settings" -> reply(200, engine.settings.load())
                 "/icon-32.png", "/icon-256.png" -> PageFiles.bytes("icons/holon-" + req.path.substring(6))?.let { send(200, "image/png", it, cache = "max-age=86400") } ?: plain(404, "not found")
-                "/connections" -> connections(host)
+                "/connections" -> connections(req.query["theme"].orEmpty())
                 "/api/state" -> reply(200, state())
                 else -> plain(404, "not found")
             }
@@ -138,7 +138,7 @@ class Deck(private val engine: Engine) : Site {
         val config = json(
             "ws" to "ws://$host/ws", "android" to true,
             // The harness is this app: its connections are a page of the deck's own.
-            "pre" to json("connections" to "http://$host/connections", "here" to true),
+            "pre" to json("connections" to "http://$host/connections" + preview(tryTheme), "here" to true),
             "session" to settings["session"], "settings" to settings, "theme" to theme,
             "themes" to PageFiles.themes.map { (name, label) -> json("name" to name, "label" to label) },
         )
@@ -146,7 +146,7 @@ class Deck(private val engine: Engine) : Site {
         fun mobile(name: String) = requireNotNull(Deck::class.java.classLoader?.getResourceAsStream("holon/mobile.$name")).bufferedReader().use { it.readText() }
         val html = fill(template, mapOf(
             "/*HOLON_STUDIO_JS*/" to (PageFiles.text("instruments.js").orEmpty() + "\n" + PageFiles.text("studio.js").orEmpty()),
-            "/*HOLON_STUDIO_CSS*/" to PageFiles.text("studio.css").orEmpty(),
+            "/*HOLON_STUDIO_CSS*/" to (PageFiles.text("palettes.css").orEmpty() + "\n" + PageFiles.text("studio.css").orEmpty()),
             "/*HOLON_DESKTOP_JS*/" to mobile("js"), "/*HOLON_DESKTOP_CSS*/" to mobile("css"), "/*HOLON_CONFIG*/null" to config.forScript(), "/*HOLON_THEME_CSS*/" to css, "/*HOLON_THEME_JS*/" to script, "__NONCE__" to nonce))
         val csp = "default-src 'none'; script-src 'nonce-$nonce'; style-src 'unsafe-inline'; img-src 'self'; " +
             "connect-src 'self' ws://$host; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -181,11 +181,19 @@ class Deck(private val engine: Engine) : Site {
         return send(200, "text/html; charset=utf-8", html.toByteArray(), csp)
     }
 
-    private fun connections(host: String): Response {
+    // Only bundled names can cross into a link or an HTML attribute.
+    private fun preview(name: String) = if (name in PageFiles.themes) "?theme=$name" else ""
+
+    private fun connections(tryTheme: String): Response {
+        val theme = sequenceOf(tryTheme, engine.settings.load()["theme"].str())
+            .firstOrNull { it != null && it in PageFiles.themes } ?: PageFiles.PLAIN
         val template = Deck::class.java.classLoader?.getResourceAsStream("holon/connections.html")?.use { it.readBytes().toString(Charsets.UTF_8) }
             ?: return plain(500, "holon: connections.html is missing")
         val nonce = nonce()
-        val html = fill(template, mapOf("/*HOLON_STATE*/null" to state().forScript(), "__NONCE__" to nonce))
+        val html = fill(template, mapOf(
+            "/*HOLON_STATE*/null" to state().forScript(), "__NONCE__" to nonce,
+            "__HOLON_LOOK__" to theme, "__BACK__" to "/" + preview(tryTheme),
+            "/*HOLON_PALETTES*/" to PageFiles.text("palettes.css").orEmpty()))
         val csp = "default-src 'none'; script-src 'nonce-$nonce'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; " +
             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         return send(200, "text/html; charset=utf-8", html.toByteArray(), csp)

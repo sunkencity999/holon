@@ -24,7 +24,7 @@ HOLON = {
     "runtime": [CLASS + name for name in ("install.sh", "Dockerfile", "entrypoint.sh", "compose.yaml",
                                            "compose.host.yaml", "mind_probe.py", "integrate.py")],
     "windows": ["app/windows/native/holon.ps1", "app/windows/native/stage-pre.ps1", "app/windows/holon-app.ps1"],
-    "dashboard": [CLASS + "ambient/" + name for name in ("server.py", "index.html", "desktop.js", "studio.js", "studio.css", "instruments.js", "themes/yako.js")],
+    "dashboard": [CLASS + "ambient/" + name for name in ("server.py", "index.html", "desktop.js", "studio.js", "studio.css", "palettes.css", "instruments.js", "themes/yako.js")],
     "mac": ["app/macos/holon-window.swift", "app/install-app.sh"],
     "control": [CLASS + name for name in ADDED],
     "companion": ["app/companion/" + name for name in ("main.cjs", "scope.cjs", "scope.py", "scope.swift", "scope.ps1")],
@@ -256,6 +256,16 @@ def integrate(web):
                 return False
             code = code.replace(before, after)
         changed[path] = code
+    # Inject only into the staged web UI. Older headless PRE builds can
+    # still use the protocol without these optional browser assets.
+    for name, sources in (
+        ("public/css/themes.css", ("ambient/palettes.css", "pre-connections.css")),
+        ("public/js/themes.js", ("pre-connections.js",)),
+    ):
+        path = web / name
+        if path.is_file() and not path.is_symlink() and web.resolve() in path.resolve().parents:
+            changed[path] = path.read_text(encoding="utf-8") + "\n" + "\n".join(
+                (HERE / source).read_text(encoding="utf-8") for source in sources)
     for name in (*ADDED, "holon-sources.json"):
         if (web / name).exists() or (web / name).is_symlink():
             return False

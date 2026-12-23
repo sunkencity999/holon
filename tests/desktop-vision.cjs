@@ -10,6 +10,31 @@ const path = require('node:path');
 const {randomBytes} = require('node:crypto');
 
 const web = path.resolve(process.argv[2]);
+
+// The staged settings panel can be opened twice in the same window. Neither
+// links from standalone PRE nor unrecognised values should select a palette.
+{
+  const script = fs.readFileSync(path.join(web,'public/js/themes.js'),'utf8');
+  const css = fs.readFileSync(path.join(web,'public/css/themes.css'),'utf8');
+  const open = search => {
+    const panel = {dataset:{}}, window = {};
+    require('node:vm').runInNewContext(script, {
+      window, location:{search}, URLSearchParams,
+      document:{getElementById:id=>id==='right-panel'?panel:null}
+    });
+    return {panel,window};
+  };
+  assert.equal(open('?open=connections').panel.dataset.holonLook,undefined);
+  assert.equal(open('?open=connections&holonLook=unknown').panel.dataset.holonLook,undefined);
+  assert.equal(open('?holonLook=riso').panel.dataset.holonLook,undefined);
+  const {window,panel} = open('?open=connections&holonLook=riso');
+  assert.equal(panel.dataset.holonLook,'riso');
+  for (const name of ['plain','yako','yako-ii','canopy','ghost','hadal','kintsugi','monolith','orrery','relay','riso','strata']) {
+    window.holonConnectionLook(name);
+    assert.equal(panel.dataset.holonLook,name);
+    assert(css.includes('[data-holon-look="'+name+'"]'));
+  }
+}
 const root = fs.mkdtempSync(path.join(os.tmpdir(),'holon-screen-'));
 process.env.HOME = process.env.USERPROFILE = root;
 delete process.env.HOLON_INTERNAL_HOST;

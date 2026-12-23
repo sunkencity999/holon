@@ -122,11 +122,11 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
     // 5b. the way to the harness's own page: the deck's page keeps no connections, it shows where they are
     const preAt = (await page.evaluate(() => HOLON.ws)).replace(/^ws:/, "http:").replace(/\?.*$/, "");
     const door = await page.$eval("#door", (a) => ({ href: a.getAttribute("href"), shown: !a.hidden && a.getBoundingClientRect().width > 0, text: a.textContent }));
-    check("the page shows the way to the connections", door.shown && door.text === "connections" && door.href === preAt + "?open=connections", door);
+    check("the page shows the way to the connections", door.shown && door.text === "connections" && door.href === preAt + "?open=connections&holonLook=" + LOOK, door);
     const opening = browser.waitForTarget((t) => t.url().startsWith(preAt), { timeout: 8000 }).catch(() => null);
     await page.click("#door");
     const there = await opening;
-    check("it opens the harness's own page beside the deck's, which stays", !!there && there.url() === preAt + "?open=connections" && page.url() === base + "/", [there && there.url(), page.url()]);
+    check("it opens the harness's own page beside the deck's, which stays", !!there && there.url() === preAt + "?open=connections&holonLook=" + LOOK && page.url() === base + "/", [there && there.url(), page.url()]);
     const preTab = there ? await there.page().catch(() => null) : null;
     check("and that page is given no hold on this one", !!preTab && (await preTab.evaluate(() => window.opener === null).catch(() => false)));
     if (preTab) await preTab.close();
@@ -333,7 +333,7 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
     };
     const other = THEME ? "plain" : "yako";
     const ways = await page.$$eval("#prerow a", (ns) => ns.map((a) => a.getAttribute("href")));
-    check("the settings say where the connections and the rest are kept", JSON.stringify(ways) === JSON.stringify([preAt + "?open=connections", preAt])
+    check("the settings say where the connections and the rest are kept", JSON.stringify(ways) === JSON.stringify([preAt + "?open=connections&holonLook=" + LOOK, preAt])
       && !(await page.$eval("#prerow", (n) => n.hidden)) && !(await page.$eval("#prenote", (n) => n.hidden)), ways);
     check("the settings offer the looks this deck has", await page.$$eval('input[name="look"]', ns => ["plain","yako","yako-ii","hadal","riso","relay"].every(name=>ns.some(n=>n.value===name))));
     await choose(other);
@@ -542,7 +542,7 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? "  ok 
     const smallPage = small ? await small.page().catch(() => null) : null;
     const smallIs = smallPage ? await smallPage.evaluate(() => ({ opener: window.opener === null, bars: window.locationbar.visible, opened: document.getElementById("opened").textContent })) : null;
     check("in a window of its own, the way to the connections opens a window beside the deck — not a tab somewhere",
-          !!smallIs && small.url() === preAt + "?open=connections" && smallIs.bars === false && smallIs.opener && smallIs.opened === "connections" && page.url() === base + "/",
+          !!smallIs && small.url() === preAt + "?open=connections&holonLook=" + LOOK && smallIs.bars === false && smallIs.opener && smallIs.opened === "connections" && page.url() === base + "/",
           [small && small.url(), smallIs, page.url()]);
     if (smallPage) await smallPage.close();
     await page.bringToFront();

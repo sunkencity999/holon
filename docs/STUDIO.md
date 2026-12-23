@@ -6,6 +6,10 @@ Open **Home** beside the composer. Choose **Style → Look → Hadal → Apply l
 
 Your existing choice survives an update. Original **夜光 yakō** remains the default. **Settings** also lists all twelve looks. Switching the look keeps an unsent composer draft in the same window. Save sheet edits before changing it.
 
+**Connections** follows the current look on Android, macOS, Linux and Windows. A temporary preview also applies to Connections. Opening PRE separately keeps its own theme.
+
+On Android phones in **Yako** or **Yako II**, swipe vertically through a long reply or tap **Expand** above the conversation. The ring folds into a small mic beside **Connections**. Hold it to speak as usual. Tap **Full mic** or use Android **Back** to bring back the ring. A new conversation starts with the full ring.
+
 | Look | A place to start |
 |---|---|
 | Yako | The original cockpit, voice ring and live gauges |

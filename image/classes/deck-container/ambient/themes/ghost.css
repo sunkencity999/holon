@@ -1,3 +1,2 @@
 /* label: Ghost */
-body.wear-ghost { --bg:#f7f7f3; --panel:#ffffff; --ink:#131313; --dim:#454545; --accent:#181818; --line:#898989; --ask:#560000; --act:#141414; }
 .wear-ghost * {animation:none !important;transition:none !important} .wear-ghost .studio-art {display:none}

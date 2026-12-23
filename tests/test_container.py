@@ -1251,7 +1251,7 @@ class Dashboard(unittest.TestCase):
         self.assertIn(f'"ws": "ws://127.0.0.1:{self.pre.port}/?token=tok123"', body)
         # the way to the harness's own page; the token in the fragment, which no server is sent
         self.assertIn(f'"pre": {{"page": "http://127.0.0.1:{self.pre.port}/#token=tok123", '
-                      f'"connections": "http://127.0.0.1:{self.pre.port}/?open=connections#token=tok123"}}', body)
+                      f'"connections": "http://127.0.0.1:{self.pre.port}/?open=connections&holonLook=yako#token=tok123"}}', body)
         self.assertNotIn("HOLON_CONFIG", body)
         self.assertNotIn("__NONCE__", body)
         csp = headers["Content-Security-Policy"]

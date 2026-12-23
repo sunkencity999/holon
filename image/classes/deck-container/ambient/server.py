@@ -796,7 +796,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             audio = "unknown"
         config = {"desktop": True, "audio": audio, "reflex": reflex_base(), "ws": f"ws://{host}:{PRE_PORT}/" + (f"?token={token}" if token else ""),
-                  "pre": {"page": pre + key, "connections": pre + "?open=connections" + key},
+                  "pre": {"page": pre + key, "connections": pre + "?open=connections&holonLook=" + theme + key},
                   "session": settings["session"], "settings": settings, "theme": theme,
                   "themes": [{"name": name, "label": label} for name, label in looks.items()]}
         nonce = secrets.token_urlsafe(16)
@@ -806,7 +806,7 @@ class Handler(BaseHTTPRequestHandler):
             "/*HOLON_THEME_CSS*/": css,
             "/*HOLON_THEME_JS*/": script,
             "/*HOLON_STUDIO_JS*/": asset("js", "instruments") + "\n" + asset("js", "studio"),
-            "/*HOLON_STUDIO_CSS*/": asset("css", "studio"),
+            "/*HOLON_STUDIO_CSS*/": asset("css", "palettes") + "\n" + asset("css", "studio"),
             "/*HOLON_DESKTOP_JS*/": asset("js"),
             "/*HOLON_DESKTOP_CSS*/": asset("css"),
             "__NONCE__": nonce,

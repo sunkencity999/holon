@@ -1,0 +1,23 @@
+/* PRE renders Connections inside its Settings side panel. Map the deck's
+   palette here only. PRE's own page keeps its saved light or dark mode. */
+#right-panel[data-holon-look] {
+  --text:var(--ink); --text-primary:var(--ink); --text-secondary:var(--dim);
+  --muted:var(--dim); --text-muted:var(--dim);
+  --border:var(--line); --border-light:var(--line); --bg-secondary:var(--bg);
+  --surface:var(--panel); --surface-2:var(--bg); --bg-elev:var(--panel);
+  --surface-hover:var(--line); --surface-active:var(--line); --hover:var(--line);
+  --primary:var(--accent); --primary-contrast:var(--bg); --primary-hover:var(--accent);
+  --accent-bg:var(--bg); --primary-bg:var(--bg);
+  --input-bg:var(--bg); --input-border:var(--line); --input-focus:var(--accent);
+  --success:var(--positive); --warning:var(--notice); --danger:var(--ask);
+  --radius:var(--deck-radius); --radius-lg:var(--deck-radius);
+  --font-display:var(--deck-face);
+  color:var(--ink); background:var(--bg); border-color:var(--line);
+}
+#right-panel[data-holon-look] .panel-header {background:var(--panel);color:var(--ink)}
+#right-panel[data-holon-look] .settings-section-title {
+  color:var(--accent);font:600 1rem/1.4 var(--deck-face);text-transform:none;letter-spacing:normal;
+}
+#right-panel[data-holon-look] .connection-card {background:var(--panel);border-radius:var(--deck-radius)}
+#right-panel[data-holon-look] .connection-card.active {border-color:var(--positive)}
+#right-panel[data-holon-look] .connection-card:hover {border-color:var(--accent)}

@@ -31,7 +31,7 @@ dependencies {
 val deckPage = rootProject.layout.projectDirectory.dir("../image/classes/deck-container/ambient")
 tasks.processResources {
     from(deckPage) {
-        include("index.html", "studio.css", "studio.js", "instruments.js", "themes/*.css", "themes/*.js", "icons/holon-32.png", "icons/holon-256.png")
+        include("index.html", "palettes.css", "studio.css", "studio.js", "instruments.js", "themes/*.css", "themes/*.js", "icons/holon-32.png", "icons/holon-256.png")
         into("holon/page")
     }
     // A program cannot list a folder inside itself, so the looks are named in a file.
