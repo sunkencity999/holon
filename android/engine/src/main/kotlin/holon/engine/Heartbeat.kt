@@ -22,6 +22,11 @@ class Heartbeat(
             timeoutMs=4000,abort=abort,cap=750000)
         require(reply.ok)
         reply.text()
+    },
+    private val feed: (String,Abort)->String = Curiosity::get,
+    private val judge: (String,Abort)->String = { input,abort ->
+        require(engine.config.mind.configured)
+        engine.draft(Curiosity.prompt,input,abort)
     }
 ) {
     private val platform = engine.platform
@@ -31,7 +36,7 @@ class Heartbeat(
     private var active: Abort? = null
     private val enabled get() = state["version"].int()==1 && state["enabled"].bool()==true
 
-    val tool = object : Tool("deck_health","Check live Holon health and suggest repairs. Read-only, no private brief or actions.",
+    val tool = object : Tool("deck_health","Check this device's OS, storage, memory, battery, heat, connectivity and Holon services. Read-only suggestions, no private brief or actions.",
         params(),"core",core=true) {
         override val harmless = true
         override fun run(args: JsonObject, ctx: ToolContext): String = health().compact()
@@ -40,11 +45,26 @@ class Heartbeat(
     private fun health(): JsonObject {
         val checks = mutableListOf<String>()
         val issues = mutableListOf<String>()
+        val device = runCatching { platform.systemHealth() }.getOrNull()
+        device?.get("os").str()?.let {
+            checks += "Phone · $it · ${device["arch"].str()} · ${device["uptime"].long()} h uptime"
+            device["patch"].str()?.takeIf { s -> s.isNotBlank() }?.let { patch -> checks += "System patch · $patch" }
+            checks += "System RAM · ${(device["available"].long() ?: 0)/1048576} of ${(device["total"].long() ?: 0)/1048576} MiB available"
+            checks += "Network · ${device["network"].str()}"
+            val thermal = listOf("normal","light","moderate","severe","critical","emergency","shutdown")
+            checks += "Thermal status · " + (thermal.getOrNull(device["thermal"].int() ?: -1) ?: "unavailable")
+        }
         val free = platform.dataDir.usableSpace
-        checks += "Deck storage · ${free / 1048576} MiB free"
+        checks += "Device storage · ${free / 1048576} of ${platform.dataDir.totalSpace / 1048576} MiB free"
         if (free<1073741824L || !platform.dataDir.canWrite())
             issues += "Storage · Check space and app storage. Back up your deck before freeing space."
-        platform.batteryPercent()?.let { checks += "Battery · $it%" }
+        platform.batteryPercent()?.let {
+            val health=device?.get("battery").str() ?: "unknown"
+            val power=device?.get("plugged").int()
+            checks += "Battery · $it% · $health" + when { power==0 -> " · unplugged"; (power ?: 0)>0 -> " · connected to power"; else -> "" }
+            if (health !in listOf("good","unknown")) issues += "Battery · Android reports $health. Check the phone's battery diagnostics."
+            else if (it<=15 && power==0) issues += "Battery · Connect the phone to power before starting a long job."
+        }
         if (platform.overheating()) issues += "Thermal · Pause heavy workloads and let the phone cool."
         val pressure = platform.memoryPressure()
         checks += "Memory · " + if (pressure) "low" else "no low-memory warning"
@@ -109,15 +129,15 @@ class Heartbeat(
         return json("summary" to summary, "at" to at, "links" to links, "extra" to extra,"for" to issues.joinToString("|"))
     }
 
-    internal fun excerpts(at: Long): String {
+    internal fun excerpts(at: Long,window:Long=7*DAY): String {
         val lines = mutableListOf<String>()
         engine.memory.all().sortedByDescending { it.file.lastModified() }.take(10).forEach {
             lines += "Memory: "+clean(it.name+" "+it.body).take(240)
         }
-        for (s in engine.sessions.list().filter { it.updated>=at-7*DAY }.take(5)) {
+        for (s in engine.sessions.list().filter { it.updated>=at-window }.take(5)) {
             lines += "Recent conversation:"
             engine.sessions.read(s.id).filter { it.role in listOf("user","assistant") && it.calls.isEmpty() &&
-                it.content.isNotBlank() && it.ts>=at-7*DAY }.takeLast(6).forEach {
+                it.content.isNotBlank() && it.ts>=at-window }.takeLast(6).forEach {
                 lines += it.role+": "+clean(it.content).take(240)
             }
         }
@@ -147,7 +167,7 @@ class Heartbeat(
         when (op) {
             "disable" -> {
                 close()
-                save(json("version" to 1,"enabled" to false,"day" to state["day"]))
+                save(json("version" to 1,"enabled" to false,"day" to state["day"],"threadDay" to state["threadDay"]))
                 platform.scheduleHeartbeat(false)
             }
             "enable" -> {
@@ -159,10 +179,19 @@ class Heartbeat(
                 request("auto")
             }
             "read" -> if (state["unread"].bool()==true) save(state.with("unread" to false))
+            "curious" -> if(enabled && state["curiosity"].obj()==null)save(state.with("curiosity" to json()))
+            "forgetThreads" -> if(state["curiosity"].obj()!=null){
+                active?.fire()
+                active=null
+                save(state.with("curiosity" to Skip))
+            }
             "check","review" -> request(op)
         }
+        val today=SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(now()))
+        val threads=state["curiosity"].obj()
         return state.with("running" to (active!=null),"zone" to TimeZone.getDefault().id,
-            "reviewed" to (state["day"].str()==SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(now()))))
+            "curiosity" to Curiosity.summary(threads),
+            "reviewed" to (state["day"].str()==today && (threads==null || state["threadDay"].str()==today)))
     }
 
     @Synchronized private fun request(op:String) {
@@ -171,12 +200,13 @@ class Heartbeat(
         val date=SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(at))
         val hour=SimpleDateFormat("HH",Locale.US).format(Date(at)).toInt()
         val morning=(op=="review" || hour in 8..11) && state["day"].str()!=date
+        val explore=state["curiosity"].obj()!=null && (op=="review" || hour>=8) && state["threadDay"].str()!=date
         val last=state["at"].long()
-        if (!morning && op!="check" && last!=null && at-last in 0 until HOUR) return
+        if (!morning && !explore && op!="check" && last!=null && at-last in 0 until HOUR) return
         val abort=Abort()
         active=abort
         thread(name="holon-health",isDaemon=true) {
-            try { run(at,date,morning,abort) }
+            try { run(at,date,morning,explore,abort) }
             catch (_:Exception) { /* keep the prior report on transient failure */ }
             finally { synchronized(this) { if (active===abort) active=null } }
         }
@@ -188,7 +218,7 @@ class Heartbeat(
         while (!stopped() && synchronized(this) { active===job }) Thread.sleep(100)
     }
 
-    private fun run(at:Long,date:String,morning:Boolean,abort:Abort) {
+    private fun run(at:Long,date:String,morning:Boolean,explore:Boolean,abort:Abort) {
         val report=health()
         val issues=report["issues"].arr().orEmpty().mapNotNull { it.str() }
         val prior=synchronized(this) { state["web"].obj() }
@@ -204,21 +234,47 @@ class Heartbeat(
             if (morning) save(state.with("day" to date))
             fresh
         }
+        var alert=changed
         if (morning && !abort.on) {
             val text=runCatching { excerpts(at) }.getOrDefault("")
+            val child=Abort()
+            val detach=abort.hook { child.fire() }
             val timeout=Timer("holon-review-deadline",true)
-            timeout.schedule(60000) { abort.fire() }
+            timeout.schedule(60000) { child.fire() }
             val result=try {
                 if (text.isNotBlank() && !abort.on && engine.config.mind.configured)
-                    answer(text,abort).trim().take(2400) else ""
-            } catch (_:Exception) { "" } finally { timeout.cancel() }
+                    answer(text,child).trim().take(2400) else ""
+            } catch (_:Exception) { "" } finally { timeout.cancel();detach() }
             synchronized(this) {
                 if (active!==abort || !enabled) return
+                if(state["curiosity"].obj()==null)alert=true
                 save(state.with("brief" to json("at" to at,"body" to result.ifBlank { fallback(text) },
-                    "model" to result.isNotBlank()),"unread" to true))
+                    "model" to result.isNotBlank()),"unread" to (alert || state["unread"].bool()==true)))
             }
         }
-        synchronized(this) { if ((morning||changed) && active===abort && enabled) platform.heartbeatReady() }
+        if(explore && !abort.on){
+            val previous=synchronized(this){
+                if(active!==abort||!enabled)return
+                val priorThreads=state["curiosity"].obj() ?: return
+                save(state.with("threadDay" to date))
+                priorThreads
+            }
+            val timeout=Timer("holon-curiosity-deadline",true)
+            timeout.schedule(80000){ abort.fire() }
+            val failed=previous.with("at" to at,"status" to "unavailable","available" to emptyList<String>())
+            val reading=try {
+                val body=report["checks"].arr().orEmpty().mapNotNull { it.str() }.filter {
+                    it.startsWith("Phone ·") || it.startsWith("System RAM ·") || it.startsWith("Device storage ·")
+                }
+                Curiosity.scan(previous,at,excerpts(at,36*HOUR),body,abort,feed,judge).takeUnless { abort.on } ?: failed
+            }catch(_:Exception){failed}finally{timeout.cancel()}
+            synchronized(this){
+                if(active!==abort || !enabled || state["curiosity"].obj()==null)return
+                if(reading["status"].str()=="new")alert=true
+                save(state.with("curiosity" to reading,"unread" to (alert || state["unread"].bool()==true)))
+            }
+        }
+        synchronized(this) { if (alert && active===abort && enabled) platform.heartbeatReady() }
     }
 
     companion object {

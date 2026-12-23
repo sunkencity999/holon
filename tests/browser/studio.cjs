@@ -167,6 +167,31 @@ const mobile=process.env.HOLON_ENGINE;
       assert.equal(fs.existsSync(path.join(temp,'holon-heartbeat-v1.json')),false);
       await text('Back to Home');
     }
+    // Render a private finding without sending any excerpts to a real provider.
+    await go('hadal');
+    await p.evaluate(()=>{
+      const send=ws.send.bind(ws);
+      ws.send=raw=>{
+        const q=JSON.parse(raw);
+        if(q.action!=='heartbeat')return send(raw);
+        const at=Date.now();
+        const item={thread:5,source:'assistant',at,quote:'My earlier estimate was certain.',
+          change:'The measurement covered one run.',why:'Repeat on battery power.',url:'javascript:alert(1)'};
+        const curiosity={at,available:7,feeds:7,threads:['Records','Ideas','Frontier','Continuity','Self-check'],
+          items:[item],status:'new',watch:2,count:1};
+        tell('event',{type:'studio_result',request:q.request,heartbeat:{enabled:true,curiosity,reviewed:true}});
+      };
+    });
+    await text('Heartbeat');await waitFor('Self-check');
+    assert.equal(await p.$$eval('.thread-note a',ns=>ns.length),0);
+    await p.setViewport({width:320,height:640,isMobile:!!mobile,hasTouch:!!mobile});
+    assert(await p.$eval('.studio-pane',n=>n.scrollWidth<=n.clientWidth+2));
+    await text('Examine this');
+    assert.match(await p.$eval('#box',b=>b.value),/My earlier estimate/);
+    assert.doesNotMatch(await p.$eval('#box',b=>b.value),/javascript:/);
+    assert.equal(await p.evaluate(()=>window.holon.state().busy),false);
+    await p.$eval('#box',b=>{b.value='';b.dispatchEvent(new Event('input'));});
+    await p.setViewport({width:390,height:830,isMobile:!!mobile,hasTouch:!!mobile});
     await go('hadal');
     await text('Catch a thought');
     await p.type('#studioText','Keep <img src=x> private');

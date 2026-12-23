@@ -160,3 +160,10 @@ body.studio-open #yk .yk-comm .yk-head {display:none}
 }
 #studio .studio-brief>p {white-space:pre-line}
 #studio .studio-card a {color:var(--accent);text-underline-offset:3px}
+#studio .curiosity details {margin:.75rem 0}
+#studio .curiosity summary {cursor:pointer;color:var(--accent);padding:.5rem 0}
+#studio .curiosity ol {padding-left:1.4rem}
+#studio .curiosity li {margin:.38rem 0}
+#studio .thread-note {padding:1rem 0;border-top:1px solid var(--line)}
+#studio .thread-note blockquote {margin:.6rem 0;padding:.15rem .8rem;border-left:3px solid var(--accent);font-family:Georgia,serif}
+#studio .thread-note a {color:var(--accent);text-decoration:underline}

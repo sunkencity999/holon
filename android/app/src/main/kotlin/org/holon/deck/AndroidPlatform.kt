@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
+import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Process
 import android.provider.Settings
@@ -135,6 +136,28 @@ class AndroidPlatform(private val app: Application) : Platform {
     override fun memoryPressure(): Boolean = ActivityManager.MemoryInfo().also {
         (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it)
     }.lowMemory
+
+    override fun systemHealth(): JsonObject {
+        val memory = ActivityManager.MemoryInfo().also {
+            (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it)
+        }
+        val battery = app.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val health = when (battery?.getIntExtra(BatteryManager.EXTRA_HEALTH, 0)) {
+            BatteryManager.BATTERY_HEALTH_GOOD -> "good"
+            BatteryManager.BATTERY_HEALTH_COLD -> "cold"
+            BatteryManager.BATTERY_HEALTH_OVERHEAT -> "overheating"
+            BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "overvoltage"
+            BatteryManager.BATTERY_HEALTH_DEAD, BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> "fault"
+            else -> "unknown"
+        }
+        return json("os" to "Android ${Build.VERSION.RELEASE}", "arch" to Build.SUPPORTED_ABIS.firstOrNull(),
+            "patch" to (if (Build.VERSION.SDK_INT >= 23) Build.VERSION.SECURITY_PATCH else null),
+            "uptime" to android.os.SystemClock.elapsedRealtime()/3600000L,
+            "available" to memory.availMem, "total" to memory.totalMem, "network" to network(),
+            "battery" to health, "plugged" to battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1),
+            "thermal" to if (Build.VERSION.SDK_INT >= 29)
+                (app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).currentThermalStatus else null)
+    }
 
     override fun body(): JsonObject {
         val memory = ActivityManager.MemoryInfo().also { (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it) }

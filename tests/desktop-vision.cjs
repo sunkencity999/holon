@@ -39,6 +39,31 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(),'holon-screen-'));
 process.env.HOME = process.env.USERPROFILE = root;
 delete process.env.HOLON_INTERNAL_HOST;
 const load = file => require(path.join(web,file));
+async function checkHostHealth() {
+  const bridge=load('src/host-bridge'), {HostBridgeAgent}=load('src/host-bridge-agent');
+  const token=process.env.PRE_HOST_BRIDGE_TOKEN=load('src/host-bridge-proto').newToken();
+  const app=load('node_modules/express')();
+  app.use('/host-bridge',bridge.router());
+  const httpServer=http.createServer(app);
+  await new Promise(resolve=>httpServer.listen(0,'127.0.0.1',resolve));
+  let actions=0;
+  const agent=new HostBridgeAgent({url:'http://127.0.0.1:'+httpServer.address().port,token,
+    local:{describe:()=>({os:'linux',label:'test',tools:[],session:{ok:true},computer:{available:false}}),
+      run:()=>{actions++;}}});
+  const running=agent.run();
+  try{
+    for(let i=0;i<150&&!bridge.connected();i++)await new Promise(r=>setTimeout(r,20));
+    assert(bridge.connected());
+    const report=await load('holon-body.cjs').health();
+    assert(report.checks.some(c=>c.startsWith('Host CPU ·')),JSON.stringify(report));
+    assert(report.checks.some(c=>c.startsWith('System storage ·')));
+    assert.equal(actions,0);
+    assert(!JSON.stringify(report).includes(root));
+  }finally{
+    agent.stop();bridge.close();httpServer.close();await running;
+    delete process.env.PRE_HOST_BRIDGE_TOKEN;
+  }
+}
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 const preview = Buffer.from('Only for the preview window').toString('base64');
 const requests = [], events = [], operations = [];
@@ -77,6 +102,7 @@ setTimeout(()=>finish(Error('PRE did not finish')),30000);
 server.listen(0,'127.0.0.1',async () => {
   try {
     process.env.AMBIENT_PORT = String(server.address().port);
+    await checkHostHealth();
     const desktop = load('src/desktop');
     const spec = load('src/tools/computer-spec');
     const host = {where:'host',os:'macos',label:'Test host',tools:['computer','screenshot'],

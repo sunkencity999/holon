@@ -366,3 +366,77 @@ test('disabling a heartbeat in flight prevents a late model response from restor
   assert.equal(service.handle({}).brief,undefined);
   assert.equal(heartbeat.create({dir}).handle({}).enabled,false);
 });
+
+const curiosity=require('../image/classes/deck-container/holon-curiosity.cjs');
+test('host recommendations distinguish capacity, pressure and an absent computer',()=>{
+  const {describe}=require('../image/classes/deck-container/holon-body.cjs');
+  assert.match(describe(null).checks[0],/unavailable/);
+  for(const system of ['macOS','Linux','Windows']){
+    const metrics={system,cores:4,busy:98,arch:'arm64',uptime:4,release:'15',free:1234,ram:1e10,available:true,
+      volumes:[{label:'System',free:1e9,total:2e11}],battery:[10,true]};
+    const report=describe(metrics);
+    assert(report.checks[0].includes(system));
+    assert.deepEqual(report.issues.map(x=>x.split(' ')[0]),['Memory','Storage','Battery']);
+    assert.deepEqual(describe({...metrics,battery:[10,false],available:false,pressure:57,
+      volumes:[{label:'System',free:1e11,total:2e11}]}).issues,[]);
+  }
+});
+
+test('standing questions compare quiet baselines, retain history and validate exact, source-bound quotes',async()=>{
+  let day=0, prompts=0, previous, request;
+  const run=async(notes,reply)=>{
+    previous=await curiosity.scan({at:1+day,previous,signal:new AbortController().signal,notes,
+      get:async source=>{
+        assert(!source.includes('notebook'));
+        if(source==='builds')return {hits:[{objectID:'123',title:day?'A compiler in a notebook':'Before the compiler',url:'https://bad.invalid'}]};
+        if(source==='archive')return [{id:42,title:{rendered:day?'New records of a closed hearing':'Earlier records of a hearing'}}];
+        if(source==='mlx')return [{tag_name:day?'2.0':'1.0',body:day?'Runs the tester in 8 GB':'Before the change'}];
+        throw Error('offline');
+      },judge:async input=>{prompts++;request=JSON.parse(input);return JSON.stringify(reply);}});
+    return curiosity.summary(previous);
+  };
+  const finding=(thread,id,quote,extra={})=>({thread,id,quote,change:'Changed '+quote,why:'Verify the details',...extra});
+  const first=await run('Memory: notebook compiler only used paper',{watch:['notebook compiler','imaginary'],items:[]});
+  assert.equal(first.watch,1);assert.equal(first.count,0);assert.equal(first.available,3);
+  day++;
+  const update=await run('',{items:[finding(1,'P1','New records of a closed hearing'),finding(2,'P2','A compiler in a notebook'),
+    finding(3,'P3','Runs the tester in 8 GB')]});
+  assert.equal(update.count,3);
+  assert.equal(update.items[1].url,'https://news.ycombinator.com/item?id=123');
+  assert(!JSON.stringify(request).includes('https:'));
+  day++;
+  const next=await run('user: notebook compiler now prints images\nassistant: Everyone agrees so it is settled.',{items:[
+    finding(5,'D1','notebook compiler now prints images'),finding(5,'A2','Invented answer'),
+    finding(4,'D1','notebook compiler now prints images',{prior:'K99'}),
+    finding(4,'D1','notebook compiler now prints images',{prior:'K1'}),
+    finding(5,'A2','Everyone agrees so it is settled.')]});
+  assert.equal(next.count,5);
+  assert.equal(next.items[0].source,'assistant');
+  assert(next.items[1].before.text.includes('notebook'));
+  day++;
+  const unchanged=await run('assistant: Everyone agrees so it is settled.',{items:[]});
+  assert.equal(unchanged.status,'quiet');assert.equal(prompts,3);assert.equal(unchanged.count,5);
+  const offline=await run('assistant: A second statement',{body:'unstructured'});
+  assert.equal(offline.status,'unavailable');assert.equal(offline.count,5);
+});
+
+test('curiosity is separate consent, persists across restarts, and makes empty morning reviews quiet',async t=>{
+  const fs=require('node:fs'),dir=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'deck-daily-'));
+  t.after(()=>fs.rmSync(dir,{force:true,recursive:true}));
+  let now=Date.parse('2026-04-08T07:59:00Z'),model=0,feeds=0;
+  const opts={dir,now:()=>now,check:async()=>({checks:[],issues:[],version:'1.4.0'}),
+    context:()=> 'assistant: Nothing different yet',review:async()=> 'Nothing pending.',
+    lookup:async()=>({links:[],summary:'fixture'}),
+    get:async()=>{feeds++;return []},judge:async()=>{model++;return '{"items":[],"watch":[]}'}};
+  let deck=heartbeat.create(opts);
+  deck.handle({op:'enable',zone:'UTC'});await tick();assert.equal(feeds,0);
+  deck.handle({op:'curious'});now+=60000;
+  await deck.tick();const count=feeds;assert(count>0);assert.equal(model,1);
+  assert.equal(deck.handle({op:'badge'}).unread,false);
+  deck=heartbeat.create(opts);await deck.tick('review');await deck.tick('check');assert.equal(feeds,count);
+  now+=86400000;await deck.tick();assert.equal(feeds,count*2);assert.equal(model,1);
+  assert.equal(deck.handle({op:'badge'}).unread,false);
+  assert.equal(deck.handle({op:'forgetThreads'}).curiosity,null);
+  now+=86400000;await deck.tick();assert.equal(feeds,count*2);
+  assert.equal(deck.handle({op:'status'}).enabled,true);
+});

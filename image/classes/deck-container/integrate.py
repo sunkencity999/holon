@@ -14,7 +14,8 @@ HERE = Path(__file__).resolve().parent
 # Holon's own files, placed beside PRE's server.js. The presence helpers are
 # one per system; each machine runs the one that is its own.
 ADDED = ("holon-jobs.cjs", "holon-studio.cjs", "holon-heartbeat.cjs", "holon-senses.cjs", "holon-self.cjs", "holon-gate.cjs", "holon-presence.cjs",
-         "holon-presence.ps1", "holon-presence.jxa", "holon-presence.py")
+         "holon-presence.ps1", "holon-presence.jxa", "holon-presence.py",
+         "holon-body.cjs", "holon-curiosity.cjs", "holon-curiosity.json")
 
 # Snapshot only these source files. Never enumerate a checkout, installed
 # state, a user's home, generated configuration, or the app's working directory.
@@ -196,7 +197,31 @@ const deck = require('../holon-self.cjs');"""),
           continue;
         }
         contents.push({ role: 'user', parts: [{ text: typeof msg.content""")],
+    # A distinct read-only request over the existing authenticated bridge.
+    # No desktop call, tool arguments, focus change, or screen capture.
+    "src/host-bridge.js": [
+        ("  const id = ++callSeq;", """  return queueCall(s,tool,args,ctx,false);
+}
+function holonHealth(signal) {
+  return session ? queueCall(session,'health',{},{signal},true) : Promise.resolve('null');
+}
+function queueCall(s,tool,args,ctx,health) {
+  const id = ++callSeq;"""),
+        ("const sent = write({ cmd: 'call', id, tool,", "const sent = write(health ? { cmd: 'holonHealth', id } : { cmd: 'call', id, tool,"),
+        ("configured, connected, hello, status, call, recordable,", "configured, connected, hello, status, call, holonHealth, recordable,")],
     "src/host-bridge-agent.js": [
+        ("      case 'call':", """      case 'holonHealth': {
+        const session = this.session;
+        const send = body => {
+          if (this.attached && this.session === session)
+            return this._send({type:'result',id:msg.id,output:JSON.stringify(body)});
+        };
+        if (!require('../holon-gate.cjs').read()) { send(null); break; }
+        this.hostSample ||= require('../holon-body.cjs').sample().finally(()=>{ this.hostSample=null; });
+        this.hostSample.then(send,()=>send(null));
+        break;
+      }
+      case 'call':"""),
         ("    this.queue = [];\n    this.busy", "    this.holonWatch = require('../holon-gate.cjs').watch(this);\n    this.queue = [];\n    this.busy"),
         ("      case 'reset':", "      case 'reset':\n        this.holonEpoch = require('../holon-gate.cjs').read();\n        this.holonPointer = new (require('../holon-gate.cjs').Pointer)();"),
         ("    this.stopped = true;", "    clearInterval(this.holonWatch);\n    this.stopped = true;"),

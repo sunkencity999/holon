@@ -6,7 +6,7 @@
 
 ---
 
-**[Heartbeat](docs/STUDIO.md#heartbeat)** is available on the desktop and Android dashboards. Ask Holon to check system health, or opt in under **Home → Heartbeat** for hourly checks, fix suggestions and a private morning review of recent work.
+**[Heartbeat](docs/STUDIO.md#heartbeat)** is available on the desktop and Android dashboards. Ask Holon to check system health, or opt in under **Home → Heartbeat** for hourly computer or phone checks, suggested fixes and a private morning review. Optional [curiosity threads](docs/STUDIO.md#standing-curiosity-threads) compare new public evidence with earlier observations and revisit Holon’s own reasoning.
 
 ## The one-paragraph pitch
 
@@ -53,15 +53,15 @@ Download the launcher for your desktop, then open it to start setup. **PRE is in
 
 | System | Download | Start setup |
 |---|---|---|
-| macOS | [Holon for Mac](https://github.com/sunkencity999/holon/releases/download/desktop-v1.3.0/Holon-macOS.zip) | Extract the ZIP and open **Install Holon.command**. |
-| Windows | [Holon for Windows](https://github.com/sunkencity999/holon/releases/download/desktop-v1.3.0/Holon-Windows.zip) | Extract both files together and open **Install-Holon.cmd**. The deck runs inside your default WSL 2 Linux distribution. |
-| Linux | [Holon for Linux](https://github.com/sunkencity999/holon/releases/download/desktop-v1.3.0/Holon-Linux.sh) | Run `bash ~/Downloads/Holon-Linux.sh` in a terminal. |
+| macOS | [Holon for Mac](https://github.com/sunkencity999/holon/releases/download/desktop-v1.4.0/Holon-macOS.zip) | Extract the ZIP and open **Install Holon.command**. |
+| Windows | [Holon for Windows](https://github.com/sunkencity999/holon/releases/download/desktop-v1.4.0/Holon-Windows.zip) | Extract both files together and open **Install-Holon.cmd**. The deck runs inside your default WSL 2 Linux distribution. |
+| Linux | [Holon for Linux](https://github.com/sunkencity999/holon/releases/download/desktop-v1.4.0/Holon-Linux.sh) | Run `bash ~/Downloads/Holon-Linux.sh` in a terminal. |
 
 Start Docker with Compose and make sure Git, Python 3, curl and tar are available. Windows needs these tools inside WSL and Docker integration enabled for that distribution. Choose whether to enable desktop control during setup. Host control requires Node.js 18+ and separate OS permissions. To get answers, start a local model server or configure a provider in **Connections**.
 
 On a Windows machine that already runs PRE, Holon can also run without WSL or Docker: `app\windows\native\install.ps1` puts the dashboard on Windows itself. It has run on one machine so far; see [Holon on Windows without WSL](docs/WINDOWS-NATIVE.md).
 
-[Setup details and developer options](docs/DESKTOP.md#install-the-desktop-deck) · [Checksums](https://github.com/sunkencity999/holon/releases/download/desktop-v1.3.0/SHA256SUMS) · [Android app](android/README.md)
+[Setup details and developer options](docs/DESKTOP.md#install-the-desktop-deck) · [Checksums](https://github.com/sunkencity999/holon/releases/download/desktop-v1.4.0/SHA256SUMS) · [Android app](android/README.md)
 
 Already installed? Use `./holon update` from your checkout to preserve your settings and history.
 
@@ -224,7 +224,7 @@ It speaks the harness's WebSocket protocol directly. Replies stream as text; too
 
 ## On Android — the deck as an app
 
-**[Download Android 1.3.0](https://github.com/sunkencity999/holon/releases/download/android-v1.3.0/holon-deck-1.3.0.apk)** · [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.3.0/holon-deck-1.3.0-lite.apk) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/android-v1.3.0/SHA256SUMS-1.3.0) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/android-v1.3.0)
+**[Download Android 1.4.0](https://github.com/sunkencity999/holon/releases/download/android-v1.4.0/holon-deck-1.4.0.apk)** · [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.4.0/holon-deck-1.4.0-lite.apk) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/android-v1.4.0/SHA256SUMS-1.4.0) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/android-v1.4.0)
 
 Choose the full APK for ARM64 phones or Lite for other processors. Save any unsent draft before upgrading. Open the APK and choose **Update** to keep your data. If Android reports a signing conflict, keep the installed app and use an update from the same signer.
 

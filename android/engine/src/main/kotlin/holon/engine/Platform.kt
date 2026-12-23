@@ -50,6 +50,7 @@ interface Platform {
     fun unlocked(): Boolean = true
     fun scheduleHeartbeat(enabled: Boolean) {}
     fun heartbeatReady() {}
+    fun systemHealth(): JsonObject = json()
     fun memoryPressure(): Boolean = false
     fun batteryPercent(): Int? = null
     fun overheating(): Boolean = false
