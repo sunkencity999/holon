@@ -178,12 +178,16 @@ $Help = @{
         '  -NoRestart     leave PRE stopped after the swap',
         '',
         'The copy that was replaced is kept beside it as pre.old.')
-    'companion' = @('holon companion [--install]',
+    'companion' = @('holon companion [--install | --remove]',
         'Start the companion: the floating panel for controlling one window and for',
-        'the saved-chart routine. Its files are staged in %LOCALAPPDATA%\Holon\companion',
-        'and its packages installed when the checkout''s lockfile changed.',
+        'the saved-chart routine. It is optional and not installed until this is',
+        'run: its files are then staged in %LOCALAPPDATA%\Holon\companion and its',
+        'packages installed (about 360 MB), and again when the checkout''s lockfile',
+        'changed.',
         '',
         '  --install      stage and install only; open nothing',
+        '  --remove       take it away: its staged copy and its Start menu icon.',
+        '                 The doctor and holon update then leave it alone.',
         '',
         'Keys: Ctrl+Shift+Space brings the panel to the pointer; F13 opens the saved',
         'routine; F14 or Ctrl+Shift+Escape pauses desktop actions (holon resume).',
@@ -889,13 +893,19 @@ function Invoke-Doctor {
             }
         }
     } else {
-        Row '-' 'companion' 'not installed (holon companion --install)'
+        Row '-' 'companion' 'not installed: optional (holon companion installs it on first use)'
     }
 
     # -- desktop latch, memory
     if ((Get-GateState) -eq 'paused') { Note 'desktop' 'desktop actions are paused. holon resume re-arms them (the doctor never does)' } else { Good 'desktop' 'desktop actions are armed' }
     $free = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)
-    if ($free -lt 1.5) { Note 'memory' "$free GB free: close the companion or stop the ears when they are not in use" }
+    if ($free -lt 1.5) {
+        # Only what is actually running here is worth naming.
+        $heavy = @()
+        if (@(Get-CimInstance Win32_Process -Filter "Name='electron.exe'" | Where-Object { $_.ExecutablePath -like "$CompanionDir\*" }).Count) { $heavy += 'close the companion' }
+        if ($hasVoice -and (Get-Listener $ears.Port).Count) { $heavy += 'stop the ears when they are not in use (holon ears off)' }
+        Note 'memory' ("$free GB free" + $(if ($heavy.Count) { ': ' + ($heavy -join ', or ') } else { '' }))
+    }
 
     # -- the mind: the deck client's own doctor
     $mindWrong = $false
@@ -1017,6 +1027,17 @@ switch ($Command) {
     'companion' {
         #   holon companion            start the panel
         #   holon companion --install  stage and install only
+        #   holon companion --remove   take the staged copy and the icon away
+        if ($Rest -contains '--remove') {
+            if (@(Get-CimInstance Win32_Process -Filter "Name='electron.exe'" | Where-Object { $_.ExecutablePath -like "$CompanionDir\*" }).Count) {
+                Stop-With 'the companion is open: close its panel, then run this again.'
+            }
+            if (Test-Path -LiteralPath $CompanionDir) { Remove-Item -LiteralPath $CompanionDir -Recurse -Force }
+            $icon = Join-Path ([Environment]::GetFolderPath('Programs')) 'Holon Companion.lnk'
+            if (Test-Path -LiteralPath $icon) { Remove-Item -LiteralPath $icon -Force }
+            Say 'the companion is removed. (holon companion installs it again.)'
+            exit 0
+        }
         $exe = Install-Companion
         if ($Rest -contains '--install') { Say "the companion is installed in $CompanionDir"; exit 0 }
         Push-Location $CompanionDir

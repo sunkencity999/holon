@@ -18,7 +18,7 @@ In Windows PowerShell, from the checkout:
 powershell -ExecutionPolicy Bypass -File app\windows\native\install.ps1
 ```
 
-It writes the `holon` command (`%USERPROFILE%\.local\bin\holon.cmd`, added to your `PATH`), the Start menu entries **Holon** and **Holon Companion**, and a login entry that starts PRE. Then it runs `holon doctor --fix`, which does the rest. `-Plan` says what would be written and writes nothing; `-Remove` takes the command, the icons and its own login entry away.
+It writes the `holon` command (`%USERPROFILE%\.local\bin\holon.cmd`, added to your `PATH`), the Start menu entry **Holon**, and a login entry that starts PRE. Then it runs `holon doctor --fix`, which does the rest. The companion (the floating panel for window control) is optional and left out unless asked for: `install.ps1 -Companion` adds its Start menu entry and installs it (about 360 MB), `holon companion` installs it on first use, and `holon companion --remove` takes it away again. `-Plan` says what would be written and writes nothing; `-Remove` takes the command, the icons and its own login entry away.
 
 ## What runs where
 

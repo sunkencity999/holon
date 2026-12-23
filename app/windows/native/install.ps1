@@ -13,6 +13,11 @@
 #                               also give the deck ears: local speech
 #                               recognition (holon ears; about 350 MB with the
 #                               default model, base.en)
+#   install.ps1 -Companion      also the companion (the floating panel for
+#                               window control): its Start menu icon, and its
+#                               packages (about 360 MB). Off unless asked for;
+#                               a companion that is already installed keeps
+#                               its icon. holon companion --remove takes it away.
 #   install.ps1 -Remove         take the command, the icons and the login entry
 #                               away (the staged PRE and its data are left)
 #   install.ps1 -Plan           say what would be written, and write nothing
@@ -20,7 +25,8 @@
 #
 # What it writes:
 #   %USERPROFILE%\.local\bin\holon.cmd     runs holon.ps1, beside this file
-#   Start menu > Holon, Holon Companion    the deck's window; the companion
+#   Start menu > Holon                     the deck's window
+#   Start menu > Holon Companion           only with the companion (-Companion)
 #   Startup > PRE-Server.vbs               the staged PRE and its tray icon, at
 #                                          login (left alone if there is one)
 #   the user's PATH                        gains %USERPROFILE%\.local\bin
@@ -38,6 +44,7 @@ param(
     [switch]$Plan,
     [switch]$Ears,
     [string]$EarsModel = '',
+    [switch]$Companion,
     [string]$BinDir = '',
     [string]$StartMenuDir = '',
     [string]$StartupDir = ''
@@ -61,15 +68,18 @@ if (-not $StartMenuDir) { $StartMenuDir = [Environment]::GetFolderPath('Programs
 if (-not $StartupDir) { $StartupDir = [Environment]::GetFolderPath('Startup') }
 $Cmd = Join-Path $BinDir 'holon.cmd'
 $Login = Join-Path $StartupDir 'PRE-Server.vbs'
-$Shortcuts = @(
-    @{ Name = 'Holon'; Words = ''; Says = 'Open the deck' },
-    @{ Name = 'Holon Companion'; Words = ' companion'; Says = 'The deck''s companion: window controls and Stop' }
-)
+# The companion is for those who ask for it: with -Companion, or where it is
+# already installed. Otherwise its icon is not placed, and one this installer
+# placed before is taken away.
+$WithCompanion = [bool]$Companion -or (Test-Path -LiteralPath (Join-Path $DeckHome 'companion\main.cjs'))
+$CompanionIcon = @{ Name = 'Holon Companion'; Words = ' companion'; Says = 'The deck''s companion: window controls and Stop' }
+$AllShortcuts = @(@{ Name = 'Holon'; Words = ''; Says = 'Open the deck' }, $CompanionIcon)
+$Shortcuts = @($AllShortcuts | Where-Object { $WithCompanion -or $_.Name -ne $CompanionIcon.Name })
 
 if (-not (Test-Path -LiteralPath $Launcher)) { Stop-With "holon.ps1 is not beside this file ($PSScriptRoot)." }
 
 if ($Remove) {
-    $gone = @($Cmd) + @($Shortcuts | ForEach-Object { Join-Path $StartMenuDir ($_.Name + '.lnk') })
+    $gone = @($Cmd) + @($AllShortcuts | ForEach-Object { Join-Path $StartMenuDir ($_.Name + '.lnk') })
     # The login entry is PRE's as much as holon's: only one that starts the staged PRE is ours to take.
     if ((Test-Path -LiteralPath $Login) -and ([System.IO.File]::ReadAllText($Login)).Contains($StageWeb)) { $gone += $Login }
     foreach ($file in $gone) {
@@ -99,6 +109,7 @@ if ($Plan) {
     Write-Host ('PLAN missing=' + $(if ($missing.Count) { $missing -join ',' } else { 'nothing' }) + ' pre=' + $(if ($havePre) { $PreSrc } else { 'none' }))
     Write-Host ('PLAN doctor=' + $(if ($NoDoctor) { 'no' } else { 'yes' }))
     Write-Host ('PLAN ears=' + $(if ($Ears -and -not $NoDoctor) { $(if ($EarsModel) { $EarsModel } else { 'base.en' }) } else { 'no' }))
+    Write-Host ('PLAN companion=' + $(if ($Companion) { 'yes' } elseif ($WithCompanion) { 'kept (already installed)' } else { 'no' }))
     exit 0
 }
 
@@ -134,7 +145,12 @@ foreach ($s in $Shortcuts) {
     if (Test-Path -LiteralPath $Icon) { $lnk.IconLocation = "$Icon,0" }
     $lnk.Save()
 }
-Say 'Start menu: Holon, Holon Companion'
+if (-not $WithCompanion) {
+    # An icon from an earlier install, for a companion that is not here: ours to take.
+    $old = Join-Path $StartMenuDir ($CompanionIcon.Name + '.lnk')
+    if ((Test-Path -LiteralPath $old) -and $shell.CreateShortcut($old).Arguments.Contains('holon.ps1')) { Remove-Item -LiteralPath $old -Force }
+}
+Say ('Start menu: ' + (($Shortcuts | ForEach-Object { $_.Name }) -join ', ') + $(if (-not $WithCompanion) { '  (the companion is not installed: install.ps1 -Companion, or holon companion)' } else { '' }))
 
 # ---- PRE at login ----
 # The staged PRE, with its tray icon. An entry that is already there may carry
@@ -162,6 +178,10 @@ if ($code -eq 0 -and $Ears) {
     $words = @('ears'); if ($EarsModel) { $words += $EarsModel }
     & $PowerShellExe -NoProfile -ExecutionPolicy Bypass -File $Launcher @words
     if ($LASTEXITCODE -ne 0) { Say 'the ears could not be set up (above). The deck works without them; holon ears tries again.' }
+}
+if ($code -eq 0 -and $Companion) {
+    & $PowerShellExe -NoProfile -ExecutionPolicy Bypass -File $Launcher companion --install
+    if ($LASTEXITCODE -ne 0) { Say 'the companion could not be installed (above). The deck works without it; holon companion tries again.' }
 }
 if ($code -eq 0) { Say 'holon is installed. Open it from the Start menu, or type holon in a new window.' }
 else { Say 'holon is in place, and the doctor found something it could not repair (above).' }

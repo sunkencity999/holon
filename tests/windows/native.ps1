@@ -76,7 +76,9 @@ Check 'the speech server and its requirements are in the checkout' ((Test-Path -
     $pre = Join-Path $tmp 'pre'
     New-Item -ItemType Directory -Force -Path (Join-Path $pre '.git') | Out-Null
     $env:PRE_SRC = $pre
-    $said = Invoke-Script $installer (@('-NoDoctor') + $folders)
+    $said = Invoke-Script $installer (@('-Plan', '-Companion') + $folders)
+    Check 'install -Plan -Companion says so' ($script:Exit -eq 0 -and $said -match 'PLAN companion=yes' -and $said -match 'Holon Companion\.lnk') $said
+    $said = Invoke-Script $installer (@('-NoDoctor', '-Companion') + $folders)
     Check 'install -NoDoctor goes through' ($script:Exit -eq 0) $said
     $cmd = Join-Path $bin 'holon.cmd'
     Check 'the holon command names the launcher' ((Test-Path -LiteralPath $cmd) -and ([System.IO.File]::ReadAllText($cmd)).Contains($launcher))
@@ -98,6 +100,13 @@ Check 'the speech server and its requirements are in the checkout' ((Test-Path -
     Set-Content -LiteralPath $login -Value 'kept' -Encoding ASCII
     $said = Invoke-Script $installer (@('-NoDoctor') + $folders)
     Check 'a login entry that is already there is left alone' ((Get-Content -LiteralPath $login -Raw).Trim() -eq 'kept') $said
+    # Without -Companion the companion's icon is not placed, and one from an
+    # earlier install goes - unless this machine has the companion installed.
+    if (-not (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Holon\companion\main.cjs'))) {
+        $said = Invoke-Script $installer (@('-NoDoctor') + $folders)
+        Check 'without -Companion its icon is taken away and the deck''s stays' ((Test-Path -LiteralPath (Join-Path $menu 'Holon.lnk')) -and -not (Test-Path -LiteralPath (Join-Path $menu 'Holon Companion.lnk'))) $said
+        $said = Invoke-Script $installer (@('-NoDoctor', '-Companion') + $folders)
+    }
     $said = Invoke-Script $installer (@('-Remove') + $folders)
     Check 'install -Remove takes the command and the icons away' ($script:Exit -eq 0 -and -not (Test-Path -LiteralPath $cmd) -and @(Get-ChildItem -LiteralPath $menu -Filter '*.lnk').Count -eq 0) $said
     Check 'and leaves a login entry that is not its own' (Test-Path -LiteralPath $login)
