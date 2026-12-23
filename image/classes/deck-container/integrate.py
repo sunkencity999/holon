@@ -171,6 +171,10 @@ const deck = require('../holon-self.cjs');"""),
     # Ollama accepts images directly. Translate only transient camera and
     # screenshot frames for the other providers. Previews never enter this path.
     "src/ollama.js": [
+        ("function _streamChatOpenAI({ messages, tools, maxTokens = 8192, onToken, signal, provider })",
+         "function _streamChatOpenAI({ messages, tools, maxTokens = 8192, onToken, signal, provider, responseFormat })"),
+        ("      messages: normalizedMessages,", """      messages: normalizedMessages,
+      ...(responseFormat ? { response_format: responseFormat } : {}),"""),
         # All four HTTP clients share a turn signal across tool calls.
         ("""      signal.addEventListener('abort', () => {
         aborted = true;

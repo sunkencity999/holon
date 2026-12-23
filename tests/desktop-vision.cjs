@@ -184,6 +184,26 @@ server.listen(0,'127.0.0.1',async () => {
     assert.match(JSON.parse(requests[7].messages.at(-1).content).text,/holon ambient dashboard/);
     const history = JSON.stringify(getSessionMessages(session));
     assert(!history.includes(png) && !history.includes(preview));
+    // A bounded, structured review must not change chat or include tools.
+    const curiosity=load('holon-curiosity.cjs');
+    for (const model of ['acme/Qwen4-test','other-model']) {
+      const base_url='http://127.0.0.1:'+server.address().port+'/v1';
+      const start=requests.length;
+      await runWithProviderOverride({type:'openai',model,base_url,max_tokens:512},async()=>{
+        const result=await curiosity.scan({at:1,notes:'assistant: An unverified claim.',
+          signal:new AbortController().signal,get:async()=>{throw Error('offline');}});
+        assert.equal(result.status,'unavailable'); // "Finished" is invalid JSON
+        await load('src/ollama').streamChat({messages:[{role:'user',content:'Hello'}],onToken:()=>{}});
+      });
+      // The previous fixture may also finish its own reflections asynchronously.
+      const calls=requests.slice(start).filter(r=>r.model===model);
+      assert.equal(calls.length,2);
+      const [reading,chat]=calls;
+      assert.equal(reading.max_tokens,512);
+      assert.equal(reading.tools,undefined);
+      assert.deepEqual(reading.response_format,model==='other-model'?undefined:load('holon-curiosity.json').format);
+      assert.equal(chat.response_format,undefined);
+    }
     console.log('Holon identity, inspection, desktop tools, speech status, preview isolation and model image passed');
     finish();
   } catch (err) { finish(err); }

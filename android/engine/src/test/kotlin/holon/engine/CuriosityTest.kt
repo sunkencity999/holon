@@ -5,6 +5,30 @@ import kotlinx.serialization.json.JsonObject
 import kotlin.test.*
 
 class CuriosityTest {
+    @Test fun structuredReadingKeepsCapsAndLeavesOtherRequestsAlone() {
+        DeskFor("reading").use { desk ->
+            FakeServer().use { fake ->
+                val engine=Engine(desk.platform)
+                try {
+                    val path="/v1/chat/completions"
+                    val answer="""{"items":[],"watch":[]}"""
+                    fake.say(path,Answer(Openai.words(answer)))
+                    for(model in listOf("acme/Qwen3.8","other")){
+                        engine.config.mind=MindConfig("openai",fake.url+"/v1",model,maxTokens=512)
+                        assertEquals(answer,engine.draft(Curiosity.prompt,"{}",Abort(),4096,Curiosity.format))
+                        val request=fake.posts(path).last().json!!
+                        assertEquals(512,request["max_tokens"].int())
+                        assertNull(request["tools"])
+                        assertEquals(if(model=="other")null else Curiosity.format,request["response_format"])
+                        engine.draft("Short draft","Example",Abort())
+                        assertNull(fake.posts(path).last().json!!["response_format"])
+                    }
+                    assertEquals(4,fake.posts(path).size)
+                } finally { engine.stop() }
+            }
+        }
+    }
+
     @Test fun evidenceAndContinuity() {
         var time=1L
         var response=""

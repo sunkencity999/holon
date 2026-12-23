@@ -83,14 +83,15 @@ class ToolSpec(val name: String, val description: String, val parameters: JsonOb
 object Minds {
     /** Ask the mind for its next answer. Blocks until it is complete, stopped, or failed ([MindError]). */
     fun ask(cfg: MindConfig, key: String?, system: String, messages: List<Msg>, tools: List<ToolSpec>,
-            sink: Sink, abort: Abort, baseOverride: String? = null): Turn {
+            sink: Sink, abort: Abort, baseOverride: String? = null, responseFormat: JsonObject? = null): Turn {
         if (!cfg.configured && baseOverride == null) throw MindError("no mind is wired — choose one on the connections page")
         val history = sound(messages)
         try {
             return when (cfg.type) {
                 "anthropic" -> anthropic(cfg, key, system, history, tools, sink, abort)
-                "ollama" -> ollama(cfg, key, system, history, tools, sink, abort)
-                else -> openai(cfg, key, system, history, tools, sink, abort, baseOverride)
+                "ollama" -> ollama(cfg, key, system, history, tools, sink, abort, responseFormat != null)
+                else -> openai(cfg, key, system, history, tools, sink, abort, baseOverride,
+                    responseFormat = responseFormat?.takeUnless { cfg.type == "azure" })
             }
         } catch (e: HttpError) {
             throw MindError(e.message ?: "the mind did not answer", overflow(e.message ?: ""))
@@ -165,10 +166,12 @@ object Minds {
     }
 
     private fun openai(cfg: MindConfig, key: String?, system: String, messages: List<Msg>, tools: List<ToolSpec>,
-                       sink: Sink, abort: Abort, baseOverride: String?, usage: Boolean = true): Turn {
+                       sink: Sink, abort: Abort, baseOverride: String?, usage: Boolean = true,
+                       responseFormat: JsonObject? = null): Turn {
         val body = json(
             "model" to cfg.model, "messages" to openaiMessages(system, messages), "stream" to true,
             "stream_options" to (if (usage) json("include_usage" to true) else Skip),
+            "response_format" to (responseFormat ?: Skip),
             "tools" to (if (tools.isEmpty()) Skip else openaiTools(tools)),
             "max_tokens" to (cfg.maxTokens ?: Skip),
         )
@@ -204,7 +207,7 @@ object Minds {
             }
         } catch (e: HttpError) {
             // A server that does not know "stream_options" says so; everything else it is asked the same way.
-            if (usage && e.status == 400 && (e.message ?: "").contains("stream_options")) return openai(cfg, key, system, messages, tools, sink, abort, baseOverride, false)
+            if (usage && e.status == 400 && (e.message ?: "").contains("stream_options")) return openai(cfg, key, system, messages, tools, sink, abort, baseOverride, false, responseFormat)
             throw e
         }
         split.end()
@@ -230,7 +233,7 @@ object Minds {
 
     // ── Ollama's own ────────────────────────────────────────────────────
 
-    private fun ollama(cfg: MindConfig, key: String?, system: String, messages: List<Msg>, tools: List<ToolSpec>, sink: Sink, abort: Abort): Turn {
+    private fun ollama(cfg: MindConfig, key: String?, system: String, messages: List<Msg>, tools: List<ToolSpec>, sink: Sink, abort: Abort, direct: Boolean): Turn {
         val sent = ArrayList<JsonElement>()
         if (system.isNotBlank()) sent.add(json("role" to "system", "content" to system))
         for (m in messages) sent.add(when (m.role) {
@@ -243,6 +246,7 @@ object Minds {
         cfg.context?.let { options["num_ctx"] = it }
         cfg.maxTokens?.let { options["num_predict"] = it }
         val body = json("model" to cfg.model, "messages" to sent, "stream" to true,
+            "think" to (if (direct) false else Skip),
             "tools" to (if (tools.isEmpty()) Skip else openaiTools(tools)), "options" to (if (options.isEmpty()) Skip else options))
         val text = StringBuilder()
         val split = ThinkSplit(sink, text)

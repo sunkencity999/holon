@@ -11,6 +11,7 @@ internal object Curiosity {
     private val config by lazy { requireNotNull(parseJson(requireNotNull(PageFiles.text("holon-curiosity.json"))).obj()) }
     val feeds get() = requireNotNull(config["feeds"].obj())
     val prompt get() = config["instructions"].arr().orEmpty().joinToString("\n") { it.str().orEmpty() }
+    val format get() = requireNotNull(config["format"].obj())
 
     private fun digest(s:String):String {
         val norm=s.lowercase().replace(Regex("""[^\p{L}\p{N}]+""")," ").trim()

@@ -53,6 +53,8 @@ The starting sources are [National Declassification Center posts](https://declas
 
 A separate, tool-free request to the configured model can include public excerpts, approximate system specifications, short recent chat and memory excerpts, and selected prior observations. It can cost tokens. Private text never enters a public feed request. A finding needs a matching source excerpt. Interpretation can still be wrong. **Examine this** prepares an editable draft. If review fails, the panel shows incomplete coverage and retains previous findings. You can explicitly retry an incomplete reading once that day. The retry sends the excerpts again and can cost tokens. It does not repeat a completed review. The ordinary morning brief still has its local fallback.
 
+Curiosity requests up to 4,096 output tokens, subject to the configured limit. With a Qwen model on an OpenAI-compatible server, this reading requests structured JSON to help the answer fit. A server that rejects the schema can leave a reading incomplete. This setting applies only to the reading. Regular chat keeps its own settings.
+
 The deck keeps comparison fingerprints, tracked subjects with short supporting excerpts, and accepted findings across days. The panel shows the latest twelve findings. **What Holon follows → Stop and clear threads** erases this history and leaves hourly checks running. Turning off Heartbeat also clears this history. Backups and anything you copied remain separate. Devices maintain independent histories and can surface the same public development.
 
 ## Return to a project

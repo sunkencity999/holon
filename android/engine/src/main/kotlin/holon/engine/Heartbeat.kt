@@ -26,7 +26,7 @@ class Heartbeat(
     private val feed: (String,Abort)->String = Curiosity::get,
     private val judge: (String,Abort)->String = { input,abort ->
         require(engine.config.mind.configured)
-        engine.draft(Curiosity.prompt,input,abort,4096)
+        engine.draft(Curiosity.prompt,input,abort,4096,Curiosity.format)
     }
 ) {
     private val platform = engine.platform

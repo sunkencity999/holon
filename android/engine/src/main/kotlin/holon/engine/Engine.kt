@@ -33,7 +33,8 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
     private val briefs = Briefs(platform) { input, abort ->
         draft("You are Holon. Produce a text draft from this request only. No actions or tools are available.",input,abort)
     }
-    internal fun draft(system: String, input: String, abort: Abort, budget: Int = 1536): String {
+    internal fun draft(system: String, input: String, abort: Abort, budget: Int = 1536,
+                       format: JsonObject? = null): String {
         val current = config.mind
         val cfg = MindConfig(current.type, current.baseUrl, current.model, current.apiVersion,
             current.context, minOf(current.maxTokens ?: budget, budget))
@@ -42,7 +43,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
             listOf(Msg("user", input)), emptyList(), object : Sink {
                 override fun text(piece: String) {}
                 override fun thinking(piece: String) {}
-            }, abort, base)
+            }, abort, base, responseFormat = format?.takeIf { cfg.model.contains("qwen", ignoreCase = true) })
         if (budget>1536 && result.stop=="length") throw Refused("limit")
         return result.text
     }

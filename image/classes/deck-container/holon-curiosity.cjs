@@ -1,7 +1,7 @@
 'use strict';
 // A reading list, not a browsing agent. Only the built-in feeds ever leave
 // this process as web requests. Retrieval and model review are separate.
-const {feeds,threads,instructions}=require('./holon-curiosity.json');
+const {feeds,threads,instructions,format}=require('./holon-curiosity.json');
 const digest=s=>require('node:crypto').createHash('sha256').update(s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()).digest('hex').slice(0,24);
 const line=s=>String(s||'').slice(0,4000).replace(/<[^>]{0,600}>/g,' ').replace(/&(?:\w+|#\d+);/g,' ')
   .replace(/https?:\/\/\S+/gi,' ').replace(/\s+/g,' ').trim();
@@ -45,8 +45,12 @@ async function fetchFeed(source,signal){
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 async function infer(input,signal){
-  const r=await require('./src/ollama').streamChat({messages:[{role:'system',content:instructions.join('\n')},{role:'user',content:input}],
-    tools:[],think:false,maxTokens:4096,signal,onToken:()=>{}});
+  const model=require('./src/ollama'),provider=model.getActiveProvider();
+  // Some Qwen servers exhaust the entire answer budget before emitting JSON.
+  // Constrain only this request. Never re-send a rejected reading automatically.
+  const responseFormat=provider.type==='openai' && /qwen/i.test(provider.model) ? format : undefined;
+  const r=await model.streamChat({messages:[{role:'system',content:instructions.join('\n')},{role:'user',content:input}],
+    tools:[],think:false,responseFormat,maxTokens:4096,signal,onToken:()=>{}});
   if(r.truncated)throw Error('limit');
   return r.response;
 }
