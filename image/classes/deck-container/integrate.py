@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 
 # Holon's own files, placed beside PRE's server.js. The presence helpers are
 # one per system; each machine runs the one that is its own.
-ADDED = ("holon-jobs.cjs", "holon-studio.cjs", "holon-senses.cjs", "holon-self.cjs", "holon-gate.cjs", "holon-presence.cjs",
+ADDED = ("holon-jobs.cjs", "holon-studio.cjs", "holon-heartbeat.cjs", "holon-senses.cjs", "holon-self.cjs", "holon-gate.cjs", "holon-presence.cjs",
          "holon-presence.ps1", "holon-presence.jxa", "holon-presence.py")
 
 # Snapshot only these source files. Never enumerate a checkout, installed
@@ -65,6 +65,8 @@ EDITS = {
         # a browser origin would also extend WebSocket access unnecessarily.
         ("for (const o of ALLOWED_WS_ORIGINS) {", """if (process.env.HOLON_INTERNAL_HOST === 'harness') ALLOWED_HTTP_HOSTS.add('harness');
 for (const o of ALLOWED_WS_ORIGINS) {"""),
+        ("server.listen(PORT, HOST, async () => {", """server.listen(PORT, HOST, async () => {
+  require('./holon-heartbeat.cjs').start();"""),
         ("  const pendingConfirms = new Map();", """  const pendingConfirms = new Map();
   const holonJob = require('./holon-jobs.cjs').attach(ws, () => sessionId, {
     appendMessage, routeAndRespond, cwd: CWD, streamChat: require('./src/ollama').streamChat,
@@ -120,13 +122,14 @@ const deck = require('../holon-self.cjs');"""),
         # Route screen and camera requests like images. Explicit tier pins win.
         ("const hasImages = !!(lastUserMsg", r"""const hasImages = senses.screenRequest(userMessage) || !!(signal?.holon?.camera &&
     /\b(camera|webcam|look through (my|the) lens|what (can |do )?you see)\b/i.test(userMessage || '')) || !!(lastUserMsg"""),
-        ("cachedTools = buildToolDefs({ activeDomains });", """cachedTools = [...buildToolDefs({ activeDomains }), senses.statusTool, deck.tool];
+        ("cachedTools = buildToolDefs({ activeDomains });", """cachedTools = [...buildToolDefs({ activeDomains }), senses.statusTool, deck.tool, require('../holon-heartbeat.cjs').tool];
       if (signal?.holon?.camera) cachedTools = [...cachedTools, require('../holon-jobs.cjs').cameraTool];"""),
         ("const lastAllowedTurn = turn === turnLimit - 1;", """const photo = signal?.holon?.camera?.take();
     if (photo) messages.push(photo);
     const lastAllowedTurn = turn === turnLimit - 1;"""),
         ("'request_tools', 'computer', 'browser', 'screenshot',", "'request_tools', 'computer', 'browser', 'screenshot', 'camera',"),
         ("case 'system_info': return systemTool.systemInfo();", """case 'deck_status': return senses.status(desktop, true, 2000);
+    case 'deck_health': return JSON.stringify(await require('../holon-heartbeat.cjs').health());
     case 'deck_inspect': return deck.inspect(args, desktop, opts?.signal?.holon?.mode);
     case 'camera': return opts?.signal?.holon?.camera?.request() ?? 'Error: no Holon camera review window';
     case 'system_info': return systemTool.systemInfo();"""),

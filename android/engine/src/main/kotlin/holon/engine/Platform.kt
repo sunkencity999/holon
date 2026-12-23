@@ -48,6 +48,11 @@ interface Platform {
     fun supervised(): Boolean = true
     fun nativeControl(): Boolean = false
     fun unlocked(): Boolean = true
+    fun scheduleHeartbeat(enabled: Boolean) {}
+    fun heartbeatReady() {}
+    fun memoryPressure(): Boolean = false
+    fun batteryPercent(): Int? = null
+    fun overheating(): Boolean = false
 
     /** What the person has allowed, and what they could. Empty where nothing is asked. */
     fun permissions(): List<Permission> = emptyList()

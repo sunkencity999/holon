@@ -13,6 +13,9 @@ function handle(msg, session, send, api) {
     reply({error:'Select the conversation again.'}); return true;
   }
   try {
+    if (msg.action === 'heartbeat') {
+      reply({heartbeat:require('./holon-heartbeat.cjs').handle(msg)});return true;
+    }
     if (msg.action === 'recall') {
       const q = String(msg.query || '').trim().toLowerCase().slice(0,120);
       const notes = require('./src/memory').listForAPI()

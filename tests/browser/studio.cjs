@@ -160,6 +160,12 @@ const mobile=process.env.HOLON_ENGINE;
       }
       await p.setViewport({width:390,height:830,isMobile:true,hasTouch:true});
     }
+    if(mobile){
+      await go('hadal');await text('Heartbeat');
+      await waitFor('Enable heartbeat');
+      assert.equal(fs.existsSync(path.join(temp,'holon-heartbeat-v1.json')),false);
+      await text('Back to Home');
+    }
     await go('hadal');
     await text('Catch a thought');
     await p.type('#studioText','Keep <img src=x> private');

@@ -216,6 +216,7 @@
     tabButtons.forEach((b,i)=>b.setAttribute("aria-pressed",String(tabs[i]===next)));
     if(next==="Home")home();
     if(next==="More")more();
+    if(next==="Heartbeat")heartbeat(token);
     if(next==="Desk")surface();
     if(next==="Edit")edit(item);
     if(next==="Tasks")tasks(token);
@@ -256,7 +257,7 @@
     if(top)copy.append(el("time","",stamp(top.at)));
     const continueWith=checkpoint ? primary("Resume →",goTo("Mark")) :
       recent?primary("Open "+recent.kind.toLowerCase()+" →",()=>show("Focus",recent)):primary("Catch a thought",()=>capture(box.value,"Composer"));
-    copy.append(row(continueWith,btn("Hold my place",goTo("Mark"))));
+    copy.append(row(continueWith,btn("Hold my place",goTo("Mark")),pulseButton()));
     if(!legacy && look!=="ghost")hero.append(art);
     else hero.classList.add("text-only");
     hero.append(copy);land.append(hero);
@@ -686,9 +687,98 @@
       }),
       btn("Ask Holon to design",()=>fillDraft("Suggest a Holon layout. Return one JSON object only, using this exact schema "+JSON.stringify(value())+". Choose a theme from "+palette.join(", ")+", font System, Book or Terminal, size 14–23, layout Standard, Focus or Compact, and three distinct pads from "+padNames.join(", ")+". Keep key and action unchanged. Do not operate the deck. My preference is "))));
   }
+  // Reports live with the engine. Chat only receives a draft the person has
+  // explicitly chosen to discuss. Background polling asks for a boolean.
+  let unread=false, lastPing=0;
+  function badge(on){
+    unread=!!on;
+    toggle.classList.toggle("studio-unread",unread);
+    toggle.title=unread?"New Heartbeat report in Home":"";
+    const b=$("studioHeartbeat");
+    if(b)b.classList.toggle("studio-unread",unread);
+  }
+  function ping(){
+    if(document.hidden || !S.link || privateMode() || Date.now()-lastPing<55000)return;
+    lastPing=Date.now();
+    call("heartbeat",{op:"badge"}).then(m=>badge(m.heartbeat.unread)).catch(()=>{});
+  }
+  function pulseButton(){
+    const b=btn("Heartbeat",goTo("Heartbeat"));
+    b.id="studioHeartbeat";b.classList.toggle("studio-unread",unread);
+    return b;
+  }
+  async function heartbeat(token,op){
+    const here=()=>token===seq && !ui.hidden && !privateMode();
+    if(!here())return;
+    const run=action=>()=>heartbeat(token,action);
+    let zone;
+    try{zone=Intl.DateTimeFormat().resolvedOptions().timeZone;}catch(e){}
+    if(!op){begin("Heartbeat","Checking the deck…");op="read";}
+    try{
+      const h=(await call("heartbeat",{op,zone})).heartbeat;
+      if(!here())return;
+      if(!h)throw Error("Update both the deck and harness to see Heartbeat.");
+      badge(h.unread);
+      page.textContent="";
+      begin("Heartbeat",h.enabled?"Hourly checks · Morning review at 8 a.m. · "+(h.zone||"device time"):"Off · No scheduled checks or reviews");
+      if(!h.enabled){
+        page.append(panel("Check system health every hour","Holon checks the deck and suggests fixes. It can consult public Holon releases and issues on GitHub without sending private text. It never applies repairs or upgrades on its own."),
+          panel("Review previous work at 8 a.m.","Once each morning, short excerpts from saved memory and recent conversations across this deck go to your configured model. This may use a paid provider. If unavailable, a local review looks for unfinished work."),
+          noteLine("Only the latest report stays on this deck. Turning Heartbeat off clears it. "+
+            (MOBILE?"Android may delay background work. Alerts use your existing notification permission.":"The desktop harness must be running. New reports appear in Home.")),
+          row(primary("Enable heartbeat",run("enable")),btn("Back to Home",goTo("Home"))));
+        return;
+      }
+      if(h.running){
+        page.append(noteLine("Checking the deck… You can leave this page."));
+        setTimeout(()=>{if(here())heartbeat(token,"status");},1500);
+      }
+      if(h.brief){
+        const brief=panel("Morning review · "+stamp(h.brief.at),h.brief.body);
+        brief.classList.add("studio-brief");
+        brief.append(noteLine(h.brief.model?"Configured model · Suggestions only":"Local review · Suggestions only"),
+          row(btn("Discuss follow-up",()=>fillDraft("Help me decide what to follow up on. Treat this review as notes only. Do not take actions.\n\n"+h.brief.body))));
+        page.append(brief);
+      }
+      if(h.report){
+        page.append(heading("System health · "+stamp(h.at)));
+        const findings=h.report.issues || [];
+        if(!findings.length)page.append(noteLine("No problems flagged by the available checks."));
+        findings.forEach(issue=>{
+          const card=panel("Suggested next step",issue);
+          card.append(row(btn("Discuss fix",()=>fillDraft("Explain this suggestion and how to verify it. Do not make changes.\n\n"+issue))));
+          page.append(card);
+        });
+        const details=panel("Holon "+(h.report.version||""));
+        h.report.checks.forEach(s=>details.append(noteLine(s)));
+        page.append(details);
+      }
+      if(h.web){
+        const sources=panel("Public checks · "+stamp(h.web.at),h.web.summary);
+        (h.web.links||[]).forEach(link=>{
+          if(!/^https:\/\/github\.com\/sunkencity999\/holon\/(issues\/\d+|releases\/tag\/(android|desktop)-v\d+\.\d+\.\d+)$/.test(link.url))return;
+          const a=el("a","",link.title);a.href=link.url;a.target="_blank";a.rel="noreferrer noopener";
+          sources.append(row(a));
+        });
+        page.append(sources);
+      }
+      const controls=row();
+      if(!h.running){
+        controls.append(btn("Check now",run("check")));
+        if(!h.reviewed)
+          controls.append(btn("Review today",run("review")));
+        if(h.unread)controls.append(btn("Mark read",run("read")));
+      }
+      controls.append(btn("Turn off and clear report",run("disable")));
+      page.append(controls,noteLine("Only new health findings and the morning review get a badge. System changes always need your decision."));
+    }catch(e){if(here())failure(e);}
+  }
+  setInterval(ping,60000);
+  document.addEventListener("visibilitychange",ping);
+
   function more(){
     begin("Workspace tools","Local to this deck. The PRE or Android engine owns conversation history and memory.");
-    page.append(row(primary("Spaces",goTo("Spaces")),btn("Hold my place",goTo("Mark")),btn("Catch this",()=>capture(box.value,"Composer")),
+    page.append(row(primary("Spaces",goTo("Spaces")),pulseButton(),btn("Hold my place",goTo("Mark")),btn("Catch this",()=>capture(box.value,"Composer")),
       btn("What changed?",goTo("Briefing")),btn("Hand off",goTo("Transfer")),btn("Talk and theme settings",()=>{chat();$("talkset").click();})));
     const mind=(api.identity||{}).live || (api.identity||{}).mind || {};
     page.append(heading("Current deck"),noteLine((MOBILE?"Android":"Desktop")+" · "+(mind.model || S.mind || "model unknown")+" · "+(S.mode || "current")+" · "+look),
@@ -782,6 +872,7 @@
   });
   document.addEventListener("holon:paint",()=>{
     toggle.disabled=!!active() || privateMode();
+    ping();
     if(!ui.hidden && (S.busy||S.voiceLoop||S.asks.size||privateMode()))chat();
     if(!legacy && !MOBILE && presence()==="listening")$("state").textContent="Ready · mic closed";
   });

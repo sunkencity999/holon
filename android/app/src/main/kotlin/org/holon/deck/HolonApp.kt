@@ -72,6 +72,7 @@ object Holon {
             })
             made = engine
             ready.countDown()
+            engine.heartbeat.start()
         }
     }
 

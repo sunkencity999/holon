@@ -56,7 +56,7 @@ const server = http.createServer((req,res) => {
     const call = [
       ['deck_status',{}], ['computer',{action:'see'}], ['computer',{action:'screenshot'}], ['deck_status',{}],
       ['deck_inspect',{}], ['deck_inspect',{component:'dashboard',search:'def voice_status'}],
-      ['deck_inspect',{file:'holon/image/classes/deck-container/ambient/server.py',start:1}]
+      ['deck_inspect',{file:'holon/image/classes/deck-container/ambient/server.py',start:1}], ['deck_health',{}]
     ][requests.length - 1];
     const delta = call ? {tool_calls:[{index:0, id:'t_'+requests.length, type:'function',
       function:{name:call[0],arguments:JSON.stringify(call[1])}}]} : {content:'Finished'};
@@ -112,13 +112,17 @@ server.listen(0,'127.0.0.1',async () => {
         }});
       dispatch({type:'holon_start',id:job,mode:'pre',preview:true,content:'Can you see my display? Look into yourself.'});
     });
-    assert.equal(requests.length,8);
+    assert.equal(requests.length,9);
+    const health = JSON.parse(requests[8].messages.at(-1).content);
+    assert(health.checks.some(s=>s.includes('Speech')));
+    assert(health.checks.some(s=>s.includes('storage')));
+    assert.equal(health.brief,undefined);
     // The previous calls should no longer hold cancellation listeners.
     assert(getEventListeners(turnSignal,'abort').length <= 2);
     assert.deepEqual(operations,[['computer','see'],['computer','screenshot']]);
     const names = requests[0].tools.map(t=>t.function.name);
     assert(names.includes('computer') && names.includes('deck_status'));
-    assert(names.includes('deck_inspect'));
+    assert(names.includes('deck_inspect') && names.includes('deck_health'));
     const prompt = requests[0].messages[0].content;
     assert.match(prompt,/^You are Holon/);
     assert.doesNotMatch(prompt,/You are PRE \(Personal Reasoning Engine\)|All data stays on this machine|NO per-token cost|via a remote/);

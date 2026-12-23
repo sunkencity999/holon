@@ -4,6 +4,8 @@
 
     <!-- The mind, the web, and the deck's own page (served to itself on 127.0.0.1). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Only JobScheduler restores an explicitly enabled hourly job. No boot receiver. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- A turn, a model on this device or a model being fetched goes on while the deck is not on screen. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -135,6 +137,7 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+        <service android:name=".HeartbeatJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".DeckAnswers" android:exported="false" />
 
         <service android:name=".VoiceService" android:exported="false" android:stopWithTask="true"

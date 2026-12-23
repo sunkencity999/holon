@@ -27,6 +27,17 @@ On Android phones in **Yako** or **Yako II**, swipe vertically through a long re
 
 Yako, Yako II and Plain open in Chat. The other looks open on Home when idle with an empty composer. You can switch between Chat and Home without changing the conversation. Active turns and approvals bring Chat forward. The full dashboard is shared by desktop and Android. Older Android devices using the basic page keep their lightweight chat view.
 
+## Heartbeat
+
+Open **Home → Heartbeat** on the full dashboard. **Enable heartbeat** opts in for this deck, across its workspaces. The **deck_health** tool is available on demand even when scheduling is off. Ask “Check the health of this deck.” The tool reports live checks and suggested fixes. It cannot turn on a schedule, read a morning brief or perform repairs.
+
+- **Every hour**, Holon checks the deck’s storage, memory pressure and configured model where a passive probe is available. Desktop checks dashboard speech and control availability. Android includes battery, thermal warnings and permission status. In a desktop container, storage and memory describe the runtime. A permission that you deliberately left off can remain off.
+- **At 8 a.m.**, Holon reviews up to ten recently modified memories and short excerpts from up to five conversations updated in the last seven days. At most 8,000 characters go to the configured model, which may be remote or metered. The review excludes tool results and has no tools. Filtering catches common key formats but cannot guarantee removal of sensitive information. Leave Heartbeat off if this processing is unsuitable. If inference fails, a local review looks for unfinished work. **Review today** uses that day’s single review slot.
+- **Before reporting**, Holon checks public GitHub releases and, when there are symptoms, recent open issues. Requests use fixed public URLs. It matches symptoms locally, never places private text in web queries and labels possible matches. Results are cached for a day and refreshed when symptoms change. A failed public check is shown in the report.
+- **When something needs attention**, a dot appears on Home and Heartbeat. Android also uses a generic notification if permitted. Repeated identical findings stay in the report without repeated alerts. **Discuss fix** and **Discuss follow-up** prepare drafts. Review and send them yourself. The schedule never installs an update, runs a repair or controls another app.
+
+The desktop harness must be running, even when the window is closed. The desktop saves the time zone of the browser that enables Heartbeat. Android follows device time and uses a persistent, inexact system job. Sleep, power management, force-stop or an offline deck can delay checks. A missed review can run later that morning before noon. The latest report replaces its predecessor and is separate from saved memory and conversations. **Turn off and clear report** cancels the schedule and clears that report. It does not delete any conversation, backup or copy you made.
+
 ## Return to a project
 
 - **Switch space** names the current conversation or starts a separate one. Each space has its own sheets, decision list and checkpoint. Choose a return look and optionally narrow the tool policy to text only or step review. Spaces share the same engine, configured connections and long-term memory. They are organizational boundaries.

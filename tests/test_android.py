@@ -539,7 +539,7 @@ class WhatTheAppAsksOfADevice(unittest.TestCase):
     def test_its_permissions_are_these_and_no_others(self):
         asked = sorted(p.get(NS + "name") for p in self.manifest.findall("uses-permission"))
         self.assertEqual(asked, sorted([
-            "android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE",
+            "android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE", "android.permission.RECEIVE_BOOT_COMPLETED",
             "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
             "android.permission.POST_NOTIFICATIONS", "android.permission.WAKE_LOCK",
             "android.permission.FOREGROUND_SERVICE_MICROPHONE", "android.permission.CAMERA", "android.permission.RECORD_AUDIO", "android.permission.MODIFY_AUDIO_SETTINGS",
@@ -566,7 +566,7 @@ class WhatTheAppAsksOfADevice(unittest.TestCase):
                       "PROCESS_OUTGOING_CALLS", "FOREGROUND_SERVICE_CAMERA", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE",
                       "MANAGE_EXTERNAL_STORAGE", "READ_MEDIA_", "SYSTEM_ALERT_WINDOW", "REQUEST_INSTALL_PACKAGES",
                       "REQUEST_DELETE_PACKAGES", "ACCESS_BACKGROUND_LOCATION", "QUERY_ALL_PACKAGES", "WRITE_SETTINGS",
-                      "WRITE_SECURE_SETTINGS", "BIND_DEVICE_ADMIN", "RECEIVE_BOOT_COMPLETED", "PACKAGE_USAGE_STATS",
+                      "WRITE_SECURE_SETTINGS", "BIND_DEVICE_ADMIN", "PACKAGE_USAGE_STATS",
                       "sharedUserId", "isAccessibilityTool"):
             self.assertNotIn(never, text)
 
@@ -576,6 +576,7 @@ class WhatTheAppAsksOfADevice(unittest.TestCase):
         self.assertEqual(open_to_others, [".MainActivity", ".DeckHands", ".DeckNotices", ".DeckTile"])
         # The services are open to Android alone: each names a permission only the system holds.
         guards = {n.get(NS + "name"): n.get(NS + "permission") for n in self.app.findall("service")}
+        self.assertEqual(guards[".HeartbeatJob"], "android.permission.BIND_JOB_SERVICE")
         self.assertEqual(guards[".DeckTile"], "android.permission.BIND_QUICK_SETTINGS_TILE")
         self.assertEqual(guards[".DeckHands"], "android.permission.BIND_ACCESSIBILITY_SERVICE")
         self.assertEqual(guards[".DeckNotices"], "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE")

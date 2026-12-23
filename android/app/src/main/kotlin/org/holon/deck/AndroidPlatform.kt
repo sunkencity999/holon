@@ -124,6 +124,18 @@ class AndroidPlatform(private val app: Application) : Platform {
     val local: LlamaMind? by lazy { if (Build.VERSION.SDK_INT >= 28) LlamaMind(app).takeIf { it.present } else null }
     override fun localMind(): LocalMind? = local
 
+    override fun scheduleHeartbeat(enabled: Boolean) = HeartbeatJob.schedule(app,enabled)
+    override fun heartbeatReady() {
+        DeckService.tell(app, 7721, "Holon · Heartbeat", "Open Home → Heartbeat to review your deck.")
+    }
+    override fun batteryPercent(): Int? = (app.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager)
+        .getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }
+    override fun overheating(): Boolean = Build.VERSION.SDK_INT>=29 &&
+        (app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).currentThermalStatus>=android.os.PowerManager.THERMAL_STATUS_SEVERE
+    override fun memoryPressure(): Boolean = ActivityManager.MemoryInfo().also {
+        (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it)
+    }.lowMemory
+
     override fun body(): JsonObject {
         val memory = ActivityManager.MemoryInfo().also { (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it) }
         return json(

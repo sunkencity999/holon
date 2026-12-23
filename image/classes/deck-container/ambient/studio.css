@@ -153,3 +153,10 @@ body.studio-open #yk .yk-comm .yk-head {display:none}
   body.studio-open #studio .studio-info {padding:.35rem}
   body.studio-open #studio .studio-nav button {min-height:32px}
 }
+#studioHeartbeat.studio-unread,#studioToggle.studio-unread {position:relative}
+#studioHeartbeat.studio-unread::after,#studioToggle.studio-unread::after {
+  content:"";position:absolute;right:3px;top:3px;width:7px;height:7px;border-radius:50%;
+  background:var(--ask);box-shadow:0 0 0 1px var(--bg)
+}
+#studio .studio-brief>p {white-space:pre-line}
+#studio .studio-card a {color:var(--accent);text-underline-offset:3px}

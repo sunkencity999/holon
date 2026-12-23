@@ -23,7 +23,7 @@ On the full dashboard, open **Home → Style** to try Hadal, Riso or Relay. The 
 
 ## Put it on a device
 
-Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.2.1/holon-deck-1.2.1.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.2.1/holon-deck-1.2.1-lite.apk) for other processors. The [Android 1.2.1 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.2.1) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
+Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.3.0/holon-deck-1.3.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.3.0/holon-deck-1.3.0-lite.apk) for other processors. The [Android 1.3.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.3.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
 
 To install the download or a build of your own, choose either method below.
 
@@ -196,8 +196,9 @@ asks. *Pace* is how long each step is shown before the next: slow, normal or fas
 Android wants a fingerprint, a face or a PIN for is still yours to give, and what a
 person cannot do from the screen it cannot do either. The app itself asks for no
 permission to draw over other apps by itself, to read your files,
-to install apps, to start at boot or to follow your location in the background
-(`tests.test_android` holds it to that list). Force-stopping the app switches its
+to install apps or to follow your location in the background.
+The boot permission lets Android restore an hourly job only after you enable
+**Home → Heartbeat**. There is no boot receiver or automatic voice session. Force-stopping the app switches its
 hands off: that is Android's rule, and a quick way to take them back.
 
 **It can look at itself.** Asked what it is, what it can do here, why something is
