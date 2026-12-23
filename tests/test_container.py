@@ -997,9 +997,13 @@ class Compose(unittest.TestCase):
         self.assertNotIn("build", svc["ambient"])
         self.assertEqual(svc["voice"]["build"]["target"], "ears")
         self.assertEqual(svc["ambient"]["environment"]["HOLON_STT_URL"], "")   # no ears unless installed
+        self.assertEqual(svc["ambient"]["environment"]["HOLON_INTERNAL_HOST"], "ambient")
+        self.assertNotIn("HOLON_STT_URL", svc["harness"]["environment"])
 
     def test_on_the_host_network_nothing_listens_beyond_loopback(self):
         svc = self.render(["compose.yaml", "compose.host.yaml"])
+        custom = self.render(["compose.yaml", "compose.host.yaml"], env={"AMBIENT_PORT": "17750"})
+        self.assertEqual(custom["harness"]["environment"]["AMBIENT_PORT"], "17750")
         for name in ("harness", "ambient"):
             self.assertEqual(svc[name]["network_mode"], "host")
             self.assertFalse(svc[name].get("ports"), name)       # a port mapping here is an error
@@ -1243,6 +1247,24 @@ class Dashboard(unittest.TestCase):
 
     def test_localhost_is_answered(self):
         self.assertEqual(self.get("/", host=f"localhost:{self.port}")[0], 200)
+
+    def test_service_name_only_exposes_boolean_voice_status_in_compose(self):
+        import server
+        host = "ambient:7750"
+        with unittest.mock.patch.dict(os.environ, HOLON_INTERNAL_HOST=""):
+            self.assertEqual(self.get("/voice", host=host)[0], 403)
+        with unittest.mock.patch.dict(os.environ, HOLON_INTERNAL_HOST="ambient"):
+            for path in ("/", "/settings", "/desktop", "/identity", "/voice?extra"):
+                self.assertEqual(self.get(path, host=host)[0], 403)
+            self.assertEqual(self.call("POST", "/transcribe", b"", {"Host":host})[0], 403)
+            self.assertEqual(self.call("PUT", "/settings", b"{}", {"Host":host})[0], 403)
+            with unittest.mock.patch.object(server, "STT_URL", ""):
+                self.assertEqual(json.loads(self.get("/voice", host=host)[2]),
+                                 {"available": False, "configured": False})
+            with unittest.mock.patch.object(server, "STT_URL", "http://voice:8080/inference"), \
+                 unittest.mock.patch.object(server, "voice_status", return_value={"available": True, "name": "private"}):
+                self.assertEqual(json.loads(self.get("/voice", host=host)[2]),
+                                 {"available": True, "configured": True})
 
     def test_identity_reports_what_the_harness_is_wired_to_now(self):
         status, _, body = self.get("/identity")

@@ -80,6 +80,8 @@ services:
       - ${DATA_DIR:-./data/pre}:/root/.pre:ro
       - ${HOLON_STATE_DIR:-./data/holon}:/var/lib/holon
     environment:
+      # Only the read-only voice status can be addressed by service name.
+      HOLON_INTERNAL_HOST: "ambient"
       AMBIENT_PRE_PORT: "${PRE_WEB_PORT:-7749}"
       AMBIENT_HARNESS: "http://harness:7749"
       # Where speech becomes text. Empty: the deck has no ears, and says so.

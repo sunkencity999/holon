@@ -47,6 +47,20 @@ When a turn starts using this computer's desktop (the `computer` tool, a screens
 
 It runs where the desktop is: in PRE itself when PRE runs on this computer, in the host helper when PRE is in a container. Set `HOLON_PRESENCE=off` in that program's environment for neither the indicator nor the return, or `HOLON_PRESENCE=no-return` for the indicator alone. The state is one small file, `~/.holon/desktop-presence.json` (`working`, `paused`, `done` or `idle`, and when). [holon-presence.cjs](../image/classes/deck-container/holon-presence.cjs) writes it and starts the helper for this system, which is beside it.
 
+## Check speech and desktop access
+
+In PRE or Step, ask “Use deck_status to check speech and screen access.”
+This reads the dashboard’s speech status and the desktop helper’s capabilities
+without opening the microphone or capturing your screen. The speech endpoint
+belongs to the dashboard. The PRE container can have no microphone, display
+or speech URL of its own while both services work on your computer.
+
+For a visual check, ask “Read the window on my screen without changing it.”
+The agent can inspect available interface elements or request a screenshot.
+A screenshot goes to the selected model, which needs vision support to read
+the pixels. Live View previews stay in the dashboard. Show me is text only.
+Desktop tools still respect the Stop latch, permissions and approvals.
+
 ## Look through the camera
 
 Use the Holon dashboard on macOS, Windows or Linux with a vision-capable

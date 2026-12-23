@@ -17,6 +17,7 @@ on:
       - "holon"
       - "tests/test_launcher.py"
       - "tests/presence.cjs"
+      - "tests/desktop-*.cjs"
       - ".github/workflows/desktop.yml"
   workflow_dispatch:
 
@@ -136,7 +137,10 @@ jobs:
           grep -q "holon-presence.cjs').blocked" "$web/src/host-bridge-agent.js"
           grep -q "if (!usedComputerUse) { try { desktop.turnDone(); }" "$web/src/tools.js"
           for f in server.js src/tools.js src/host-bridge-agent.js src/tools/computer.js src/tools/desktop-local.js \
-                   holon-jobs.cjs holon-gate.cjs holon-presence.cjs; do node --check "$web/$f"; done
+                   holon-jobs.cjs holon-senses.cjs holon-gate.cjs holon-presence.cjs; do node --check "$web/$f"; done
+          npm ci --prefix "$web" --ignore-scripts --no-audit --no-fund
+          node tests/desktop-vision.cjs "$web"
+          python3 -m unittest tests.test_container.Dashboard.test_service_name_only_exposes_boolean_voice_status_in_compose
           for f in holon-presence.ps1 holon-presence.jxa holon-presence.py; do test -f "$web/$f"; done
           python3 -m py_compile "$web/holon-presence.py"
 

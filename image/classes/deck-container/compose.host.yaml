@@ -17,6 +17,7 @@ services:
       # No port-forward stands in front of the harness now: it binds the
       # address the world may reach it on, itself.
       HOLON_INTERNAL_HOST: ""
+      AMBIENT_PORT: "${AMBIENT_PORT:-7750}"
       PRE_BIND: "${HOLON_BIND:-127.0.0.1}"
       PRE_WEB_PORT: "${PRE_WEB_PORT:-7749}"
 

@@ -544,6 +544,11 @@ class Handler(BaseHTTPRequestHandler):
         host = host_name(self.headers.get("Host"))
         if host in ALLOWED_HOSTS:
             return host
+        # A sibling harness can check reachability without getting access to
+        # the dashboard token, settings or a microphone upload endpoint.
+        if (host == "ambient" and os.environ.get("HOLON_INTERNAL_HOST") == "ambient"
+                and self.command == "GET" and self.path == "/voice"):
+            return host
         self._send(403, "text/plain; charset=utf-8",
                    b"holon: this dashboard answers only to its own machine.\n")
         return None
@@ -590,7 +595,13 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/desktop":
             self._json(200, desktop_status())
         elif path == "/voice":
-            self._json(200, voice_status())
+            voice = voice_status()
+            if host == "ambient":
+                # The harness needs two booleans, no endpoint or custom label.
+                voice = {"available": voice["available"], "configured": bool(STT_URL)}
+            elif not voice["available"]:
+                voice["configured"] = bool(STT_URL)
+            self._json(200, voice)
         elif path == "/settings":
             self._json(200, load_settings())
         elif path in ICONS:

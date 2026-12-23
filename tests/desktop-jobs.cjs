@@ -140,3 +140,76 @@ test('revocation closes the camera request, invalid pixels are discarded',async 
     assert.equal(frame,undefined);
   }
 });
+
+const senses = require('../image/classes/deck-container/holon-senses.cjs');
+test('dashboard voice is queried with a deadline and no user credentials or redirects', async t => {
+  const http = require('node:http');
+  let response, requests = 0;
+  const server = http.createServer((req,res) => {
+    requests++;
+    assert.equal(req.method,'GET');
+    assert.equal(req.url,'/voice');
+    assert.equal(req.headers.authorization,undefined);
+    if (response === 'redirect') return res.writeHead(302,{Location:'/other'}).end();
+    if (response !== 'timeout') res.end(JSON.stringify(response));
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  const old = [process.env.AMBIENT_PORT,process.env.HOLON_INTERNAL_HOST];
+  t.after(()=>{
+    ['AMBIENT_PORT','HOLON_INTERNAL_HOST'].forEach((key,i)=>{
+      if (old[i] === undefined) delete process.env[key]; else process.env[key] = old[i];
+    });
+  });
+  delete process.env.HOLON_INTERNAL_HOST;
+  process.env.AMBIENT_PORT = String(server.address().port);
+  for (const [value,expected] of [
+    [{available:true,name:'untrusted text'},'reachable'],
+    [{available:false,configured:true},'unreachable'],
+    [{available:false,configured:false},'unconfigured'],
+    [{available:'true'},'unknown'],['redirect','unknown'],['x'.repeat(5000),'unknown']
+  ]) {
+    response = value;
+    assert.equal(await senses.voice(),expected);
+  }
+  assert.equal(requests,6);
+  response = 'timeout';
+  assert.equal(await senses.voice(60),'unknown');
+});
+test('display status follows the actual desktop and respects denied permissions and missing tools',()=>{
+  const desk = {where:'host',tools:['computer','screenshot'],computer:{elementControl:true,available:true},
+    permissions:{screenRecording:true,accessibility:true}};
+  const ok = senses.describe(desk,'reachable');
+  assert.match(ok,/host bridge connected/);
+  assert.match(ok,/computer action=see/);
+  assert.match(ok,/computer action=screenshot/);
+  assert.doesNotMatch(senses.describe(desk,'reachable',false),/action=|deck_status/);
+  const limited = senses.describe({...desk,permissions:{screenRecording:false}},'unknown');
+  assert.match(limited,/capture unavailable/);
+  assert.match(limited,/status unknown/);
+  assert.doesNotMatch(limited,/action=screenshot/);
+  const no = senses.describe({where:'none',tools:[]},'unconfigured');
+  assert.match(no,/no reachable desktop/);
+  assert.match(no,/STT\): not configured/);
+  assert.doesNotMatch(no,/offered/);
+  assert.doesNotMatch(senses.describe({...desk,tools:[]},'unreachable'),/offered/);
+  assert.match(senses.describe({...desk,where:'local',permissions:{accessibility:false}},'unreachable'),/Element inspection unavailable/);
+  for (const q of ['Can you see my screen?', 'look at my display', 'what is on the monitor?', 'Screenshot please']) {
+    assert(senses.screenRequest(q));
+  }
+  for (const q of ['display a list','monitor the build','sunscreen']) assert(!senses.screenRequest(q));
+});
+test('multiple model frames keep their order and encoding across providers',()=>{
+  const images = ['iVBORw0KGgoAAAANSUhEUg==','/9j/AA=='];
+  const msg = {images,content:'photo'};
+  const api = senses.parts(msg,'openai');
+  assert.deepEqual(api[0],{type:'text',text:'photo'});
+  assert.equal(api[1].image_url.url,'data:image/png;base64,'+images[0]);
+  assert.equal(api[2].image_url.url,'data:image/jpeg;base64,'+images[1]);
+  const anthropic = senses.parts(msg,'anthropic');
+  assert.deepEqual(anthropic[1].source,{type:'base64',media_type:'image/png',data:images[0]});
+  const gemini = senses.parts(msg,'gemini');
+  assert.deepEqual(gemini[0],{text:'photo'});
+  assert.deepEqual(gemini[2].inlineData,{mimeType:'image/jpeg',data:images[1]});
+  assert.throws(()=>senses.parts({images:['not an image']},'openai'),/Unsupported/);
+});
