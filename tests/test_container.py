@@ -6,6 +6,8 @@ import http.server
 import io
 import json
 import os
+from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -40,6 +42,27 @@ PI = {"HOLON_HOST_OS": "Linux", "HOLON_HOST_ARCH": "aarch64", "HOLON_HOST_RAM_GB
       "HOLON_COMPOSE_VERSION": "2.39.2"}
 # macOS ships bash 3.2 at /bin/bash; the installer has to run there.
 BASH = "/bin/bash" if os.path.exists("/bin/bash") else shutil.which("bash")
+
+
+class SourceCatalog(unittest.TestCase):
+    def test_catalog_only_includes_selected_source_inside_the_build(self):
+        build = runpy.run_path(os.path.join(CLASS, "integrate.py"))["source_catalog"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            web = root / "web"
+            (web / "src").mkdir(parents=True)
+            (web / "src/context.js").write_text("// fixture")
+            (web / "src/memory.js").write_bytes(b"x" * (512 * 1024 + 1))
+            for name in ("settings.json", "src/private.js", ".env"):
+                (web / name).write_text("private fixture")
+            if os.name != "nt":
+                (web / "src/sessions.js").symlink_to(web / ".env")
+                (web / "src/tools").symlink_to(root, target_is_directory=True)
+                (root / "computer.js").write_text("private fixture")
+            files = build(web)["files"]
+            self.assertEqual([k for k in files if k.startswith("pre/")], ["pre/web/src/context.js"])
+            self.assertEqual(files["pre/web/src/context.js"]["text"], "// fixture")
+            self.assertIn("holon/image/classes/deck-container/ambient/server.py", files)
 
 
 class Installer(unittest.TestCase):

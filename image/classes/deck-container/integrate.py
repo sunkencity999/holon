@@ -3,7 +3,9 @@
 All integration points must match. Older or changed PRE versions keep their
 original chat protocol and cannot be selected for restricted work.
 """
+import json
 from pathlib import Path
+import re
 import shutil
 import sys
 
@@ -11,8 +13,51 @@ HERE = Path(__file__).resolve().parent
 
 # Holon's own files, placed beside PRE's server.js. The presence helpers are
 # one per system; each machine runs the one that is its own.
-ADDED = ("holon-jobs.cjs", "holon-senses.cjs", "holon-gate.cjs", "holon-presence.cjs",
+ADDED = ("holon-jobs.cjs", "holon-senses.cjs", "holon-self.cjs", "holon-gate.cjs", "holon-presence.cjs",
          "holon-presence.ps1", "holon-presence.jxa", "holon-presence.py")
+
+# Snapshot only these source files. Never enumerate a checkout, installed
+# state, a user's home, generated configuration, or the app's working directory.
+CLASS = "image/classes/deck-container/"
+HOLON = {
+    "deck": ["README.md", "docs/DESKTOP.md", "docs/WINDOWS-NATIVE.md", "holon", "deck/holon_deck.py"],
+    "runtime": [CLASS + name for name in ("install.sh", "Dockerfile", "entrypoint.sh", "compose.yaml",
+                                           "compose.host.yaml", "mind_probe.py", "integrate.py")],
+    "windows": ["app/windows/native/holon.ps1", "app/windows/native/stage-pre.ps1", "app/windows/holon-app.ps1"],
+    "dashboard": [CLASS + "ambient/" + name for name in ("server.py", "index.html", "desktop.js", "themes/yako.js")],
+    "mac": ["app/macos/holon-window.swift", "app/install-app.sh"],
+    "control": [CLASS + name for name in ADDED],
+    "companion": ["app/companion/" + name for name in ("main.cjs", "scope.cjs", "scope.py", "scope.swift", "scope.ps1")],
+    "update": ["deck/update.py", "update.sh", "update.ps1", "install/start.sh"],
+}
+PRE = {
+    "engine": ["server.js", "src/context.js", "src/tools.js", "src/tools-defs.js", "src/tool-tiers.js"],
+    "model": ["src/ollama.js", "src/router.js", "src/context-window.js"],
+    "memory": ["src/sessions.js", "src/memory.js"],
+    "bridge": ["src/desktop.js", "src/host-bridge.js", "src/host-bridge-agent.js",
+               "src/tools/desktop-local.js", "src/tools/computer.js", "src/tools/computer-spec.js",
+               "src/tools/computer-linux.js", "src/tools/computer-win32.js", "src/tools/ui-automation.js"],
+}
+
+
+def source_catalog(web):
+    """Self-inspection is a bounded view of shipped source, never live file access."""
+    files = {}
+    for prefix, root, groups in (("holon/", HERE.parents[2], HOLON), ("pre/web/", web, PRE)):
+        root = root.resolve()
+        for group, names in groups.items():
+            for name in names:
+                path = root / name
+                if not path.is_file() or path.resolve() != path or path.stat().st_size > 512 * 1024:
+                    continue
+                try:
+                    text = path.read_text(encoding="utf-8")
+                except (OSError, UnicodeError):
+                    continue
+                files[prefix + name] = {"group": group, "text": text}
+    installer = files.get("holon/app/install-app.sh", {}).get("text", "")
+    version = re.search(r"CFBundleShortVersionString</key><string>([0-9.]+)</string>", installer)
+    return {"version": version[1] if version else None, "files": files}
 
 EDITS = {
     "server.js": [
@@ -27,32 +72,82 @@ for (const o of ALLOWED_WS_ORIGINS) {"""),
   });"""),
         ("    if (msg.type === 'switch_session') {", """    if (!msg || typeof msg.type !== 'string' || holonJob(msg)) return;
     if (msg.type === 'switch_session') {""")],
+    # Stage the deck's identity only in the integrated copy. The PRE checkout
+    # remains a general-purpose engine for other applications.
+    "src/context.js": [
+        (r"""  const { IS_WIN, IS_MAC, IS_LINUX, inContainer } = require('./platform');
+
+  // In a container the model is somewhere else and there is no screen: say
+  // where PRE itself is, not what the machine underneath looks like.
+  const platformDesc = inContainer()
+    ? 'running locally, inside a Linux container on the user\'s machine'
+    : IS_WIN
+    ? 'running locally on Windows with GPU acceleration'
+    : IS_LINUX
+    ? 'running locally on Linux with GPU acceleration'
+    : 'running on Apple Silicon';
+
+  let prefix = `You are PRE (Personal Reasoning Engine), a fully local agentic assistant ${platformDesc}. `
+    + `All data stays on this machine. You have persistent memory across sessions.\n\n`;""",
+         r"""  const { IS_WIN, IS_MAC, IS_LINUX } = require('./platform');
+  const deck = require('../holon-self.cjs');
+  let prefix = deck.identity + '\n' + deck.inspection + '\n\n';"""),
+        # The provider API type alone cannot tell us whether inference is
+        # local, remote, or metered. A turn can also use a router override.
+        ("You run locally with NO per-token cost. ", ""),
+        ("You are running via a remote ${label} (${provider.model || 'deployment'}). Embeddings and RAG operations use the local Ollama instance.",
+         "Default model interface: ${label}. Use deck_inspect to check the active provider for this turn."),
+        ("<context>\\nWorking directory: ${cwd}\\nFiles:", "<context>\\nPRE engine working directory: ${cwd}\\nEngine files:")],
     "src/tools.js": [
         ("const desktop = require('./desktop');", """const desktop = require('./desktop');
-const senses = require('../holon-senses.cjs');"""),
+const senses = require('../holon-senses.cjs');
+const deck = require('../holon-self.cjs');"""),
         # The UI and the harness have separate environments. Give the model
         # facts from the running deck once per request, never from saved chat.
-        ("    const systemPrompt = cachedSystemPrompt;", """    const systemPrompt = cachedSystemPrompt + '\\n' + await deckStatus;"""),
+        ("    const systemPrompt = cachedSystemPrompt;", """    const systemPrompt = cachedSystemPrompt + '\\n' + orientation + await deckStatus;"""),
         ("  let cachedSystemPrompt = null;", """  let cachedSystemPrompt = null;
+  const orientation = deck.orientation(userMessage) + '\\n';
   const deckStatus = senses.status(desktop);"""),
+        ("`You are PRE (Personal Reasoning Engine), a helpful local AI assistant. `", "deck.identity + ' '"),
+        ("const classification = router.classify(userMessage || '', { hasHistory, lastTier, hasImages });",
+         """let classification = router.classify(userMessage || '', { hasHistory, lastTier, hasImages });
+  if (classification.tier === 'fast' && !classification.override && deck.selfRequest(userMessage)) {
+    classification = {...classification, tier:'standard', reason:'Holon self-inspection needs tools'};
+  }"""),
         ("content: fastSystemPrompt }", "content: fastSystemPrompt + '\\n' + await senses.status(desktop, false) }"),
         ("tiers.resolveKeywords(sessionId, userMessage);", """tiers.resolveKeywords(sessionId, userMessage);
     if (senses.screenRequest(userMessage)) activeDomains.add('desktop');"""),
         # Route screen and camera requests like images. Explicit tier pins win.
         ("const hasImages = !!(lastUserMsg", r"""const hasImages = senses.screenRequest(userMessage) || !!(signal?.holon?.camera &&
     /\b(camera|webcam|look through (my|the) lens|what (can |do )?you see)\b/i.test(userMessage || '')) || !!(lastUserMsg"""),
-        ("cachedTools = buildToolDefs({ activeDomains });", """cachedTools = [...buildToolDefs({ activeDomains }), senses.statusTool];
+        ("cachedTools = buildToolDefs({ activeDomains });", """cachedTools = [...buildToolDefs({ activeDomains }), senses.statusTool, deck.tool];
       if (signal?.holon?.camera) cachedTools = [...cachedTools, require('../holon-jobs.cjs').cameraTool];"""),
         ("const lastAllowedTurn = turn === turnLimit - 1;", """const photo = signal?.holon?.camera?.take();
     if (photo) messages.push(photo);
     const lastAllowedTurn = turn === turnLimit - 1;"""),
         ("'request_tools', 'computer', 'browser', 'screenshot',", "'request_tools', 'computer', 'browser', 'screenshot', 'camera',"),
         ("case 'system_info': return systemTool.systemInfo();", """case 'deck_status': return senses.status(desktop, true, 2000);
+    case 'deck_inspect': return deck.inspect(args, desktop, opts?.signal?.holon?.mode);
     case 'camera': return opts?.signal?.holon?.camera?.request() ?? 'Error: no Holon camera review window';
     case 'system_info': return systemTool.systemInfo();"""),
         ("const steers = pendingSteers.get(sessionId);", "const steers = signal?.holon?.steers || pendingSteers.get(sessionId);"),
         ("const joined = steers.join('\\n');", "const joined = steers.splice(0).join('\\n');"),
         ("const canParallelize = resolvedCalls.length", "const canParallelize = signal?.holon?.mode !== 'step' && resolvedCalls.length"),
+        # A single inspection often makes many calls. Release each completed
+        # tool's cancellation listener while preserving Stop for pending work.
+        ("""          const abortPromise = new Promise((_, reject) => {
+            if (signal.aborted) return reject(new Error('Cancelled by user'));
+            signal.addEventListener('abort', () => reject(new Error('Cancelled by user')), { once: true });
+          });
+          output = await Promise.race([toolPromise, abortPromise]);""",
+         """          let cancel;
+          const abortPromise = new Promise((_, reject) => {
+            cancel = () => reject(new Error('Cancelled by user'));
+            if (signal.aborted) return cancel();
+            signal.addEventListener('abort', cancel, { once: true });
+          });
+          try { output = await Promise.race([toolPromise, abortPromise]); }
+          finally { signal.removeEventListener('abort', cancel); }"""),
         ("const needsConfirm = CONFIRM_TOOLS.has(toolName)", "const needsConfirm = signal?.holon?.mode === 'step' || CONFIRM_TOOLS.has(toolName)"),
         ("async function executeTool(name, args, cwd, opts) {", """async function executeTool(name, args, cwd, opts) {
   if (opts?.signal?.aborted || opts?.signal?.holon?.mode === 'guide') throw Error('Revoked');"""),
@@ -72,6 +167,19 @@ const senses = require('../holon-senses.cjs');"""),
     # Ollama accepts images directly. Translate only transient camera and
     # screenshot frames for the other providers. Previews never enter this path.
     "src/ollama.js": [
+        # All four HTTP clients share a turn signal across tool calls.
+        ("""      signal.addEventListener('abort', () => {
+        aborted = true;
+        req.destroy();
+        reject(new Error('Request aborted'));
+      }, { once: true });""",
+         """      const cancel = () => {
+        aborted = true;
+        req.destroy();
+        reject(new Error('Request aborted'));
+      };
+      signal.addEventListener('abort', cancel, { once: true });
+      req.once('close', () => signal.removeEventListener('abort', cancel));""", 4),
         ("normalizedMessages.push(msg);", """if (msg[Symbol.for('holon.image')]) {
           normalizedMessages.push({role:'user',content:require('../holon-senses.cjs').parts(msg,'openai')});
         } else normalizedMessages.push(msg);"""),
@@ -141,20 +249,21 @@ def integrate(web):
         path = web / name
         if not path.is_file() or path.is_symlink() or web.resolve() not in path.resolve().parents:
             return False
-        code = path.read_text()
-        for before, after in edits:
-            if code.count(before) != 1:
+        code = path.read_text(encoding="utf-8")
+        for before, after, *expected in edits:
+            if code.count(before) != (expected[0] if expected else 1):
                 print("Unknown PRE integration point in", name, before[:45], file=sys.stderr)
                 return False
             code = code.replace(before, after)
         changed[path] = code
-    for name in ADDED:
+    for name in (*ADDED, "holon-sources.json"):
         if (web / name).exists() or (web / name).is_symlink():
             return False
     for name in ADDED:
         shutil.copy2(HERE / name, web / name)
     for path, code in changed.items():
-        path.write_text(code)
+        path.write_text(code, encoding="utf-8")
+    (web / "holon-sources.json").write_text(json.dumps(source_catalog(web)), encoding="utf-8")
     return True
 
 

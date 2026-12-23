@@ -47,6 +47,28 @@ When a turn starts using this computer's desktop (the `computer` tool, a screens
 
 It runs where the desktop is: in PRE itself when PRE runs on this computer, in the host helper when PRE is in a container. Set `HOLON_PRESENCE=off` in that program's environment for neither the indicator nor the return, or `HOLON_PRESENCE=no-return` for the indicator alone. The state is one small file, `~/.holon/desktop-presence.json` (`working`, `paused`, `done` or `idle`, and when). [holon-presence.cjs](../image/classes/deck-container/holon-presence.cjs) writes it and starts the helper for this system, which is beside it.
 
+## Inspect Holon from inside a conversation
+
+In PRE or Step mode, ask **“Look into yourself. Trace how a voice
+request reaches the model and comes back as an action on my screen.”**
+Holon starts with the deck’s identity and component map. PRE provides
+reasoning and tools. Its working directory covers only the engine.
+
+The read-only `deck_inspect` tool has four ways to explore the installed build.
+
+| Ask for | What Holon can examine |
+|---|---|
+| An overview | Build revisions, configured provider, operating environment, live speech and desktop status, and how requests move through the deck |
+| A component | The selected source files for the dashboard, PRE engine, host bridge, companion, launcher or updater |
+| A search | Literal matches across the source catalog, with file IDs and line numbers |
+| An excerpt | Numbered lines from one catalog file, with a continuation line for longer files |
+
+The catalog contains selected code and documentation packaged during installation.
+It includes implementations for other systems. Their presence does not mean they
+are running. The tool reads no live conversation, memory, key or settings files.
+Returned excerpts enter the current conversation and can reach your model provider.
+Show me stays text only. Standalone PRE installations keep their own identity.
+
 ## Check speech and desktop access
 
 In PRE or Step, ask “Use deck_status to check speech and screen access.”

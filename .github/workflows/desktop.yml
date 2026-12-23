@@ -125,24 +125,34 @@ jobs:
           if-no-files-found: warn
       # The integration, against the PRE this deck pins: every insertion point
       # must still be there, and what comes out must still be JavaScript.
-      - if: runner.os == 'Linux'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify staged PRE, Holon identity, speech and vision
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
         run: |
-          git clone --quiet https://github.com/sunkencity999/pre.git "$RUNNER_TEMP/pre"
-          git -C "$RUNNER_TEMP/pre" checkout --quiet "$(cat image/classes/deck-container/PRE_REVISION)"
-          web="$RUNNER_TEMP/pre/web"
-          python3 image/classes/deck-container/integrate.py "$web"
+          work=$(mktemp -d)
+          git clone --quiet https://github.com/sunkencity999/pre.git "$work/pre"
+          git -C "$work/pre" checkout --quiet "$(tr -d '\r\n' < image/classes/deck-container/PRE_REVISION)"
+          web="$work/pre/web"
+          python image/classes/deck-container/integrate.py "$web"
           grep -q "await presence.before(name" "$web/src/tools/desktop-local.js"
           grep -q "async function holonRun(name, args, ctx = {}) {" "$web/src/tools/desktop-local.js"
           grep -q "holon-presence.cjs').done" "$web/src/tools/desktop-local.js"
           grep -q "holon-presence.cjs').blocked" "$web/src/host-bridge-agent.js"
           grep -q "if (!usedComputerUse) { try { desktop.turnDone(); }" "$web/src/tools.js"
-          for f in server.js src/tools.js src/host-bridge-agent.js src/tools/computer.js src/tools/desktop-local.js \
-                   holon-jobs.cjs holon-senses.cjs holon-gate.cjs holon-presence.cjs; do node --check "$web/$f"; done
+          for f in server.js src/context.js src/ollama.js src/tools.js src/host-bridge-agent.js src/tools/computer.js src/tools/desktop-local.js \
+                   holon-jobs.cjs holon-senses.cjs holon-self.cjs holon-gate.cjs holon-presence.cjs; do node --check "$web/$f"; done
           npm ci --prefix "$web" --ignore-scripts --no-audit --no-fund
+          node --test tests/desktop-jobs.cjs
           node tests/desktop-vision.cjs "$web"
-          python3 -m unittest tests.test_container.Dashboard.test_service_name_only_exposes_boolean_voice_status_in_compose
+          if [ "$RUNNER_OS" = Linux ]; then
+            python -m unittest tests.test_container.Dashboard.test_service_name_only_exposes_boolean_voice_status_in_compose tests.test_container.SourceCatalog
+          fi
           for f in holon-presence.ps1 holon-presence.jxa holon-presence.py; do test -f "$web/$f"; done
-          python3 -m py_compile "$web/holon-presence.py"
+          python -m py_compile "$web/holon-presence.py"
 
   companion:
     strategy:

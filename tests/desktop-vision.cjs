@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
-const {EventEmitter} = require('node:events');
+const {EventEmitter,getEventListeners} = require('node:events');
 const os = require('node:os');
 const path = require('node:path');
 const {randomBytes} = require('node:crypto');
@@ -17,6 +17,7 @@ const load = file => require(path.join(web,file));
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 const preview = Buffer.from('Only for the preview window').toString('base64');
 const requests = [], events = [], operations = [];
+let turnSignal;
 const server = http.createServer((req,res) => {
   if (req.url === '/voice') {
     res.end(JSON.stringify({available:true, name:'test speech'}));
@@ -28,7 +29,9 @@ const server = http.createServer((req,res) => {
   req.on('end', () => {
     requests.push(JSON.parse(body));
     const call = [
-      ['deck_status',{}], ['computer',{action:'see'}], ['computer',{action:'screenshot'}], ['deck_status',{}]
+      ['deck_status',{}], ['computer',{action:'see'}], ['computer',{action:'screenshot'}], ['deck_status',{}],
+      ['deck_inspect',{}], ['deck_inspect',{component:'dashboard',search:'def voice_status'}],
+      ['deck_inspect',{file:'holon/image/classes/deck-container/ambient/server.py',start:1}]
     ][requests.length - 1];
     const delta = call ? {tool_calls:[{index:0, id:'t_'+requests.length, type:'function',
       function:{name:call[0],arguments:JSON.stringify(call[1])}}]} : {content:'Finished'};
@@ -77,14 +80,25 @@ server.listen(0,'127.0.0.1',async () => {
         if (event.type === 'done') resolve();
       };
       const dispatch = attach(socket,()=>session,{appendMessage,cwd:root,
-        routeAndRespond:opts=>runWithProviderOverride({type:'openai',model:'fixture',
-          base_url:'http://127.0.0.1:'+server.address().port+'/v1'},()=>runToolLoop(opts))});
-      dispatch({type:'holon_start',id:job,mode:'pre',preview:true,content:'Can you see my display?'});
+        routeAndRespond:opts=>{
+          turnSignal = opts.signal;
+          return runWithProviderOverride({type:'openai',model:'fixture',
+            base_url:'http://127.0.0.1:'+server.address().port+'/v1'},()=>runToolLoop(opts));
+        }});
+      dispatch({type:'holon_start',id:job,mode:'pre',preview:true,content:'Can you see my display? Look into yourself.'});
     });
-    assert.equal(requests.length,5);
+    assert.equal(requests.length,8);
+    // The previous calls should no longer hold cancellation listeners.
+    assert(getEventListeners(turnSignal,'abort').length <= 2);
     assert.deepEqual(operations,[['computer','see'],['computer','screenshot']]);
     const names = requests[0].tools.map(t=>t.function.name);
     assert(names.includes('computer') && names.includes('deck_status'));
+    assert(names.includes('deck_inspect'));
+    const prompt = requests[0].messages[0].content;
+    assert.match(prompt,/^You are Holon/);
+    assert.doesNotMatch(prompt,/You are PRE \(Personal Reasoning Engine\)|All data stays on this machine|NO per-token cost|via a remote/);
+    assert.match(prompt,/PRE engine working directory/);
+    assert.match(prompt,/Inspect by component: deck, runtime/);
     assert.match(requests[0].messages[0].content,/STT\): configured and reachable/);
     assert.match(requests[1].messages.at(-1).content,/host bridge connected/);
     assert.deepEqual(events.filter(e=>e.type==='browser_screenshot').map(e=>e.forModel),[false,true]);
@@ -93,9 +107,29 @@ server.listen(0,'127.0.0.1',async () => {
     assert.equal(frame.content[1].image_url.url,'data:image/png;base64,'+png);
     assert(!('images' in frame));
     assert(!JSON.stringify(requests[4]).includes(png));
+    const map = JSON.parse(requests[5].messages.at(-1).content);
+    assert.equal(map.build.provider,'openai');
+    assert.equal(map.build.model,'fixture');
+    assert.equal(map.desktopOS,'macos');
+    assert.match(map.version,/^\d+\.\d+\.\d+$/);
+    assert.equal(map.mode,'pre');
+    const catalog = load('holon-sources.json');
+    assert.equal(map.files,Object.keys(catalog.files).length);
+    assert(!JSON.stringify(map).includes('127.0.0.1'));
+    assert.match(await load('holon-self.cjs').inspect({file:'../.env'},desktop),/^Error/);
+    for (const id of Object.keys(catalog.files)) {
+      assert.match(id,/^(holon|pre\/web)\//);
+      assert(!/(^|\/)(\.\.|\.env|data|\.build|\.pre|node_modules)(\/|$)/.test(id));
+      assert(map.components[catalog.files[id].group]);
+    }
+    assert(map.files > 40 && map.components.dashboard && map.components.engine && map.components.windows);
+    assert.match(map.live,/host bridge connected/);
+    const hit = JSON.parse(requests[6].messages.at(-1).content).hits[0];
+    assert.equal(hit.file,'holon/image/classes/deck-container/ambient/server.py');
+    assert.match(JSON.parse(requests[7].messages.at(-1).content).text,/holon ambient dashboard/);
     const history = JSON.stringify(getSessionMessages(session));
     assert(!history.includes(png) && !history.includes(preview));
-    console.log('PRE desktop tools, speech status, preview isolation and transient model frame passed');
+    console.log('Holon identity, inspection, desktop tools, speech status, preview isolation and model image passed');
     finish();
   } catch (err) { finish(err); }
 });

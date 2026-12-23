@@ -16,6 +16,8 @@ function connect(api,session=id()) {
 test('guidance has no tool path, even with tool-like output', async () => {
   const c = connect({routeAndRespond:() => assert.fail(), streamChat:async opts => {
     assert.deepEqual(opts.tools,[]);
+    assert.match(opts.messages[0].content,/^You are Holon/);
+    assert.match(opts.messages[0].content,/Show me mode has no tools/);
     opts.onToken({type:'tool_calls',calls:[{}]});
     return {response:'Use Chart Design'};
   }});
@@ -24,6 +26,42 @@ test('guidance has no tool path, even with tool-like output', async () => {
   assert.equal(c.history.at(-1).content,'Use Chart Design');
   assert.equal(c.events.at(-1).type,'done');
   assert.equal(c.events.some(e => e.type === 'tool_calls'),false);
+});
+const deck = require('../image/classes/deck-container/holon-self.cjs');
+test('inspection recognizes the whole deck and projects only public build fields', () => {
+  for (const q of ['Look into yourself', 'Who are you?', 'How are you built?', 'Explain the Holondeck']) {
+    assert.equal(deck.selfRequest(q),true);
+  }
+  assert.equal(deck.selfRequest('thanks'),false);
+  const native = {inContainer:()=>false};
+  const stamp = {holon_ref:'a1234567',pre_ref:'b1234567',pre_source:'/private/source',local_edits:'secret'};
+  const provider = {type:'openai',model:'vendor/vision:1',api_key:'secret',base_url:'https://private/'};
+  const visible = deck.buildInfo(stamp,provider,native);
+  assert.deepEqual(visible,{holon:'a1234567',pre:'b1234567',harness:'native',processOS:process.platform,
+    provider:'openai',model:'vendor/vision:1'});
+  assert.equal(deck.buildInfo({pre_rev:'/private/path'},provider,native).pre,'unknown');
+  for (const model of ['sk-private','https://private','/private/model','../token']) {
+    assert.equal(deck.buildInfo(stamp,{...provider,model},native).model,'unspecified');
+  }
+});
+test('source inspection accepts only catalog IDs and bounds searches and excerpts', () => {
+  const id = 'holon/dashboard.js';
+  const files = {[id]:{group:'dashboard',text:Array(66).fill('Show [voice]').join('\n')}};
+  for (const file of ['../.env','/etc/hosts','constructor','__proto__','holon/../dashboard.js',[id]]) {
+    assert.match(deck.source(files,{file}),/^Error/);
+  }
+  for (const args of [{component:['dashboard']},{component:'engine',file:id},{search:'.'},{file:id,start:-1}]) {
+    assert.match(deck.source(files,args),/^Error/);
+  }
+  assert.deepEqual(JSON.parse(deck.source(files,{component:'dashboard'})).files,[id]);
+  const hits = JSON.parse(deck.source(files,{search:'[VOICE]',start:4})).hits;
+  assert.equal(hits.length,16);
+  assert.equal(hits[0].line,4);
+  const page = JSON.parse(deck.source(files,{file:id}));
+  assert.equal(page.next,61);
+  const last = JSON.parse(deck.source(files,{file:id,start:page.next}));
+  assert.match(last.text,/^61 Show/);
+  assert.equal(last.next,null);
 });
 test('cancel aborts slow work and disconnect cannot transfer authority', async () => {
   let late, signal;

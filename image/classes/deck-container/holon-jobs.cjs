@@ -120,7 +120,8 @@ function attach(ws, session, api) {
       if (mode === 'guide') {
         // No router, hooks, agent, connector, desktop commands or tool parser.
         const result = await api.streamChat({signal, tools:[], think:false, maxTokens:1536,
-          messages:[{role:'system', content:'Give concise guidance in text. Show me mode has no tools or live view. This restriction applies only to this mode. PRE or Step can check deck_status. Dashboard speech supplies transcripts separately.'},
+          messages:[{role:'system', content:require('./holon-self.cjs').identity +
+            ' Give concise guidance in text. Show me mode has no tools or live view. This restriction applies only to this mode. PRE or Step can use deck_inspect for the whole deck and deck_status for speech and desktop access.'},
             {role:'user',content:msg.content}],
           onToken:e => { if (e.type === 'token' || e.type === 'thinking') emit(e); }});
         if (active !== job) return;
