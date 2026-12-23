@@ -127,7 +127,8 @@ $Help = @{
         '  PRE          answers, accepts the dashboard, offers Show me / Step',
         '  ears         the local speech server, and that the dashboard uses it',
         '  dashboard    answers, listens on loopback only',
-        '  companion    Electron is installed and at the version the checkout asks for',
+        '  companion    Electron is installed and at the version the checkout asks for,',
+        '               and the copy it runs from is the checkout''s',
         '  desktop      whether desktop actions are paused (holon resume re-arms them)',
         '  mind         the model answers a real message through PRE',
         '',
@@ -161,7 +162,8 @@ $Help = @{
     'update' = @('holon update',
         'Pull the holon checkout (fast-forward only). If the pinned PRE revision or',
         'Holon''s integration moved, PRE is staged again and restarted. The dashboard',
-        'is restarted on the new code. Reload an open deck window afterwards.',
+        'is restarted on the new code, and the companion''s copy of its files is',
+        'brought along. Reload an open deck window afterwards.',
         '',
         'PRE''s own update.ps1 and holon''s update.ps1 / update.sh are not for this',
         'machine: they act on the checkout or on a WSL and Docker installation.')
@@ -546,11 +548,25 @@ function Resume-Gate {
 # lockfile changed - plus a net under it: an Electron whose own unzip step
 # stalled (extract-zip on Node 26, before Electron 41.10) left no electron.exe,
 # so the verified zip it downloaded is unpacked here. Returns electron.exe.
+# The companion runs from a copy of its files. The names of those that differ
+# from the checkout's (its packages are another matter: see Install-Companion).
+function Get-StaleCompanion {
+    $source = Join-Path $Repo 'app\companion'
+    if (-not (Test-Path -LiteralPath $source)) { return ,@() }
+    return ,@(Get-ChildItem -LiteralPath $source -File | Where-Object {
+        $there = Join-Path $CompanionDir $_.Name
+        (-not (Test-Path -LiteralPath $there)) -or ((Get-FileHash -LiteralPath $_.FullName).Hash -ne (Get-FileHash -LiteralPath $there).Hash)
+    } | ForEach-Object { $_.Name })
+}
+function Copy-Companion {
+    $source = Join-Path $Repo 'app\companion'
+    New-Item -ItemType Directory -Force -Path $CompanionDir | Out-Null
+    Get-ChildItem -LiteralPath $source -File | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $CompanionDir -Force }
+}
 function Install-Companion {
     $source = Join-Path $Repo 'app\companion'
     if (-not (Test-Path -LiteralPath (Join-Path $source 'main.cjs'))) { Stop-With 'this copy of holon has no app\companion.' }
-    New-Item -ItemType Directory -Force -Path $CompanionDir | Out-Null
-    Get-ChildItem -LiteralPath $source -File | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $CompanionDir -Force }
+    Copy-Companion
     Push-Location $CompanionDir
     try {
         $stamp = 'node_modules\.holon-lock'
@@ -860,13 +876,15 @@ function Invoke-Doctor {
             if ((Test-Path -LiteralPath $src) -and ((-not (Test-Path -LiteralPath $stampLock)) -or (Get-FileHash -LiteralPath $src).Hash -ne (Get-FileHash -LiteralPath $stampLock).Hash)) {
                 return 'the companion''s packages are behind the checkout'
             }
+            $stale = Get-StaleCompanion
+            if ($stale.Count) { return "the companion's files are behind the checkout ($($stale -join ', '))" }
             return $null
         } { Install-Companion | Out-Null } $null $null | Out-Null
         $exe = Join-Path $CompanionDir 'node_modules\electron\dist\electron.exe'
         if (Test-Path -LiteralPath $exe) {
             $stampLock = Join-Path $CompanionDir 'node_modules\.holon-lock'
             $src = Join-Path $Repo 'app\companion\package-lock.json'
-            if ((Test-Path -LiteralPath $stampLock) -and (Test-Path -LiteralPath $src) -and (Get-FileHash -LiteralPath $src).Hash -eq (Get-FileHash -LiteralPath $stampLock).Hash) {
+            if ((Test-Path -LiteralPath $stampLock) -and (Test-Path -LiteralPath $src) -and (Get-FileHash -LiteralPath $src).Hash -eq (Get-FileHash -LiteralPath $stampLock).Hash -and (Get-StaleCompanion).Count -eq 0) {
                 Good 'companion' ('installed, Electron ' + (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion)
             }
         }
@@ -981,6 +999,12 @@ switch ($Command) {
                 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $StagePre
                 if ($LASTEXITCODE -ne 0) { Stop-With 'PRE could not be staged again; see above.' }
             }
+        }
+        # The companion runs from a copy: bring its files along. Changed packages
+        # are installed the next time it is started (or by holon doctor --fix).
+        if ((Test-Path -LiteralPath (Join-Path $CompanionDir 'main.cjs')) -and (Get-StaleCompanion).Count) {
+            Copy-Companion
+            Say 'the companion''s files are refreshed. (Close and reopen its panel if it is open.)'
         }
         if (Find-DeckProcess) { Stop-Deck; Start-Deck; Say "the deck is up again:  $Base/  (reload an open window)" }
         exit 0
