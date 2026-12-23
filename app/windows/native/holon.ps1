@@ -900,11 +900,10 @@ function Invoke-Doctor {
     if ((Get-GateState) -eq 'paused') { Note 'desktop' 'desktop actions are paused. holon resume re-arms them (the doctor never does)' } else { Good 'desktop' 'desktop actions are armed' }
     $free = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)
     if ($free -lt 1.5) {
-        # Only what is actually running here is worth naming.
-        $heavy = @()
-        if (@(Get-CimInstance Win32_Process -Filter "Name='electron.exe'" | Where-Object { $_.ExecutablePath -like "$CompanionDir\*" }).Count) { $heavy += 'close the companion' }
-        if ($hasVoice -and (Get-Listener $ears.Port).Count) { $heavy += 'stop the ears when they are not in use (holon ears off)' }
-        Note 'memory' ("$free GB free" + $(if ($heavy.Count) { ': ' + ($heavy -join ', or ') } else { '' }))
+        # For the person at the machine to know. It names nothing to stop: an
+        # agent that reads this must not take it as an instruction, and the
+        # deck's own parts (PRE, the dashboard, the ears) are meant to be running.
+        Note 'memory' "$free GB free. Nothing of the deck's needs stopping; this is only for you to know."
     }
 
     # -- the mind: the deck client's own doctor
