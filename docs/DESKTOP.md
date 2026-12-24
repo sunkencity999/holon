@@ -34,6 +34,12 @@ A server without the Holon protocol can run only the original PRE chat. A restri
 
 For a one-minute practice run, open **Practice**, choose **Show me**, change Line to Column, preview, apply once and restore. The simulated chart stays in the page. **Last observation** opts in to displaying PRE images during a turn. A marker shows a reported element or click. Images are transient on this surface. PRE may store explicit screenshots and chat artifacts. **Response times** shows measured browser intervals.
 
+## Reading pages built with JavaScript
+
+Ask Holon which web reader is available. The `deck_inspect` tool reports the active engine and whether it can render JavaScript. PRE includes [StealthSiphon](https://github.com/sunkencity999/stealthsiphon) as a library. No second server or MCP registration is needed.
+
+The agent can use `web_fetch` to read the main text, request a full listing with `full=true`, or focus on a section such as `#results` with `selector`. If a page loads text late, `render=true` requests a browser pass where available. This browser is separate from your normal browsing session. A sign-in, subscription or access restriction may still require your attention.
+
 ## While Holon operates the desktop
 
 When a turn starts using this computer's desktop (the `computer` tool, a screenshot, opening or focusing an app), a thin violet border appears on every screen with a small **HOLON · WORKING** badge at the top of the main one. It stays until the reply is finished. Then the border turns green, the badge reads **HOLON · DONE** for a moment, and Holon's own window comes to the front, where the answer is. The Android app does the same with its strip.

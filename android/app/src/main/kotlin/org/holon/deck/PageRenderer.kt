@@ -22,12 +22,14 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import holon.engine.Abort
 import holon.engine.Refused
+import holon.engine.PageRead
 import holon.engine.Rendered
 import holon.engine.Renderer
 import holon.engine.get
 import holon.engine.obj
 import holon.engine.parseJson
 import holon.engine.str
+import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.ByteArrayInputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -60,7 +62,7 @@ class PageRenderer(private val app: Application) : Renderer {
     private val one = Semaphore(1, true)
     @Volatile private var prepared = false
 
-    override fun render(url: String, allow: (String) -> Boolean, abort: Abort, timeoutMs: Long): Rendered {
+    override fun render(url: String, allow: (String) -> Boolean, abort: Abort, timeoutMs: Long, read: PageRead): Rendered {
         if (Looper.myLooper() == Looper.getMainLooper()) throw Refused("a page cannot be read from the main thread")
         if (!web(url)) throw Refused("only http and https addresses are read")
         if (!allow(url)) throw Refused("that address is never read")
@@ -69,7 +71,7 @@ class PageRenderer(private val app: Application) : Renderer {
             if (abort.on) throw Refused("stopped")
             if (System.currentTimeMillis() > until) throw Refused("the deck's browser is busy with another page")
         }
-        val job = Job(url, allow, until)
+        val job = Job(url, allow, until, read)
         val unhook = abort.hook { job.end("stopped") }
         try {
             Holon.main.post { job.begin() }
@@ -92,7 +94,7 @@ class PageRenderer(private val app: Application) : Renderer {
         try { ServiceWorkerController.getInstance().serviceWorkerWebSettings.blockNetworkLoads = true } catch (e: Exception) { }
     }
 
-    private inner class Job(private val asked: String, private val allow: (String) -> Boolean, private val until: Long) {
+    private inner class Job(private val asked: String, private val allow: (String) -> Boolean, private val until: Long, private val read: PageRead) {
         val done = CountDownLatch(1)
         @Volatile var failure: String? = null
         @Volatile var result: Rendered? = null
@@ -101,7 +103,11 @@ class PageRenderer(private val app: Application) : Renderer {
         private var closed = false
         private var hops = 0
         private var finishedAt = 0L                 // when the page last said it had loaded
-        private var length = -1
+        // Pass the selection as data to a fixed, read-only script.
+        private val arguments = JSONObject.quote(read.selector) + "," + read.full + "," + read.keepHtml
+        private val measure = SCRIPT + "(" + arguments + ",false)"
+        private val extract = SCRIPT + "(" + arguments + ",true)"
+        private var signature = ""
         private var stillSince = 0L
 
         init { site(asked)?.let { checked[it] = true } }
@@ -197,7 +203,7 @@ class PageRenderer(private val app: Application) : Renderer {
             }
 
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) { finishedAt = 0 }
-            override fun onPageFinished(view: WebView, url: String) { finishedAt = System.currentTimeMillis(); length = -1 }
+            override fun onPageFinished(view: WebView, url: String) { finishedAt = System.currentTimeMillis(); signature = "" }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
                 if (request.isForMainFrame && response.statusCode >= 400) end("the page answered HTTP ${response.statusCode}")
@@ -235,15 +241,17 @@ class PageRenderer(private val app: Application) : Renderer {
                 val now = System.currentTimeMillis()
                 if (now > until) { take(w); return }               // out of time: what is there is what is read
                 if (finishedAt == 0L) { Holon.main.postDelayed(this, 250); return }
-                w.evaluateJavascript(MEASURE) { answer ->
+                w.evaluateJavascript(measure) { answer ->
                     if (closed || done.count == 0L) return@evaluateJavascript
                     val parts = answer.trim('"').split(':')
                     val complete = parts.getOrNull(0) == "1"
                     val n = parts.getOrNull(1)?.toIntOrNull() ?: 0
                     val t = System.currentTimeMillis()
-                    if (n != length) { length = n; stillSince = t }
+                    val busy = parts.getOrNull(2) == "1"
+                    if (signature != answer) { signature = answer; stillSince = t }
                     val since = t - finishedAt
-                    val settled = complete && t - stillSince >= STILL && (n > 200 || since >= EMPTY)
+                    val ready = if (read.selector.isNotEmpty()) n > 0 else n > 200 || since >= EMPTY
+                    val settled = complete && !busy && ready && t - stillSince >= STILL
                     if (finishedAt != 0L && (settled || since >= LONGEST)) take(w) else Holon.main.postDelayed(this, 250)
                 }
             }
@@ -251,11 +259,15 @@ class PageRenderer(private val app: Application) : Renderer {
 
         private fun take(w: WebView) {
             Holon.main.removeCallbacks(look)
-            w.evaluateJavascript(READ) { answer ->
+            w.evaluateJavascript(extract) { answer ->
                 try {
                     val page = parseJson(JSONTokener(answer).nextValue() as String).obj()!!
-                    val at = page["url"].str()?.takeIf { web(it) } ?: asked
-                    if (failure == null) result = Rendered(at, page["title"].str().orEmpty(), page["text"].str().orEmpty(), page["html"].str().orEmpty())
+                    val at = w.url?.takeIf { web(it) } ?: asked
+                    val text = page["text"].str().orEmpty()
+                    if (failure == null) {
+                        if (read.selector.isNotEmpty() && text.isBlank()) failure = "no visible text matched the requested section"
+                        else result = Rendered(at, page["title"].str().orEmpty(), text, page["html"].str().orEmpty())
+                    }
                 } catch (e: Exception) {
                     if (failure == null) failure = "the page could not be read"
                 }
@@ -270,8 +282,60 @@ class PageRenderer(private val app: Application) : Renderer {
         const val STILL = 700L           // unchanged this long: it has settled
         const val EMPTY = 3500L          // a page with next to nothing on it is given this long to fill
         const val LONGEST = 9000L        // and no page is waited on longer than this after it loaded
-        const val MEASURE = "(function(){var b=document.body;return (document.readyState==='complete'?1:0)+':'+(b?b.innerText.length:0)})()"
-        const val READ = "(function(){var d=document,b=d.body,h=d.documentElement?d.documentElement.outerHTML:'';" +
-            "return JSON.stringify({url:location.href,title:d.title||'',text:b?b.innerText:'',html:h.length>3000000?h.slice(0,3000000):h})})()"
+        // Read visible text and keep a bounded set of link destinations. Never
+        // click, submit, scroll or load a resource in order to extract a link.
+        const val SCRIPT = """
+        (function(selector, full, keepHtml, take) {
+          var d=document, b=d.body, roots=[], words=[], size=0, busy=false;
+          function visible(n) {
+            return n && n.getClientRects().length && getComputedStyle(n).visibility==='visible' &&
+              !n.closest('[hidden],[aria-hidden="true"]');
+          }
+          if (selector) {
+            var matches=d.querySelectorAll(selector);
+            for (var i=0;i<Math.min(256,matches.length) && roots.length<32;i++) {
+              var node=matches[i];
+              if (visible(node) && !(roots.length && roots[roots.length-1].contains(node))) roots.push(node);
+            }
+          } else if (b) {
+            var main=full ? null : d.querySelector('main,[role="main"]');
+            if (!full && !main && d.querySelectorAll('article').length===1) main=d.querySelector('article');
+            busy=!!d.querySelector('main:empty,#app:empty,#root:empty,#__next:empty');
+            roots.push(visible(main) && (main.innerText || '').trim() ? main : b);
+          }
+          for (var j=0;j<roots.length && size<500000;j++) {
+            var root=roots[j], section=(root.innerText || '').trim().slice(0,500000-size);
+            busy=busy || !!root.closest('[aria-busy="true"]') || !!root.querySelector('[aria-busy="true"]') ||
+              /^(?:loading|please wait)\s*(?:\.{2,}|…)/im.test(section);
+            words.push(section);
+            size+=section.length;
+          }
+          var text=words.join('\n\n');
+          if (!take) {
+            // A placeholder and its replacement may be the same length.
+            var sample=text.slice(0,512)+text.slice(-512), hash=0;
+            for (var k=0;k<sample.length;k++) hash=(hash*31+sample.charCodeAt(k))|0;
+            return [d.readyState==='complete'?1:0,size,busy?1:0,hash].join(':');
+          }
+          var seen=Object.create(null), links=[], total=0;
+          function add(a) {
+            if (!visible(a) || !/^https?:$/.test(a.protocol) || a.username || a.password) return;
+            var href=a.href, label=(a.innerText || '').trim().replace(/\s+/g,' ').slice(0,140);
+            if (!label || !href || href.length>2048 || seen[href] || label===href) return;
+            seen[href]=true;
+            links.push('['+label.replace(/[\[\]]/g,'')+']('+href.replace(/\(/g,'%28').replace(/\)/g,'%29')+')');
+            total+=href.length+label.length;
+          }
+          for (var m=0;!keepHtml && m<roots.length && links.length<32 && total<8000;m++) {
+            var r=roots[m];
+            if (r.matches('a[href]')) add(r);
+            var all=r.querySelectorAll('a[href]');
+            for (var n=0;n<Math.min(all.length,256) && links.length<32 && total<8000;n++) add(all[n]);
+          }
+          if (links.length) text+='\n\n'+links.join('\n');
+          var html=keepHtml && d.documentElement ? d.documentElement.outerHTML.slice(0,3000000) : '';
+          return JSON.stringify({title:(d.title || '').slice(0,240),text:text,html:html});
+        })
+        """
     }
 }

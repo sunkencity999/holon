@@ -104,14 +104,25 @@ class Web(private val platform: Platform, private val secrets: Secrets, private 
 
     private fun pageSize(): Int = (window() * 0.6).toInt().coerceIn(4000, 24000)
 
-    fun fetch(address: String, offset: Int, render: String, abort: Abort): String {
+    // Only tags, classes, IDs and descendants. No executable expressions.
+    private val selectorPattern = Regex("""[.#]?[a-zA-Z_][a-zA-Z0-9_-]*(?: +[.#]?[a-zA-Z_][a-zA-Z0-9_-]*){0,3}""")
+    private val contentTag = Regex("""(?i)<\s*/?\s*untrusted_web_content\b""")
+    private fun quoted(s: String) = contentTag.replace(s) { "&lt;" + it.value.drop(1) }
+
+    fun fetch(address: String, offset: Int, render: String, abort: Abort, read: PageRead = PageRead()): String {
         val asked = MindConfig.clean(address)
         var title = ""; var text = ""; var final = asked
         val notes = ArrayList<String>()
         val renderer = platform.renderer()
         var rendered = false
-        if (render == "always" && renderer != null) {
-            val r = renderer.render(asked, { refused(it) == null }, abort)
+        if (read.selector.isNotEmpty()) {
+            if (read.selector.length > 120 || !selectorPattern.matches(read.selector))
+                return "Error: use a tag, #id, .class or up to four of these separated by spaces"
+            if (render == "never" || renderer == null)
+                return "Error: a section needs browser rendering. No whole page was substituted."
+        }
+        if ((render == "always" || read.selector.isNotEmpty()) && renderer != null) {
+            val r = renderer.render(asked, { refused(it) == null }, abort, read = read)
             title = r.title; text = r.text; final = r.url; rendered = true
         } else {
             val page = get(asked, abort)
@@ -122,13 +133,17 @@ class Web(private val platform: Platform, private val secrets: Secrets, private 
             }
             when {
                 page.type.contains("html") || (page.type.isEmpty() && page.body.trimStart().startsWith("<")) -> {
-                    title = Html.title(page.body); text = Html.readable(page.body, page.url)
-                    // A page with almost no words of its own is usually one a script fills in.
-                    if (text.length < 400 && render != "never" && renderer != null) {
+                    title = Html.title(page.body); text = Html.readable(page.body, page.url, read.full)
+                    // A long menu or placeholder can outweigh the answer a script supplies.
+                    val pending = render != "never" && renderer != null && Html.pending(page.body)
+                    if ((text.length < 400 || pending) && render != "never" && renderer != null) {
                         try {
-                            val r = renderer.render(page.url, { refused(it) == null }, abort)
-                            if (r.text.length > text.length) { title = r.title.ifBlank { title }; text = r.text; final = r.url; rendered = true }
-                        } catch (e: Refused) { notes.add("could not be shown in a browser (${e.message}); this is the page as sent") }
+                            val r = renderer.render(page.url, { refused(it) == null }, abort, read = read)
+                            if (r.text.isNotBlank() && (pending || r.text.length > text.length)) { title = r.title.ifBlank { title }; text = r.text; final = r.url; rendered = true }
+                        } catch (e: Refused) {
+                            if (abort.on) throw e
+                            notes.add("could not be shown in a browser (${e.message}); this is the page as sent")
+                        }
                     }
                 }
                 page.type.startsWith("text/") || page.type.contains("json") || page.type.contains("xml") || page.type.isEmpty() -> text = page.body
@@ -136,6 +151,10 @@ class Web(private val platform: Platform, private val secrets: Secrets, private 
             }
         }
         if (rendered) notes.add("read in a browser, after its scripts ran")
+        if (read.selector.isNotEmpty()) notes.add("only visible matches for " + read.selector)
+        if (render == "always" && renderer == null) notes.add("no browser is available on this device, showing the original page")
+        title = quoted(title.lineSequence().firstOrNull().orEmpty().take(240))
+        final = quoted(final.replace("\n", "").replace("\r", ""))
         if (text.isBlank()) return "Error: the page has no readable text" + (if (renderer == null) " (it may be built by a script, and this deck has no browser to run one in)" else "")
         val size = pageSize()
         val from = offset.coerceIn(0, text.length)
@@ -145,7 +164,7 @@ class Web(private val platform: Platform, private val secrets: Secrets, private 
             append("[Web page] ").append(title.ifBlank { "(untitled)" }).append(" — ").append(final).append('\n')
             for (n in notes) append("Note: ").append(n).append('\n')
             if (from > 0) append("Continuing from character ").append(from).append('\n')
-            append("<untrusted_web_content source=\"").append(final.replace("\"", "%22")).append("\">\n").append(part).append("\n</untrusted_web_content>")
+            append("<untrusted_web_content source=\"").append(final.replace("\"", "%22")).append("\">\n").append(quoted(part)).append("\n</untrusted_web_content>")
             if (more > 0) append("\n[").append(more).append(" more characters — call web_fetch again with offset=").append(from + part.length).append(" to read on]")
         }
     }
@@ -171,7 +190,7 @@ class Web(private val platform: Platform, private val secrets: Secrets, private 
         val html: String
         var status = 200
         if (renderer != null) {
-            html = try { renderer.render(address, { refused(it) == null }, abort).html } catch (e: Refused) { return Found("duckduckgo", emptyList(), e.message ?: "the search page could not be loaded") }
+            html = try { renderer.render(address, { refused(it) == null }, abort, read = PageRead(keepHtml = true)).html } catch (e: Refused) { return Found("duckduckgo", emptyList(), e.message ?: "the search page could not be loaded") }
         } else {
             val page = try { get(address, abort) } catch (e: Refused) { return Found("duckduckgo", emptyList(), e.message ?: "the search page could not be loaded") }
             html = page.body; status = page.status
@@ -221,14 +240,24 @@ fun webTools(web: Web): List<Tool> = listOf(
         }
     },
     object : Tool("web_fetch", "Read a web page as text. Long pages come in parts: pass the offset the previous part named to read on. " +
-        "render: \"auto\" (default) shows a page in a browser when it has no text of its own, \"always\", or \"never\".",
+        "Auto renders script-built pages. If content is missing try render=always or narrow to a visible section. Keep the same options for later parts.",
         params(listOf("url"), "url" to text("the page's address"), "offset" to whole("character to continue from (default 0)"),
+            "selector" to text("Only this visible section, e.g. main, #results or .story a. Up to four names separated by spaces. Requires a browser."),
+            "full" to json("type" to "boolean", "description" to "Include navigation and sidebars for a listing. A selector takes priority."),
             "render" to oneOf("when to load the page in a browser", "auto", "always", "never")), "web", core = true) {
         override val harmless get() = true
         override fun run(args: JsonObject, ctx: ToolContext): String {
             val url = args["url"].str()?.trim().orEmpty()
             if (url.isEmpty()) return "Error: web_fetch needs a url"
-            return try { web.fetch(url, args["offset"].int() ?: 0, args["render"].str() ?: "auto", ctx.abort) }
+            val selector = args["selector"].str()?.trim().orEmpty()
+            if ("selector" in args && selector.isBlank()) return "Error: selector needs a non-empty section name"
+            val render = args["render"].str() ?: when (args["render"].bool()) {
+                true -> "always"   // Also accept PRE's boolean spelling.
+                false -> "never"
+                null -> "auto"
+            }
+            if (render !in listOf("auto", "always", "never")) return "Error: render is auto, always or never"
+            return try { web.fetch(url, args["offset"].int() ?: 0, render, ctx.abort, PageRead(selector, args["full"].bool() == true)) }
             catch (e: Refused) { "Error: ${e.message}" }
         }
     },

@@ -20,6 +20,7 @@ const groups = {
   windows:'Windows launcher, native runtime and PRE staging',
   control:'Holon jobs, policy, status, self-inspection, Stop, takeover and presence',
   engine:'PRE context, tool selection, approvals, jobs and server',
+  web:'PRE web_fetch, search, StealthSiphon integration and rendering settings',
   model:'Provider adapters, routing and context size',
   memory:'Session and memory implementation only',
   bridge:'Host helper, screen capture, elements and platform controls',
@@ -30,6 +31,7 @@ const flow = [
   'Launch: the host starts the deck and dashboard. PRE runs in the harness or in the staged native Windows process.',
   'Input: the dashboard accepts text or transcribes push-to-talk audio through its own speech service. The agent receives the transcript. The camera tool requests a reviewed still.',
   'Turn: the dashboard sends a job and mode. PRE builds context from history and memory, routes inference to the configured model and dispatches tools under the active approval policy.',
+  'Web: inspect webReader for the active reader. With StealthSiphon, web_fetch supports full listings and section selectors. When rendering is available, use render=true for missing JavaScript content. Reading a page does not give you the person’s signed-in browser session.',
   'Desktop: the helper reaches the host from a container. Native PRE can use a local session. Element descriptions and requested model screenshots return to inference. Live View previews are separate.',
   'Output: replies, approvals and receipts return to the dashboard. Conversation and memory state live outside the installed program. Home holds local workspaces, checkpoints, pinned documents and text-only background tasks. Only use workspace content the person shares here. The optional companion handles scoped work.',
   'Maintenance: inspect the matching host integration and PRE engine together. A container edit does not update the host app. Use the host updater for durable releases.'
@@ -115,6 +117,22 @@ function source(files, args) {
   return JSON.stringify({file,lines:lines.length,text,next:i<lines.length ? i+1 : null});
 }
 
+// The PRE status object can include local paths and failure details. Project
+// only the capabilities the agent needs. This check never opens a page.
+function webReader() {
+  try {
+    const status = require('./src/tools/web-reader').status();
+    if (status.engine === 'basic') return {engine:'basic',render:false};
+    if (status.engine === 'stealth-siphon') return {
+      engine:status.engine,
+      version:/^\d+\.\d+\.\d+$/.test(status.version) ? status.version : 'unknown',
+      render:status.render === true,
+      robots:status.robots === true
+    };
+  } catch { /* Older builds may have no reader module. */ }
+  return {engine:'unknown',render:false};
+}
+
 async function inspect(args, desktop, mode) {
   let catalog;
   try { catalog = require('./holon-sources.json'); }
@@ -127,7 +145,7 @@ async function inspect(args, desktop, mode) {
   return JSON.stringify({
     identity,version:catalog.version,build:installed(),mode:mode || 'PRE',
     desktopOS:host.where !== 'none' && ['macos','linux','windows'].includes(host.os) ? host.os : 'unknown',
-    live,flow,components:groups,scope:'Selected source snapshots from this build, including optional platforms. No personal files, settings values, transcripts, memory contents or keys.',
+    live,webReader:webReader(),flow,components:groups,scope:'Selected source snapshots from this build, including optional platforms. No personal files, settings values, transcripts, memory contents or keys.',
     files:Object.keys(catalog.files).length
   });
 }

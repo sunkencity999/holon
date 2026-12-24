@@ -9,6 +9,10 @@ import java.net.URI
 
 object Html {
     private val DROP = Regex("(?is)<!--.*?-->|<(script|style|noscript|svg|template|iframe|nav|footer|aside)\\b[^>]*>.*?</\\1\\s*>")
+    private val DROP_FULL = Regex("(?is)<!--.*?-->|<(script|style|noscript|svg|template|iframe)\\b[^>]*>.*?</\\1\\s*>")
+    private val PENDING = Regex("""(?i)\baria-busy\s*=\s*["']?true\b|>\s*(?:loading|please wait)\s*(?:\.{2,}|…)\s*<|<(?:main|div)\b[^>]{0,400}\bid\s*=\s*["'](?:app|root|__next)["'][^>]{0,300}>\s*</""")
+    fun pending(html: String): Boolean = html.contains("<script", ignoreCase = true) && PENDING.containsMatchIn(html)
+
     private val TITLE = Regex("(?is)<title\\b[^>]*>(.*?)</title\\s*>")
     private val TAG = Regex("(?s)<(/?)([a-zA-Z][a-zA-Z0-9]*)\\b([^>]*)>")
     private val HREF = Regex("(?is)\\bhref\\s*=\\s*(\"([^\"]*)\"|'([^']*)'|([^\\s>]+))")
@@ -49,12 +53,16 @@ object Html {
             val to = lower.lastIndexOf("</$tag")
             if (from >= 0 && to > from && to - from > 400) return html.substring(from, to)
         }
-        val body = lower.indexOf("<body")
-        return if (body >= 0) html.substring(body) else html
+        return html.fromBody()
     }
 
-    fun readable(html: String, base: String): String {
-        val src = subject(DROP.replace(html, " "))
+    private fun String.fromBody(): String {
+        val at = indexOf("<body", ignoreCase = true)
+        return if (at >= 0) substring(at) else this
+    }
+
+    fun readable(html: String, base: String, full: Boolean = false): String {
+        val src = if (full) DROP_FULL.replace(html, " ").fromBody() else subject(DROP.replace(html, " "))
         val out = StringBuilder()
         var at = 0
         var pre = 0

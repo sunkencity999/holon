@@ -99,8 +99,11 @@ interface Listener {
 /** A page as a browser shows it, after its scripts have run. */
 interface Renderer {
     /** Returns the final address, the title and the readable text. Throws [Refused]. */
-    fun render(url: String, allow: (String) -> Boolean, abort: Abort, timeoutMs: Long = 25_000): Rendered
+    fun render(url: String, allow: (String) -> Boolean, abort: Abort, timeoutMs: Long = 25_000, read: PageRead = PageRead()): Rendered
 }
+
+/** A read-only view of a page. Only the search parser needs the raw document. */
+data class PageRead(val selector: String = "", val full: Boolean = false, val keepHtml: Boolean = false)
 
 class Rendered(val url: String, val title: String, val text: String, val html: String = "")
 

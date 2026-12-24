@@ -174,6 +174,12 @@ server.listen(0,'127.0.0.1',async () => {
     assert.equal(map.desktopOS,'macos');
     assert.match(map.version,/^\d+\.\d+\.\d+$/);
     assert.equal(map.mode,'pre');
+    assert(['basic','stealth-siphon'].includes(map.webReader.engine));
+    assert.equal(typeof map.webReader.render,'boolean');
+    assert(!('settingsFile' in map.webReader || 'chrome' in map.webReader));
+    assert(map.components.web && map.flow.some(line=>line.includes('StealthSiphon')));
+    const webFiles=JSON.parse(await load('holon-self.cjs').inspect({component:'web'},desktop));
+    assert(webFiles.files.includes('pre/web/src/tools/web-reader.js'));
     const catalog = load('holon-sources.json');
     assert.equal(map.files,Object.keys(catalog.files).length);
     assert(!JSON.stringify(map).includes('127.0.0.1'));

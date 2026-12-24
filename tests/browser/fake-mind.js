@@ -27,6 +27,14 @@ const BUILT = "<!doctype html><title>Built page</title><body><div id=\"app\"></d
   "setTimeout(function () { document.getElementById('app').textContent = 'These words were written by a script: ' + (6 * 7) + '. ' + " +
   "'The page as sent had none of them. '.repeat(14); }, 120);</script></body>";
 
+// The shell is longer than the finished article. Its link arrives after
+// the normal settling interval, and the sidebar is outside the selection.
+const LATE = '<!doctype html><title>Late</title><body><nav>Other stories</nav>' +
+  '<main aria-busy="true">' + 'Please wait. '.repeat(60) + '</main><script>' +
+  'setTimeout(function(){var n=document.querySelector("main");n.removeAttribute("aria-busy");' +
+  'n.innerHTML=\'<p id="news"><a href="/reef">Reef update</a><a hidden href="/hidden">Hidden</a></p>\';},1600);' +
+  '</script></body>';
+
 function fakeMind(host) {
   const server = http.createServer((req, res) => {
     let body = "";
@@ -37,6 +45,7 @@ function fakeMind(host) {
         return res.end(JSON.stringify({ data: [{ id: "fake-mind" }, { id: "another-mind" }] }));
       }
       if (req.method === "GET" && req.url === "/plain") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); return res.end(PLAIN); }
+      if (req.method === "GET" && req.url === "/late") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); return res.end(LATE); }
       if (req.method === "GET" && req.url === "/built") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); return res.end(BUILT); }
       if (req.method !== "POST" || !/\/chat\/completions$/.test(req.url)) { res.writeHead(404); return res.end("{}"); }
       server.auth = req.headers.authorization || "";          // the key the deck sent with its last request, for a check that one is kept

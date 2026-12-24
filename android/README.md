@@ -23,7 +23,7 @@ On the full dashboard, open **Home → Style** to try Hadal, Riso or Relay. The 
 
 ## Put it on a device
 
-Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.5.1/holon-deck-1.5.1.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.5.1/holon-deck-1.5.1-lite.apk) for other processors. The [Android 1.5.1 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.5.1) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
+Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.5.2/holon-deck-1.5.2.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.5.2/holon-deck-1.5.2-lite.apk) for other processors. The [Android 1.5.2 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.5.2) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
 
 To install the download or a build of your own, choose either method below.
 
@@ -282,6 +282,12 @@ deck, leave FULL, then leave the app running in the background.
 - Pages fetched for the mind are loaded in a separate hidden browser with images and
   third-party cookies off, every request checked against the refused addresses, and
   the text handed over inside a wrapper that says it is information, not instructions.
+
+## Reading web pages
+
+The phone uses its own WebView for pages built with JavaScript on Android 7 and newer with a supported WebView. The agent can ask `web_fetch` for a normal article, set `full=true` for listings and navigation, or supply a `selector` such as `#results` or `main .story a` to read a visible section. Selectors accept tags, IDs, classes and up to four parts separated by spaces. They require browser rendering. A missing match returns an error instead of the entire page.
+
+Auto mode checks for short pages and loading placeholders. The agent can use `render=always` for a late update or `render=never` for the original HTML. The reader waits up to nine seconds after load. It returns text and a bounded list of visible links. It does not follow those links or interact with the page. The normal network restrictions still apply. JavaScript support cannot supply a missing login or subscription.
 
 ## Build it
 

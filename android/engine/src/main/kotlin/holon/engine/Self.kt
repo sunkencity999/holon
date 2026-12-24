@@ -143,7 +143,7 @@ class Self(private val engine: Engine) {
         }).append('\n')
 
         append("\nTHE WEB\n- search: ").append(if (platform.secrets.has(Config.KEY_SEARCH)) "the Brave Search API (a key is saved)" else "DuckDuckGo's page (no search key is saved)")
-        append("\n- a page built by script: ").append(if (platform.renderer() != null) "loaded in this device's own browser engine" else "read as it is sent, without a browser").append('\n')
+        append("\n- a page built by script: ").append(if (platform.renderer() != null) "loaded in this device's own browser engine. web_fetch supports render=always, full=true for listings and selector for a visible section" else "read as it is sent, without a browser").append('\n')
 
         append("\nWHAT THE PERSON HAS SWITCHED ON\n")
         platform.hands()?.let { append("- your hands (seeing and operating the other apps): ").append(it.unavailable()?.let { why -> "off: $why" } ?: "on").append('\n') }

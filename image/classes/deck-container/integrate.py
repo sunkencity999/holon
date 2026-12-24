@@ -33,6 +33,7 @@ HOLON = {
 }
 PRE = {
     "engine": ["server.js", "src/context.js", "src/tools.js", "src/tools-defs.js", "src/tool-tiers.js"],
+    "web": ["src/tools/web.js", "src/tools/web-reader.js"],
     "model": ["src/ollama.js", "src/router.js", "src/context-window.js"],
     "memory": ["src/sessions.js", "src/memory.js"],
     "bridge": ["src/desktop.js", "src/host-bridge.js", "src/host-bridge-agent.js",

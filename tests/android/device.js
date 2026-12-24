@@ -508,6 +508,13 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
     check("web_fetch reads a page", /These words were in the page as it was sent/.test(r), r.slice(0, 200));
     r = await step("web_fetch", { url: "http://127.0.0.1:" + port + "/built" }, { ms: 60000 });
     check("web_fetch reads a page a script builds, in the device's own browser", /written by a script: 42/.test(r) && /read in a browser/.test(r), r.slice(0, 300));
+    const late = "http://127.0.0.1:" + port + "/late";
+    r = await step("web_fetch", { url: late }, { ms: 60000 });
+    check("a long loading screen yields to the shorter article and its link",
+      r.includes("Reef update") && r.includes(":" + port + "/reef") && !/Please wait|Other stories|hidden/i.test(r), r.slice(0, 180));
+    r = await step("web_fetch", { url: late, selector: "#news a", full: true }, { ms: 60000 });
+    check("a visible section can arrive late and never expands to the whole page",
+      r.includes("Reef update") && !/Other stories|hidden/i.test(r), r.slice(0, 180));
     r = await step("web_fetch", { url: base + "/identity" });
     check("web_fetch never reads the deck itself", /^Error/.test(r) && /deck itself/.test(r), r.slice(0, 200));
     r = await step("web_fetch", { url: "http://127.0.0.1:" + port + "/built", render: "always" }, { ms: 60000 });
