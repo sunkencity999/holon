@@ -93,6 +93,14 @@ jobs:
           # A runner's Chrome is not given the kernel's sandbox.
           HOLON_CHROME_ARGS: --no-sandbox
         run: python3 -m unittest -v tests.test_android
+      - name: Keep failing engine test reports from the app build
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-engine-test-report
+          path: android/engine/build/reports/tests/test
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Interruption, desktop regression and paired PRE gates
         env:
           HOLON_PUPPETEER: ${{ runner.temp }}/drive/node_modules/puppeteer-core

@@ -23,7 +23,9 @@ module.exports=async function checkMedia(browser,base,mobile) {
     requests.push({url:r.url(),referer:r.headers().referer || undefined});
     if(r.url()===frame)return r.respond({contentType:'text/html',body:'<!doctype html><title>Player</title>'});
     if(r.url().split("?")[0]===picture)return r.respond({contentType:'image/png',body:image});
-    if(r.url()===movie && video)return r.respond({contentType:'video/mp4',body:video});
+    // Without a clip the test below releases the request after inspecting
+    // the controls. An immediate abort can remove the element before $eval.
+    if(r.url()===movie)return video ? r.respond({contentType:'video/mp4',body:video}) : undefined;
     return r.abort();
   });
   const count=selector=>page.$$eval(selector,nodes=>nodes.length);
@@ -72,13 +74,17 @@ module.exports=async function checkMedia(browser,base,mobile) {
       await click('.crt-close');
       assert.equal(await count('iframe'),0);
       await click('.crt-next');
+      const pending = !video && page.waitForRequest(movie);
       await click('section.crt:last-child .crt-load');
       assert.deepEqual(await page.$eval('.crt video',n=>[n.src,n.controls,n.autoplay,n.playsInline]),[movie,true,false,true]);
       if(video) {
         await page.waitForFunction(()=>document.querySelector('.crt video').videoWidth>0);
         await page.$eval('.crt video',n=>n.play());
         await page.waitForFunction(()=>document.querySelector('.crt video').currentTime>0);
-      } else await page.waitForSelector('.crt-stage span');
+      } else {
+        await (await pending).abort();
+        await page.waitForSelector('.crt-stage span');
+      }
       await page.evaluate(()=>tell('stop',{}));
       assert.equal(await count('dialog.crt'),0);
       await click('section.crt .crt-load');
@@ -105,7 +111,7 @@ module.exports=async function checkMedia(browser,base,mobile) {
       assert.equal(await count('dialog.crt'),0);
       assert.deepEqual(requests,[]);
       await page.evaluate(()=>onEvent({type:'done'}));
-      await page.waitForSelector('dialog.crt iframe');
+      await page.waitForFunction(()=>document.querySelector('dialog.crt .crt-note')?.textContent.includes('Source'));
       assert.deepEqual(requests.map(r=>r.url),[frame]);
       assert.equal(await page.$eval('dialog.crt .crt-channel',n=>n.textContent),'1 / 2');
       assert.equal(await count('.crt-wide'),0);
@@ -147,7 +153,7 @@ module.exports=async function checkMedia(browser,base,mobile) {
           speak('Deep sea.');
           onEvent({type:'done'});
         });
-        await page.waitForSelector('dialog.crt iframe');
+        await page.waitForFunction(()=>document.querySelector('dialog.crt .crt-note')?.textContent.includes('Source'));
         assert.deepEqual(requests.map(r=>r.url),[frame,second,frame]);
       }
       await page.evaluate(()=>{
