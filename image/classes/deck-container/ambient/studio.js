@@ -192,7 +192,18 @@
       ws.send(JSON.stringify(Object.assign({type:"holon_studio",request,action,session},values)));
     });
   }
+  const here=token=>token===seq&&!ui.hidden&&!privateMode();
+  const social=socialWorkspace({space,change,call,show,here,begin,page,btn,primary,row,field,choice,heading,label,
+    notice,panel,noteLine,stamp,cut,uid,lastReply,capture,requestTask});
+  function releasePreview(){
+    page.querySelectorAll("[data-preview]").forEach(node=>{
+      if(node.pause)node.pause();
+      URL.revokeObjectURL(node.dataset.preview);
+      node.removeAttribute("src");node.removeAttribute("data-preview");
+    });
+  }
   function chat() {
+    releasePreview();
     if(!ui.hidden && dirty) rememberEditor();
     ui.hidden=true;body.classList.remove("studio-open");seq++;
     toggle.textContent="Home";toggle.setAttribute("aria-expanded","false");dirty=false;
@@ -218,11 +229,13 @@
     ui.hidden=false;body.classList.add("studio-open");
     toggle.textContent="Chat";toggle.setAttribute("aria-expanded","true");
     const token=++seq;
-    pane.scrollTop=0;page.textContent="";notice("");
+    releasePreview();pane.scrollTop=0;page.textContent="";notice("");
     tabButtons.forEach((b,i)=>b.setAttribute("aria-pressed",String(tabs[i]===next)));
     if(next==="Home")home();
     if(next==="More")more();
     if(next==="Heartbeat")heartbeat(token);
+    if(next==="Watches")watches(token);
+    if(next==="Social")social.render(token,item);
     if(next==="Desk")surface();
     if(next==="Edit")edit(item);
     if(next==="Tasks")tasks(token);
@@ -263,7 +276,7 @@
     if(top)copy.append(el("time","",stamp(top.at)));
     const continueWith=checkpoint ? primary("Resume →",goTo("Mark")) :
       recent?primary("Open "+recent.kind.toLowerCase()+" →",()=>show("Focus",recent)):primary("Catch a thought",()=>capture(box.value,"Composer"));
-    copy.append(row(continueWith,btn("Hold my place",goTo("Mark")),pulseButton()));
+    copy.append(row(continueWith,btn("Hold my place",goTo("Mark")),pulseButton(),btn("Social",goTo("Social"))));
     if(!legacy && look!=="ghost")hero.append(art);
     else hero.classList.add("text-only");
     hero.append(copy);land.append(hero);
@@ -425,7 +438,7 @@
     }
     page.append(contents);
     const actions=row(primary("Edit",()=>show("Edit",c)),btn("Discuss",()=>fillDraft("Discuss this "+c.kind.toLowerCase()+" as reference material. Ask before acting on it.\n\n"+c.text)),
-      btn("Compare",()=>show("Compare",c)),btn("Hand off",()=>{staged=c;show("Transfer");}));
+      btn("Make post",()=>social.compose({text:c.text.slice(0,3000)})),btn("Compare",()=>show("Compare",c)),btn("Hand off",()=>{staged=c;show("Transfer");}));
     if(!MOBILE && c.kind==="Link" && artifactPath.test(c.text) && HOLON.pre && HOLON.pre.page){
       const a=el("a","","Open artifact in PRE");
       a.href=new URL(HOLON.pre.page).origin+c.text;
@@ -489,7 +502,15 @@
           if(t.state==="running"){
             actions.append(btn("Stop task",()=>check("stop"),"danger"));
             setTimeout(()=>check("status"),3500);
-          }else if(t.text)actions.append(btn("Save to desk",()=>capture(t.text,"Background task · "+j.title,"Document")));
+          }else if(t.text)actions.append(btn("Save to desk",()=>capture(t.text,"Background task · "+j.title,"Document")),
+            btn("Save as post",async()=>{
+              const post={id:uid(),text:t.text.slice(0,3000),state:"Draft",target:j.target||"Bluesky",at:Date.now()};
+              await change(s=>{const d=s.social||(s.social={});d.queue=[post].concat(d.queue||[]);});
+              if(here(token)){
+                show("Social",{section:"Queue"});
+                if(t.text.length>3000)notice("Saved the first 3,000 characters. The full reply stays in Tasks.");
+              }
+            }));
         }catch(e){
           msg.textContent=e.message;actions.textContent="";
           actions.append(btn("Check receipt",()=>check("status")));
@@ -499,18 +520,21 @@
     });
     if(!states.length)list.append(noteLine("No background requests here yet."));
   }
-  function tasks(token){
-    begin("Background drafts","One request to your selected model. Text only, no tools or chat history. Two minutes, up to 1,536 output tokens. You can leave the page. Stopping the engine interrupts the task.");
-    const input=field(page,"Request",box.value,4,8000);
-    page.append(row(primary("Start background task",async()=>{
-      if(!input.value.trim() || input.value.length>8000 || !S.link)throw Error("Connect and enter 1 to 8,000 characters.");
-      const id=uid(),session=talkingIn,job={id,title:cut(input.value.trim(),90),at:Date.now()},text=input.value.trim();
+  async function requestTask(text,token,target){
+      if(!text.trim() || text.length>8000 || !S.link)throw Error("Connect and enter 1 to 8,000 characters.");
+      const id=uid(),session=talkingIn,job={id,title:cut(text.trim(),90),at:Date.now(),target};
       // Reserve the id before dispatch. An uncertain result can only be
       // checked with this id, never automatically replayed.
       await change(s=>{s.jobs=[job].concat(s.jobs||[]);});
       if(session!==talkingIn || token!==seq || ui.hidden)return;
       try{await call("start",{id,text});}catch(e){failure(e);return;}
       if(token===seq)show("Tasks");
+  }
+  function tasks(token){
+    begin("Background drafts","One request to your selected model. Text only, no tools or chat history. Two minutes, up to 1,536 output tokens. You can leave the page. Stopping the engine interrupts the task.");
+    const input=field(page,"Request",box.value,4,8000);
+    page.append(row(primary("Start background task",async()=>{
+      await requestTask(input.value,token);
     }),btn("Refresh",goTo("Tasks"))),heading("Receipts"));
     taskRows(page,token,false);
     if(history.length){
@@ -731,6 +755,66 @@
     });
     return ask;
   }
+  async function watches(token){
+    begin("Page watches","Deck-wide · Checks public pages about once an hour while Heartbeat runs.");
+    page.append(row(btn("Heartbeat",goTo("Heartbeat")),btn("Social",goTo("Social"))));
+    try{
+      const h=(await call("heartbeat",{op:"status"})).heartbeat;
+      if(!here(token))return;
+      if(!h.enabled){
+        page.append(panel("Heartbeat is off","Review the schedule and model settings in Heartbeat before enabling page watches."));
+        return;
+      }
+      const list=h.watches||[];
+      async function update(op,values){
+        await call("heartbeat",Object.assign({op},values));
+        if(here(token))show("Watches");
+      }
+      if(list.length<6){
+        const form=el("details","studio-card");
+        form.open=!list.length;
+        form.append(el("summary","","Watch a page · "+list.length+" of 6"),
+          noteLine("Use a public HTTPS page with no sign-in, redirects, query or private links. The site sees the request. Holon keeps the first 32,000 readable characters or matching sentences locally. No scripts or model calls."));
+        const url=field(form,"Page address","",0,512),topic=field(form,"Only sentences containing · optional","",0,64);
+        url.placeholder="https://example.org/releases";url.autocapitalize="none";url.spellcheck=false;
+        topic.placeholder="e.g. Android";
+        form.append(row(primary("Start watching",async()=>{
+          const address=url.value.trim(),term=topic.value.trim();
+          if(!/^https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,63}(?:\/[^?#\s\\]*)?$/i.test(address)||
+             /\.(local|localhost|internal|lan|home|arpa)(\/|$)/i.test(address))
+            throw Error("Use the final public HTTPS address without parameters or a fragment.");
+          if(list.some(w=>w.url===new URL(address).href&&w.topic===term))throw Error("Already watching that page and topic.");
+          await update("watch",{url:address,topic:term});
+        })));
+        page.append(form);
+      }
+      if(list.length){
+        page.append(row(h.running?noteLine("Checking…"):btn("Check pages",()=>update("scan")),btn("Refresh status",goTo("Watches"))),
+          noteLine("The first reading is quiet. Manual checks skip pages read in the last minute. Removing a watch deletes its saved text and change."));
+        list.forEach(w=>{
+          const card=panel(w.topic||"All readable text");
+          const a=el("a","",w.url);
+          a.href=w.url;a.target="_blank";a.rel="noreferrer noopener";
+          if(/^https:\/\//i.test(w.url))card.append(row(a));
+          card.append(noteLine(!w.at?"Waiting for first read":stamp(w.at)+" · "+
+            (!w.ok?"Unavailable. Check the address or site restrictions. Previous readings kept.":
+              w.matched?"Watching":"No matching sentences yet.")));
+          if(w.change){
+            const delta=el("div","social-paper");
+            delta.append(label("Changed · "+stamp(w.change.at)),noteLine("Before"),el("p","",w.change.before||"No match"),
+              noteLine("After"),el("p","",w.change.after||"No match"));
+            card.append(delta,row(btn("Draft about change",()=>social.compose({link:w.url,
+              reference:"Before · "+(w.change.before||"No match")+"\nAfter · "+(w.change.after||"No match")}))));
+
+          }
+          const remove=btn("Remove watch",()=>remove.replaceWith(btn("Confirm removal",()=>update("unwatch",{id:w.id}),"danger")));
+          card.append(row(remove));page.append(card);
+        });
+        if(h.running)setTimeout(()=>{if(here(token)&&!page.querySelector("details[open],button.danger"))show("Watches");},2400);
+      }
+    }catch(e){if(here(token))failure(e);}
+  }
+
   function curiosityPanel(h,run){
     const c=h.curiosity;
     const sourceNames={archive:"National Declassification Center",corrections:"Crossref · notice",builds:"Show HN",
@@ -811,6 +895,11 @@
         page.append(noteLine("Checking the deck… You can leave this page."));
         setTimeout(()=>{if(here())heartbeat(token,"status");},1500);
       }
+      const watched=h.watches||[];
+      page.append(row(btn("Page watches",goTo("Watches")),noteLine(watched.length+" of 6 active")));
+      watched.filter(w=>w.change).sort((a,b)=>b.change.at-a.change.at).slice(0,2).forEach(w=>{
+        page.append(panel("Page changed · "+stamp(w.change.at),w.url+"\n"+(w.change.after||"The matching text disappeared.")));
+      });
       page.append(curiosityPanel(h,run));
       if(h.brief){
         const brief=panel("Morning review · "+stamp(h.brief.at),h.brief.body);
@@ -848,9 +937,9 @@
           controls.append(btn("Review today",run("review")));
         if(h.unread)controls.append(btn("Mark read",run("read")));
       }
-      controls.append(h.curiosity?clearButton("Turn off and clear report","Turn off Heartbeat and erase this report and all curiosity history?",run("disable")):
+      controls.append(h.curiosity||watched.length?clearButton("Turn off and clear report","Turn off Heartbeat and erase this report, all page watches and curiosity history?",run("disable")):
         btn("Turn off and clear report",run("disable")));
-      page.append(controls,noteLine(h.curiosity?"Only new health findings and new curiosity items get a badge. Morning follow-ups stay here.":"Only new health findings and the morning review get a badge. System changes always need your decision."));
+      page.append(controls,noteLine("Changes to watched pages get a badge. "+(h.curiosity?"New health findings and curiosity items also get badges. Morning follow-ups stay here.":"New health findings and the morning review also get badges.")));
     }catch(e){if(here())failure(e);}
   }
   setInterval(ping,60000);
@@ -858,7 +947,7 @@
 
   function more(){
     begin("Workspace tools","Local to this deck. The PRE or Android engine owns conversation history and memory.");
-    page.append(row(primary("Spaces",goTo("Spaces")),pulseButton(),btn("Hold my place",goTo("Mark")),btn("Catch this",()=>capture(box.value,"Composer")),
+    page.append(row(primary("Spaces",goTo("Spaces")),pulseButton(),btn("Social",goTo("Social")),btn("Hold my place",goTo("Mark")),btn("Catch this",()=>capture(box.value,"Composer")),
       btn("What changed?",goTo("Briefing")),btn("Hand off",goTo("Transfer")),btn("Talk and theme settings",()=>{chat();$("talkset").click();})));
     const mind=(api.identity||{}).live || (api.identity||{}).mind || {};
     page.append(heading("Current deck"),noteLine((MOBILE?"Android":"Desktop")+" · "+(mind.model || S.mind || "model unknown")+" · "+(S.mode || "current")+" · "+look),

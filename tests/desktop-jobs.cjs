@@ -478,3 +478,58 @@ test('only the requesting job can queue supported media and preserve the selecti
   assert.match(present(urls),/^Error/);
   assert.equal(c.events.at(-1).type,'done');
 });
+
+const publicWeb=require('../image/classes/deck-container/holon-public.cjs');
+test('Public reads stay on fixed feed routes or explicit public pages',async()=>{
+  for(const bad of ['http://news.example','https://127.1','https://[::1]','https://router.local','https://me:p@x.org','https://x.org/?token=a','https://x.org:1234'])
+    assert.throws(()=>publicWeb.pageURL(bad));
+  for(const bad of ['@x.org?access_token=xyz','#foo/bar','https://test.example','@x.local/'])assert.throws(()=>publicWeb.source(bad));
+  assert.equal(publicWeb.source('#rust'),'https://mastodon.social/api/v1/timelines/tag/rust?limit=10');
+  const rows=await publicWeb.feed('@test.example',async url=>{
+    assert.equal(url,'https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?filter=posts_no_replies&limit=10&actor=test.example');
+    const post={author:{handle:'test.example'},uri:'at://did:plc:demo/post/123',record:{text:'<img src=x>'}};
+    return {code:200,mime:'application/json',body:JSON.stringify({feed:[{post},{post:{...post,labels:[{}]}}]})};
+  });
+  assert.deepEqual(rows,[{by:'@test.example',text:'<img src=x>',url:'https://bsky.app/profile/test.example/post/123',date:''}]);
+  const url='https://example.org/read';
+  const paths=[];
+  await assert.rejects(publicWeb.page(url,null,async u=>{
+    paths.push(u);return {code:200,body:'User-agent: *\nDisallow: /re*'};
+  }));
+  assert.deepEqual(paths,['https://example.org/robots.txt']);
+  await assert.rejects(publicWeb.page(url,null,async u=>({code:u===url?302:404,body:''})));
+  assert.equal(await publicWeb.page(url,null,async u=>({code:u===url?200:404,mime:'text/plain',body:'plain'})),'plain');
+});
+test('Heartbeat watches are quiet on baseline, deduplicated, topic-local and keep good reads across failures',async t=>{
+  const dir=require('fs').mkdtempSync(require('path').join(require('os').tmpdir(),'holon-watch-'));
+  t.after(()=>require('fs').rmSync(dir,{recursive:true,force:true}));
+  let now=Date.UTC(2026,4,1,14),response='Phone launch Friday. Other text.',calls=0;
+  const options={dir,now:()=>now,check:async()=>({issues:[],checks:[]}),lookup:async()=>({}),
+    readPage:async(url)=>{assert.equal(url,'https://example.org/news');calls++;return response;}};
+  let h=heartbeat.create(options);
+  const watch={op:'watch',url:'https://example.org/news',topic:'phone'};
+  assert.throws(()=>h.handle(watch));
+  h.handle({op:'enable'});await tick();
+  h.handle(watch);await tick();
+  assert.equal(calls,1);
+  assert.throws(()=>h.handle(watch));
+  const initial=h.handle({});
+  assert.equal(initial.unread,false);assert.equal(initial.watches[0].ready,true);
+  assert.equal(JSON.stringify(initial).includes('Friday'),false);
+  h=heartbeat.create(options);await h.tick('scan');assert.equal(calls,1);
+  now+=3600000;response='Phone   launch Friday. Other text changed.';await h.tick();
+  assert.equal(h.handle({}).unread,false);
+  now+=3600000;response='';await h.tick();assert.equal(h.handle({}).watches[0].ok,false);
+  now+=3600000;response='Phone launch Monday.';await h.tick();
+  const changed=h.handle({});
+  assert.equal(changed.unread,true);assert.equal(changed.watches[0].change.before,'Phone launch Friday.');
+  assert.equal(changed.watches[0].change.after,response);
+  h.handle({op:'read'});now+=3600000;await h.tick();
+  assert.equal(h.handle({}).unread,false);
+  let finish;response=new Promise(resolve=>{finish=resolve;});now+=3600000;
+  const run=h.tick();
+  h.handle({op:'unwatch',id:changed.watches[0].id});finish('Phone launch Tuesday.');await run;
+  assert.deepEqual(h.handle({}).watches,[]);assert.equal(h.handle({}).unread,false);
+  h.handle(watch);await tick();h.handle({op:'disable'});
+  assert.deepEqual(heartbeat.create(options).handle({}).watches,[]);
+});

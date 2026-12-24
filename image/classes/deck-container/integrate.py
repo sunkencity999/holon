@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 # one per system; each machine runs the one that is its own.
 ADDED = ("holon-jobs.cjs", "holon-studio.cjs", "holon-heartbeat.cjs", "holon-senses.cjs", "holon-self.cjs", "holon-gate.cjs", "holon-presence.cjs",
          "holon-presence.ps1", "holon-presence.jxa", "holon-presence.py",
-         "holon-body.cjs", "holon-curiosity.cjs", "holon-curiosity.json")
+         "holon-body.cjs", "holon-public.cjs", "holon-curiosity.cjs", "holon-curiosity.json")
 
 # Snapshot only these source files. Never enumerate a checkout, installed
 # state, a user's home, generated configuration, or the app's working directory.
@@ -25,7 +25,7 @@ HOLON = {
     "runtime": [CLASS + name for name in ("install.sh", "Dockerfile", "entrypoint.sh", "compose.yaml",
                                            "compose.host.yaml", "mind_probe.py", "integrate.py")],
     "windows": ["app/windows/native/holon.ps1", "app/windows/native/stage-pre.ps1", "app/windows/holon-app.ps1"],
-    "dashboard": [CLASS + "ambient/" + name for name in ("server.py", "index.html", "desktop.js", "studio.js", "studio.css", "palettes.css", "instruments.js", "media.js", "media.css", "themes/yako.js")],
+    "dashboard": [CLASS + "ambient/" + name for name in ("server.py", "index.html", "desktop.js", "studio.js", "social.js", "studio.css", "palettes.css", "instruments.js", "media.js", "media.css", "themes/yako.js")],
     "mac": ["app/macos/holon-window.swift", "app/install-app.sh"],
     "control": [CLASS + name for name in ADDED],
     "companion": ["app/companion/" + name for name in ("main.cjs", "scope.cjs", "scope.py", "scope.swift", "scope.ps1")],

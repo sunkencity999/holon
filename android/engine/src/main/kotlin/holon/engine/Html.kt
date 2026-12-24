@@ -61,6 +61,10 @@ object Html {
         return if (at >= 0) substring(at) else this
     }
 
+    // Ignore navigation targets (including rotating query parameters)
+    // when comparing page text between background reads.
+    fun watchText(html: String): String = plain(subject(DROP.replace(html, " ")))
+
     fun readable(html: String, base: String, full: Boolean = false): String {
         val src = if (full) DROP_FULL.replace(html, " ").fromBody() else subject(DROP.replace(html, " "))
         val out = StringBuilder()

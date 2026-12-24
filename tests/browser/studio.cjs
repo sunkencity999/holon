@@ -168,6 +168,72 @@ const mobile=process.env.HOLON_ENGINE;
       assert.equal(fs.existsSync(path.join(temp,'holon-heartbeat-v1.json')),false);
       await text('Back to Home');
     }
+    // Fake source and heartbeat responses only. Never follow a composer link.
+    await go('hadal');
+    await p.setViewport({width:320,height:640,isMobile:!!mobile,hasTouch:!!mobile});
+    await p.evaluate(()=>{
+      const original=ws.send.bind(ws);
+      window.reads=0;window.handoffs=[];
+      HOLON.sharePost=true;
+      if(WINDOW)WINDOW.postMessage=m=>window.handoffs.push(m);
+      let watches=[];
+      ws.send=raw=>{
+        const q=JSON.parse(raw);
+        if(q.action==='feed'){
+          window.reads++;
+          tell('event',Object.assign({type:'studio_result',request:q.request},window.reads===1?
+            {posts:[{text:'Hello <img src=x> test',by:'@writer',url:'https://mastodon.social/web/statuses/42'},
+              {text:'unsafe',by:'@bad',url:'javascript:alert(1)'}]}:{error:'offline'}));
+        }else if(q.action==='heartbeat'){
+          if(q.op==='watch')watches=[{url:q.url,topic:q.topic,id:'123',at:Date.now(),ok:true,matched:true,
+            change:{at:Date.now(),before:'Old text',after:'<svg> New text'}}];
+          if(q.op==='unwatch')watches=[];
+          tell('event',{type:'studio_result',request:q.request,heartbeat:{enabled:true,watches}});
+        }else return original(raw);
+      };
+    });
+    const fits=async()=>assert(await p.$eval('.studio-pane',n=>n.scrollWidth<=n.clientWidth+2));
+    await text('Social');await text('#linux');await text('Add source');await waitFor('Refresh feed');
+    assert.equal(await p.evaluate(()=>window.reads),0);
+    await text('Refresh feed');await waitFor('Hello <img');
+    await fits();
+    assert.equal(await p.$$eval('.social-feed img',ns=>ns.length),0);
+    assert.equal(await p.$$eval('.social-feed a',ns=>ns.length),1);
+    await text('Refresh feed');await waitFor('Unavailable · #linux');await waitFor('Hello <img');
+    await text('Page watches');await waitFor('Page address');
+    await p.type('#studio input','https://example.org/news');await text('Start watching');await waitFor('Old text');
+    await fits();
+    assert.equal(await p.$$eval('.social-paper svg',ns=>ns.length),0);
+    await text('Remove watch');await text('Confirm removal');await waitFor('Watch a page · 0 of 6');
+    await p.type('#studio input','https://example.org/news');await text('Start watching');await waitFor('Old text');
+    await text('Draft about change');await waitFor('Old text');
+    assert.equal(await p.$eval('#studio textarea',v=>v.value),'');
+    await text('Discard edit');await text('Feed');await text('Write about this');
+    await p.type('#studio textarea','A & B?');
+    await text('Feed');await text('Resume unsaved post');
+    assert.equal(await p.$eval('#studio textarea',v=>v.value),'A & B?');
+    await text('Review post');await waitFor('I published this');
+    await fits();
+    assert.equal(await p.$eval('#studio a',a=>new URL(a.href).searchParams.get('text')),'A & B?\n\nhttps://mastodon.social/web/statuses/42');
+    assert.equal(await p.evaluate(()=>window.handoffs.length),0);
+    if(process.env.STUDIO_PICTURES)await p.screenshot({path:path.join(process.env.STUDIO_PICTURES,'review.png')});
+    await go('yako');await text('Social');await text('Queue · 1');await text('Open review');
+    await text('Back to queue');await text('Open review');await text('I published this');await waitFor('Marked published');
+    await text('Write');await p.type('#studio textarea','Another draft');await text('Save draft');await waitFor('Draft · 1');
+    await go('hadal');await text('Social');await text('Queue');await waitFor('Another draft');
+    await fits();
+    await text('Delete');await text('Confirm delete');await p.waitForFunction(()=>!document.querySelector("#studio").innerText.includes("Another draft"));
+    if(mobile){
+      await text('Write');await p.type('#studio textarea','A new caption');
+      await p.$eval('#studio details',d=>{d.open=true;});
+      await text('Request a suggestion');await waitFor('Save as post');
+      assert.deepEqual(mind.tools,[]);
+      await text('Save as post');await waitFor('Draft · 1');
+      await text('Resume unsaved post');
+      assert.equal(await p.$eval('#studio textarea',v=>v.value),'A new caption');
+      await text('Discard edit');
+    }
+    console.log('Social refresh, inert text, offline recovery, watch removal, draft and reviewed handoff passed');
     // Render a private finding without sending any excerpts to a real provider.
     await go('hadal');
     await p.evaluate(()=>{

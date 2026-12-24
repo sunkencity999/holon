@@ -610,7 +610,17 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
           try { want = Math.round((await windowAt()).w / (d / 160)); } catch { want = whole; }
           if (Math.abs(got.w - want) <= 3 && want >= whole * 0.75) break;
         }
-        await sleep(900);
+        // Android can revise the system bar insets after the requested
+        // width has settled. Wait for *both* dimensions to stabilize before
+        // comparing the footer and fixed sheet against the same viewport.
+        let stable = 0;
+        for (let i = 0; i < 32 && stable < 6; i++) {
+          await sleep(250);
+          const next = await size();
+          stable = next.w === got.w && next.h === got.h ? stable + 1 : 0;
+          got = next;
+        }
+        if (stable < 6) throw new Error(name + ": Android did not settle after resizing");
         if (front() !== PKG) { toFront(); await sleep(800); }
         check(name + ": Android gives the page " + want + " wide (of a screen " + whole + " wide), and the page takes it",
               Math.abs(got.w - want) <= 3 && want >= whole * 0.75, [got, want, whole]);

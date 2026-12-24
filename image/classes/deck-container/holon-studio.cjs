@@ -4,6 +4,7 @@
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
 const uuid = () => require('node:crypto').randomBytes(16).toString('hex');
 const active = new Map();
+let feeds=0;
 const valid = id => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id);
 
 function handle(msg, session, send, api) {
@@ -13,6 +14,13 @@ function handle(msg, session, send, api) {
     reply({error:'Select the conversation again.'}); return true;
   }
   try {
+    if (msg.action === 'feed') {
+      if(feeds>=4)throw Error();
+      feeds++;
+      require('./holon-public.cjs').feed(msg.source).then(posts=>reply({posts}),
+        ()=>reply({error:'Public feed unavailable.'})).finally(()=>feeds--);
+      return true;
+    }
     if (msg.action === 'heartbeat') {
       reply({heartbeat:require('./holon-heartbeat.cjs').handle(msg)});return true;
     }

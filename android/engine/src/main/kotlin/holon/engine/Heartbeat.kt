@@ -27,7 +27,8 @@ class Heartbeat(
     private val judge: (String,Abort)->String = { input,abort ->
         require(engine.config.mind.configured)
         engine.draft(Curiosity.prompt,input,abort,4096,Curiosity.format)
-    }
+    },
+    private val readPage: (String,Abort)->String = { url,abort -> PublicWeb.page(url,abort) }
 ) {
     private val platform = engine.platform
     private val file = File(platform.dataDir,"holon-heartbeat-v1.json")
@@ -161,10 +162,17 @@ class Heartbeat(
         active?.fire()
         active=null
     }
-    @Synchronized fun handle(op:String):JsonObject {
+    @Synchronized fun handle(op:String, input:JsonObject=json()):JsonObject {
         if (op=="badge") return json("enabled" to enabled,"unread" to (state["unread"].bool()==true))
         require(state["version"].int()==1 && state["enabled"].bool()!=null)
         when (op) {
+            "watch","unwatch" -> {
+                require(enabled)
+                val list=watches()
+                val updated=if(op=="watch") list+PublicWeb.watch(input,list) else list.filter { it["id"]!=input["id"] }
+                save(state.with("watches" to updated))
+                if(op=="watch")request("watch")
+            }
             "disable" -> {
                 close()
                 save(json("version" to 1,"enabled" to false,"day" to state["day"],"threadDay" to state["threadDay"]))
@@ -185,15 +193,19 @@ class Heartbeat(
                 active=null
                 save(state.with("curiosity" to Skip))
             }
-            "check","review","retryReading" -> request(op)
+            "check","review","retryReading","scan" -> request(op)
         }
         val today=SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(now()))
         val threads=state["curiosity"].obj()
-        return state.with("running" to (active!=null),"zone" to TimeZone.getDefault().id,
+        return state.with("watches" to watches().map { it.with("text" to Skip,
+            "ready" to (it["text"].str()!=null),"matched" to !it["text"].str().isNullOrEmpty()) },
+            "running" to (active!=null),"zone" to TimeZone.getDefault().id,
             "curiosity" to Curiosity.summary(threads),
             "retryAllowed" to retryAllowed(today),
             "reviewed" to (state["day"].str()==today && (threads==null || state["threadDay"].str()==today)))
     }
+
+    private fun watches()=state["watches"].arr().orEmpty().mapNotNull { it.obj() }
 
     private fun retryAllowed(date:String)=state["threadDay"].str()==date && state["retryDay"].str()!=date &&
         state["curiosity"]["status"].str()=="unavailable"
@@ -208,11 +220,18 @@ class Heartbeat(
         val morning=!retry && (op=="review" || hour in 8..11) && state["day"].str()!=date
         val explore=retry || (state["curiosity"].obj()!=null && (op=="review" || hour>=8) && state["threadDay"].str()!=date)
         val last=state["at"].long()
-        if (!morning && !explore && op!="check" && last!=null && at-last in 0 until HOUR) return
+        val watchOnly=op=="scan" || op=="watch" || (!morning && !explore && op!="check" && last!=null && at-last in 0 until HOUR)
+        val interval=if(op=="scan")60000L else HOUR
+        val due=watches().filter { w-> w["at"].long()?.let { at-it !in 0 until interval } ?: true }
+        if(watchOnly && due.isEmpty()) return
         val abort=Abort()
         active=abort
         thread(name="holon-health",isDaemon=true) {
-            try { run(at,date,morning,explore,retry,abort) }
+            try {
+                val changed=scan(due,at,abort)
+                if(!watchOnly) run(at,date,morning,explore,retry,abort,changed)
+                else if(changed) synchronized(this) { if(active===abort && enabled) platform.heartbeatReady() }
+            }
             catch (_:Exception) { /* keep the prior report on transient failure */ }
             finally { synchronized(this) { if (active===abort) active=null } }
         }
@@ -224,7 +243,27 @@ class Heartbeat(
         while (!stopped() && synchronized(this) { active===job }) Thread.sleep(100)
     }
 
-    private fun run(at:Long,date:String,morning:Boolean,explore:Boolean,retry:Boolean,abort:Abort) {
+    private fun scan(due:List<JsonObject>,at:Long,abort:Abort):Boolean {
+        var alert=false
+        for(w in due){
+            if(abort.on)break
+            if(!synchronized(this){ watches().any { it["id"]==w["id"] } })continue
+            val result=try { PublicWeb.compare(w,readPage(requireNotNull(w["url"].str()),abort),at) }
+                catch(_:Exception){ w.with("ok" to false,"at" to at) }
+            synchronized(this){
+                if(active!==abort || !enabled)return false
+                val list=watches()
+                if(list.any { it["id"]==w["id"] }){
+                    if(w["change"]!=result["change"])alert=true
+                    save(state.with("watches" to list.map { if(it["id"]==w["id"]) result else it },
+                        "unread" to (alert || state["unread"].bool()==true)))
+                }
+            }
+        }
+        return alert
+    }
+
+    private fun run(at:Long,date:String,morning:Boolean,explore:Boolean,retry:Boolean,abort:Abort,watchAlert:Boolean) {
         val report=health()
         val issues=report["issues"].arr().orEmpty().mapNotNull { it.str() }
         val prior=synchronized(this) { state["web"].obj() }
@@ -240,7 +279,7 @@ class Heartbeat(
             if (morning) save(state.with("day" to date))
             fresh
         }
-        var alert=changed
+        var alert=changed||watchAlert
         if (morning && !abort.on) {
             val text=runCatching { excerpts(at) }.getOrDefault("")
             val child=Abort()

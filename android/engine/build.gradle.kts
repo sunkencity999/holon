@@ -23,6 +23,7 @@ tasks.named<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>("compileKotlin") {
 }
 
 dependencies {
+    implementation("com.squareup.okhttp3:okhttp:4.12.0") // Public reads require a DNS check at connection time.
     api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")       // its trees are what the engine and the app pass each other
     testImplementation(kotlin("test-junit"))
 }
@@ -32,7 +33,7 @@ val deckPage = rootProject.layout.projectDirectory.dir("../image/classes/deck-co
 tasks.processResources {
     from(deckPage.file("../holon-curiosity.json")) { into("holon/page") }
     from(deckPage) {
-        include("index.html", "palettes.css", "studio.css", "studio.js", "instruments.js", "media.css", "media.js", "themes/*.css", "themes/*.js", "icons/holon-32.png", "icons/holon-256.png")
+        include("index.html", "palettes.css", "studio.css", "studio.js", "social.js", "instruments.js", "media.css", "media.js", "themes/*.css", "themes/*.js", "icons/holon-32.png", "icons/holon-256.png")
         into("holon/page")
     }
     // A program cannot list a folder inside itself, so the looks are named in a file.

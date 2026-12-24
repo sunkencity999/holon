@@ -258,6 +258,10 @@ class MainActivity : Activity() {
                     said["do"].str() == "loop" && Holon.visible -> startLoop(said["mode"].str())
                     said["do"].str() == "readback" && Holon.visible -> readback(said["text"].str().orEmpty())
                     said["do"].str() == "voiceState" -> VoiceService.report(this@MainActivity)
+                    said["do"].str() == "sharePost" && Holon.visible && Holon.platform.scopedWindow -> {
+                        val caption=said["text"].str()?.takeIf { it.isNotBlank() && it.length<=5000 } ?: return@runOnUiThread
+                        if(said["attach"].str()=="pick")pickMedia(caption) else sharePost(caption)
+                    }
                     said["do"].str() == "work" && Holon.visible -> sheet(said["sheet"].str().orEmpty())
                     said["do"].str() == "summary" && Holon.visible -> {
                         val id=said["receipt"].str().orEmpty()
@@ -279,6 +283,60 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    // The dashboard can supply a caption, never a file name or URI. Only
+    // the system picker can grant a temporary read of one chosen document.
+    private var pendingCaption:String?=null
+    private val postMedia=7312
+    private fun pickMedia(caption:String) {
+        if(pendingCaption!=null)return
+        pendingCaption=caption
+        val pick=Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type="*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("image/*","video/*"))
+        }
+        try { startActivityForResult(pick,postMedia) }
+        catch (_:ActivityNotFoundException) { pendingCaption=null; shareUnavailable() }
+    }
+
+    @Deprecated("Activity result callback")
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode!=postMedia)return
+        val caption=pendingCaption ?: return
+        pendingCaption=null
+        if(resultCode!=RESULT_OK)return
+        val uri=data?.data ?: return
+        if(uri.scheme!="content" || uri.authority.isNullOrBlank() ||
+            uri.authority!!.startsWith(packageName) || !mine(web?.url?.let(Uri::parse)))return
+        sharePost(caption,uri)
+    }
+
+    private fun shareUnavailable(){
+        android.widget.Toast.makeText(this,"Could not share. The post is still in Review.",android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun sharePost(caption:String,media:Uri?=null) {
+        try {
+            val share=Intent(Intent.ACTION_SEND).apply {
+                type="text/plain"
+                putExtra(Intent.EXTRA_TEXT,caption)
+                if(media!=null){
+                    val mime=contentResolver.getType(media)
+                    if(mime==null || !(mime.startsWith("image/") || mime.startsWith("video/"))){
+                        shareUnavailable()
+                        return
+                    }
+                    type=mime
+                    clipData=android.content.ClipData.newUri(contentResolver,"Selected media",media)
+                    putExtra(Intent.EXTRA_STREAM,media)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            }
+            startActivity(Intent.createChooser(share,"Share reviewed post"))
+        } catch (_:RuntimeException){ shareUnavailable() }
     }
 
     fun loopState(state: String, message: String) {

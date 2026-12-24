@@ -940,6 +940,19 @@ final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         return nil
     }
 
+    // Only a picker in our main dashboard may request a local attachment.
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        guard frame.isMainFrame, let url = frame.request.url, way(for: url) == .here,
+              let host = webView.window, host.isKeyWindow else { completionHandler(nil); return }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.beginSheetModal(for: host) { result in
+            completionHandler(result == .OK ? panel.urls : nil)
+        }
+    }
+
     // The microphone is for the deck's page alone. macOS asks the person once, for this app;
     // the page is not asked about again each time the talk key goes down.
     @available(macOS 12.0, *)

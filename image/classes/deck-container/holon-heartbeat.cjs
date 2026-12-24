@@ -3,6 +3,7 @@
 // session. No tool dispatcher, user chat writes, or action approval is involved.
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const curiosity = require('./holon-curiosity.cjs');
+const webReader=require('./holon-public.cjs');
 const HOUR = 3600000, DAY = 24*HOUR;
 const repo = 'https://github.com/sunkencity999/holon';
 const tool = {type:'function',function:{name:'deck_health',
@@ -123,7 +124,7 @@ function fallback(text) {
   return ideas.length?'Worth revisiting?\n'+[...new Set(ideas)].slice(0,3).map(s=>'• '+s.replace(/^[^:]+: /,'').slice(0,145)).join('\n')
     :text?'No clear open items found in the local review.':'No saved memories or recent conversations to review.';
 }
-function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,review=infer,context=collect,lookup=research,get,judge}={}) {
+function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,review=infer,context=collect,lookup=research,get,judge,readPage=webReader.page}={}) {
   const file=path.join(dir,'holon-heartbeat-v1.json');
   let state={version:1,enabled:false},active=null;
   if(fs.existsSync(file)){
@@ -142,9 +143,12 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
     const at=now(),{date,hour}=clock(at,state.zone);
     const retry=run==='retryReading'&&state.threadDay===date&&state.retryDay!==date&&state.curiosity?.status==='unavailable';
     if(run==='retryReading'&&!retry)return;
+    const manual=run==='scan'||run==='watch';
+    const due=(state.watches||[]).filter(w=>!w.at||at-w.at>=(run==='scan'?60000:HOUR)||at<w.at);
     const morning=!retry&&(run==='review'||(hour>=8&&hour<12))&&state.day!==date;
     const explore=retry || (!!state.curiosity && (run==='review'||hour>=8) && state.threadDay!==date);
-    if(!morning&&!explore&&run!=='check'&&at>=state.at&&at-state.at<HOUR)return;
+    const watchOnly=manual||(!morning&&!explore&&run!=='check'&&at>=state.at&&at-state.at<HOUR);
+    if(watchOnly&&!due.length)return;
     const task=active=new AbortController();
     const safe=()=>active===task && state.enabled;
     const bounded=async(fn,ms)=>{
@@ -155,6 +159,19 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
       finally{clearTimeout(timer);task.signal.removeEventListener('abort',cancel);}
     };
     try{
+      // Merge each result by ID. Removing a watch during a fetch must
+      // never bring it back, even if the same URL is added again.
+      for(const w of due){
+        if(!safe())return;
+        if(!state.watches.some(v=>v.id===w.id))continue;
+        let result;
+        try{result=webReader.compare(w,await bounded(signal=>readPage(w.url,signal),14000),at);}
+        catch{result={...w,at,ok:false};}
+        if(!safe())return;
+        if(state.watches.some(v=>v.id===w.id))save({...state,
+          watches:state.watches.map(v=>v.id===w.id?result:v),unread:!!state.unread||result.change!==w.change});
+      }
+      if(watchOnly)return;
       let report;
       try{report=await bounded(check,14000);}catch{report={checks:[],issues:['Health · Could not complete the local check. Check the deck services.']};}
       if(!safe())return;
@@ -195,7 +212,13 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
     }finally{if(active===task)active=null;}
   }
   function handle(m) {
-    if(m.op==='disable'){
+    if(m.op==='watch'||m.op==='unwatch'){
+      if(!state.enabled)throw Error();
+      const list=state.watches||[];
+      const watches=m.op==='watch'?[...list,webReader.watch(m,list)]:list.filter(w=>w.id!==m.id);
+      save({...state,watches});
+      if(m.op==='watch')tick('watch').catch(()=>{});
+    }else if(m.op==='disable'){
       if(active)active.abort();
       active=null;save({version:1,enabled:false,day:state.day,threadDay:state.threadDay});
     }else if(m.op==='curious'&&state.enabled&&!state.curiosity){
@@ -208,10 +231,10 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
       clock(now(),zone);
       save({...state,enabled:true,zone});
     }else if(m.op==='read'&&state.unread)save({...state,unread:false});
-    if(['enable','check','review','retryReading'].includes(m.op))tick(m.op).catch(()=>{});
+    if(['enable','check','review','retryReading','scan'].includes(m.op))tick(m.op).catch(()=>{});
     if(m.op==='badge')return {enabled:state.enabled,unread:!!state.unread};
     const today=clock(now(),state.zone).date;
-    return {...state,curiosity:curiosity.summary(state.curiosity),running:!!active,
+    return {...state,watches:webReader.summary(state.watches||[]),curiosity:curiosity.summary(state.curiosity),running:!!active,
       retryAllowed:state.threadDay===today&&state.retryDay!==today&&state.curiosity?.status==='unavailable',
       reviewed:state.day===today&&(!state.curiosity||state.threadDay===today)};
   }

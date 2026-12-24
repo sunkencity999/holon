@@ -167,3 +167,18 @@ body.studio-open #yk .yk-comm .yk-head {display:none}
 #studio .thread-note {padding:1rem 0;border-top:1px solid var(--line)}
 #studio .thread-note blockquote {margin:.6rem 0;padding:.15rem .8rem;border-left:3px solid var(--accent);font-family:Georgia,serif}
 #studio .thread-note a {color:var(--accent);text-decoration:underline}
+
+/* Social stays within the reading column, including folded phone widths. */
+#studio .social-bar {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:.24rem;gap:.18rem;
+  border:1px solid var(--line);border-radius:.65rem;margin:.95rem 0 1.2rem;background:var(--panel)}
+#studio .social-bar button {padding:.55rem .18rem;border:1px solid transparent;background:transparent;color:var(--dim)}
+#studio .social-bar button[aria-pressed=true] {color:var(--accent);background:var(--bg);border-color:var(--line)}
+#studio .social-feed .studio-label {margin-bottom:.5rem}
+#studio .social-feed .studio-card p {max-height:none}
+#studio .social-feed a {padding:.5rem 0;margin-right:.6rem;font-size:.9rem}
+#studio .social-paper {background:var(--panel);padding:clamp(.85rem,3vw,1.6rem);border:1px solid var(--line);
+  border-left:3px solid var(--accent);border-radius:.3rem .65rem .65rem .3rem;margin-top:1.1rem}
+#studio .social-paper p {max-height:none;line-height:1.65}
+#studio .social-over {color:var(--ask)}
+#studio .social-preview :is(img,video) {display:block;max-width:100%;max-height:38vh;border-radius:.5rem}
+#studio input[type=file] {overflow:hidden}

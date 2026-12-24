@@ -23,7 +23,7 @@ On the full dashboard, open **Home → Style** to try Hadal, Riso or Relay. The 
 
 ## Put it on a device
 
-Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.5.2/holon-deck-1.5.2.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.5.2/holon-deck-1.5.2-lite.apk) for other processors. The [Android 1.5.2 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.5.2) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
+Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.6.0/holon-deck-1.6.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.6.0/holon-deck-1.6.0-lite.apk) for other processors. The [Android 1.6.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.6.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
 
 To install the download or a build of your own, choose either method below.
 

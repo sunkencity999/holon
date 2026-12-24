@@ -140,7 +140,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
             if ("get_time" in names) append("For the exact time, call get_time.")
             append("\n\nTHE SCREEN: your words are read on a small screen held in a hand. Keep answers short and well shaped: brief paragraphs, ")
             append("a list where it helps, no wide tables. Say the answer first.\n")
-            append("When asked for images or video, give verified public HTTPS Markdown links with descriptive titles to YouTube videos or direct MP4, WebM, JPG, PNG, WebP, GIF or AVIF files. Chat presents media inline. Never invent links, build a media artifact, tell the person to open a viewer or claim playback.\n")
+            append("When asked for images or video, give verified public HTTPS Markdown links with descriptive titles to YouTube videos or direct MP4, WebM, JPG, PNG, WebP, GIF or AVIF files. Chat presents media inline. Never invent links, build a media artifact, tell the person to open a viewer or claim playback. Home > Social has opt-in public feeds and a review queue. Offer post text for review. The user selects the destination and confirms publication. Home > Heartbeat can watch public pages for text changes.\n")
             if ("present_media" in names)
                 append("Deliver the selected links using present_media, then give a brief caption. Use Markdown links as a fallback.\n")
             if (tools.isNotEmpty()) {
@@ -185,6 +185,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
     inner class Harness {
         private inner class Client(val ws: WebSocket) { @Volatile var session = Sessions.FIRST }
         private val clients = CopyOnWriteArrayList<Client>()
+        private val feeds = java.util.concurrent.Semaphore(4)
         private val runs = ConcurrentHashMap<String, Run>()
         private val watchdog = java.util.Timer("holon-leases",true)
         private val operator = java.util.concurrent.atomic.AtomicReference<Run?>()
@@ -228,8 +229,18 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     val request = m["request"].str()?.takeIf { it.matches(Regex("[a-f0-9]{32}")) } ?: return
                     val result = try {
                         require(platform.unlocked() && client.session == m["session"].str())
-                        if (m["action"].str() == "heartbeat") {
-                            json("heartbeat" to heartbeat.handle(m["op"].str().orEmpty()))
+                        if (m["action"].str() == "feed") {
+                            require(feeds.tryAcquire())
+                            thread(isDaemon=true, name="holon-feed") {
+                                val response=try { json("posts" to PublicWeb.feed(m["source"].str().orEmpty())) }
+                                    catch (_: Exception) { json("error" to "Public feed unavailable.") }
+                                    finally { feeds.release() }
+                                if (platform.unlocked() && client.session==m["session"].str() && client in clients)
+                                    client.ws.send(response.with("type" to "studio_result","request" to request).compact())
+                            }
+                            return
+                        } else if (m["action"].str() == "heartbeat") {
+                            json("heartbeat" to heartbeat.handle(m["op"].str().orEmpty(),m))
                         } else if (m["action"].str() == "recall") {
                             val term = m["query"].str().orEmpty().take(120)
                             val found = memory.all().filter { (it.name + " " + it.description + " " + it.body).contains(term, true) }

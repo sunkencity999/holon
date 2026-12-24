@@ -27,6 +27,19 @@ On Android phones in **Yako** or **Yako II**, swipe vertically through a long re
 
 Yako, Yako II and Plain open in Chat. The other looks open on Home when idle with an empty composer. You can switch between Chat and Home without changing the conversation. Active turns and approvals bring Chat forward. The full dashboard is shared by desktop and Android. Older Android devices using the basic page keep their lightweight chat view.
 
+## Social
+
+Open **Home → Social** on the full dashboard. Each space has its own sources and queue. Changing a theme keeps both. No social API keys are needed.
+
+1. In **Feed**, enter a Bluesky handle such as @bsky.app or a Mastodon hashtag such as #opensource. Choose **Add source**, then **Refresh feed**. Refresh sends the selected names to public.api.bsky.app or mastodon.social. It requests up to ten recent posts per source, for up to four sources. Holon shows text excerpts and skips some labeled posts. A public feed may still include sensitive or misleading material.
+2. Filter locally, open the original, keep a copy on Desk or choose **Write about this**. The source link travels with the post. The reference text stays out of the caption. A failed refresh keeps the last successful results for that source. Removing a source clears its cached posts. Saved copies and drafts remain.
+3. In **Write**, compose a caption, add a public link and prepare separate media notes or alt text. **Use last reply** brings in a Chat response. A saved sheet also offers **Make post**. Use **Save draft** to keep work across restarts. Unfinished edits use local browser storage when available. They can disappear if the dashboard address changes or browser data is cleared.
+4. **Draft with Holon → Request a suggestion** sends the caption, link, direction, media notes and any attached reference text to the configured model. It runs as a text-only task with no tools. Check the result in **Tasks** and choose **Save as post** to add a separate draft. Review model suggestions and attribution carefully.
+5. **Review post** saves a snapshot in **Queue**. Copy the text or open the [Bluesky composer](https://bsky.network/docs/intent-links/). Opening it sends the caption and link in the URL, which may appear in browser history. On desktop, preview one local photo or video and share with the file where the browser supports it. Otherwise attach it at the destination. On a current Android WebView, **Choose photo or video** opens the Android document picker and Sharesheet. The receiving app may ignore the caption. Add alt text separately.
+6. Verify the account, audience, media and final text in the destination app. Publish there and choose **I published this** in Holon to record your confirmation. Closing the other app or canceling leaves the post in Review. Check the destination before retrying. Holon never schedules posts, reads login cookies or simulates a Publish click.
+
+Social saves text and links in the workspace. Attachments stay out of the workspace, model requests and exports. Selecting a destination in the system share sheet gives that app access to the selected material.
+
 ## Media in Chat
 
 Try asking “Find a public video of a deep-sea dive and a photo of the same animal.” Holon can send up to 12 selections directly to the CRT under its reply using the present_media tool. Supported links in the answer also work. For a fresh request like this one, the first item loads inline when the answer finishes. Videos wait for **Play**. Use **‹** and **›** to switch items.
@@ -53,9 +66,17 @@ Open **Home → Heartbeat** on the full dashboard. **Enable heartbeat** opts in 
 
 The desktop harness must be running, even when the window is closed. The desktop saves the time zone of the browser that enables Heartbeat. Android follows device time and uses a persistent, inexact system job. Sleep, power management, force-stop or an offline deck can delay checks. A missed review can run later that morning before noon. The latest report replaces its predecessor and is separate from saved memory and conversations. **Turn off and clear report** cancels the schedule and clears that report. It does not delete any conversation, backup or copy you made.
 
+### Page watches
+
+With Heartbeat enabled, open **Home → Heartbeat → Page watches** or use the shortcut in Social. Add up to six public HTTPS pages across this deck. Use the final address without query parameters, fragments, credentials or access codes. The host sees ordinary requests for its robots policy and the page. Holon skips redirects, private addresses, disallowed paths, unsupported content and responses over 750,000 bytes. Background reads use static HTML or plain text. A page that needs sign-in or JavaScript may be unavailable or incomplete.
+
+Optionally enter a phrase such as “Android”. Holon compares sentences containing that phrase, ignoring case when matching. Filtering happens locally. The first successful read establishes a quiet baseline. Hourly readings compare up to 32,000 characters of normalized text. **Check pages** skips sites checked within the last minute. Whitespace changes alone stay quiet. Failed reads keep the last good baseline.
+
+A change appears in Heartbeat with a before and after excerpt in **Page watches**. **Draft about change** carries the excerpts into Social as reference material. Scheduled checks never send them to a model. Removing a watch clears its text and last change. Turning off Heartbeat clears all watches as well as the report and curiosity history. Android portable backups omit Heartbeat state.
+
 ### Standing curiosity threads
 
-Choose **Enable curiosity** inside **Home → Heartbeat**. This additional opt-in is per deck and is off after a normal upgrade. A single daily reading starts at 8 a.m. local time or the next time the deck is available that day. **Review today** can use the daily slot early. A private morning brief remains available, but only fresh health issues and accepted findings trigger an alert while the threads are enabled.
+Choose **Enable curiosity** inside **Home → Heartbeat**. This additional opt-in is per deck and is off after a normal upgrade. A single daily reading starts at 8 a.m. local time or the next time the deck is available that day. **Review today** can use the daily slot early. A private morning brief remains available, but only new page changes, fresh health issues and accepted findings trigger an alert while the threads are enabled.
 
 1. **What changed in the evidence?** Compare corrections and newly disclosed records against earlier claims. A notice establishes that a record changed. Its implications need separate evidence.
 2. **What are people building?** Look for an unusual mechanism or a useful prototype, including early independent work.

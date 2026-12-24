@@ -965,7 +965,7 @@ class Handler(BaseHTTPRequestHandler):
             "/*HOLON_CONFIG*/null": json.dumps(config).replace("</", "<\\/"),
             "/*HOLON_THEME_CSS*/": css,
             "/*HOLON_THEME_JS*/": script,
-            "/*HOLON_STUDIO_JS*/": "\n".join(asset("js", name) for name in ("instruments", "studio", "media")),
+            "/*HOLON_STUDIO_JS*/": "\n".join(asset("js", name) for name in ("instruments", "social", "studio", "media")),
             "/*HOLON_STUDIO_CSS*/": "\n".join(asset("css", name) for name in ("palettes", "studio", "media")),
             "/*HOLON_DESKTOP_JS*/": asset("js"),
             "/*HOLON_DESKTOP_CSS*/": asset("css"),
@@ -976,8 +976,8 @@ class Handler(BaseHTTPRequestHandler):
         page = re.sub("|".join(re.escape(mark) for mark in fill), lambda m: fill[m.group(0)], page)
         # Only the viewer may embed YouTube. Saved gallery HTML is never served.
         csp = ("default-src 'none'; "
-               f"script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src 'self' https:; "
-               "media-src 'self' https:; frame-src https://www.youtube-nocookie.com/embed/; "
+               f"script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src 'self' https: blob:; "
+               "media-src 'self' https: blob:; frame-src https://www.youtube-nocookie.com/embed/; "
                f"connect-src 'self' ws://{host}:{PRE_PORT}; "
                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         self._send(200, "text/html; charset=utf-8", page.encode("utf-8"), csp)
