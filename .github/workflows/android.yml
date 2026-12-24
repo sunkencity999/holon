@@ -134,6 +134,9 @@ jobs:
             target: google_apis
             arch: x86_64
             suite: device
+            # Keep accelerated GLES, but avoid the hosted SwiftShader Vulkan
+            # path when WebView composites a cross-origin player.
+            extra_options: -memory 3072 -feature -Vulkan
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -148,6 +151,8 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/drive" --no-audit --no-fund puppeteer-core@24
           android/build-apk.sh --debug --lite
           (cd android && ./gradlew -Pholon.fixture=true :fixture:assembleDebug)
+          # Release the build JVM before starting the guest and its browser.
+          (cd android && ./gradlew --stop)
       - name: Fetch optional signed release fixtures
         if: inputs.previous && inputs.candidate
         env:
@@ -163,9 +168,16 @@ jobs:
           api-level: ${{ matrix.api }}
           target: ${{ matrix.target }}
           arch: ${{ matrix.arch }}
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim ${{ matrix.extra_options }}
           disable-animations: true
           script: |
             node tests/android/${{ matrix.suite }}.js android/dist/*debug.apk
             if [ "${{ matrix.api }}" = 36 ]; then node tests/android/work.js; fi
             if [ "${{ matrix.api }}" = 36 ]; then adb install android/fixture/build/outputs/apk/debug/fixture-debug.apk && node tests/android/hands.js; fi
             if [ -f new.apk ]; then node tests/android/upgrade.js old.apk new.apk; fi
+      - name: Report emulator host failures
+        if: failure()
+        run: |
+          free -h
+          adb devices
+          sudo dmesg | grep -Ei 'out of memory|killed process|qemu.*segfault' | tail -20 || true
