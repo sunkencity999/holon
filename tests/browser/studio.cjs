@@ -302,7 +302,11 @@ const mobile=process.env.HOLON_ENGINE;
       assert.match(await p.$eval('#studioText',n=>n.value),/private archive/);
       await text('Cancel');
       await text('Tasks');await p.type('#studio textarea','Write a sample');
-      await text('Start background task');await waitFor('Save to desk');
+      // An earlier Social suggestion already has a Save button. Wait for
+      // this task's own receipt before reloading the page.
+      await text('Start background task');await waitFor('echo: Write a sample');
+      await p.waitForFunction(()=>Array.from(document.querySelectorAll('#studio .studio-card')).some(card=>
+        card.innerText.includes('echo: Write a sample')&&card.innerText.includes('Save to desk')));
       assert.deepEqual(mind.tools,[]);
       await go('hadal');await text('Tasks');await waitFor('echo: Write a sample');
     }else await go('hadal');
