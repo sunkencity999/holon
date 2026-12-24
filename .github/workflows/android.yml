@@ -138,12 +138,15 @@ jobs:
             target: default
             arch: x86
             suite: old
+            gpu: swiftshader_indirect
           - api: 36
             target: google_apis
             arch: x86_64
             suite: device
-            # Keep accelerated GLES, but avoid the hosted SwiftShader Vulkan
-            # path when WebView composites a cross-origin player.
+            # Match the device profile used for local WebView tests. Keep
+            # GLES and use the current SwiftShader mode on the modern guest.
+            profile: pixel_6
+            gpu: swiftshader
             extra_options: -memory 3072 -feature -Vulkan
     steps:
       - uses: actions/checkout@v4
@@ -176,7 +179,8 @@ jobs:
           api-level: ${{ matrix.api }}
           target: ${{ matrix.target }}
           arch: ${{ matrix.arch }}
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim ${{ matrix.extra_options }}
+          profile: ${{ matrix.profile }}
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim ${{ matrix.extra_options }}
           disable-animations: true
           script: |
             node tests/android/${{ matrix.suite }}.js android/dist/*debug.apk
