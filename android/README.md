@@ -23,7 +23,7 @@ On the full dashboard, open **Home → Style** to try Hadal, Riso or Relay. The 
 
 ## Put it on a device
 
-Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.5.0/holon-deck-1.5.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.5.0/holon-deck-1.5.0-lite.apk) for other processors. The [Android 1.5.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.5.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
+Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.5.1/holon-deck-1.5.1.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.5.1/holon-deck-1.5.1-lite.apk) for other processors. The [Android 1.5.1 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.5.1) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
 
 To install the download or a build of your own, choose either method below.
 
@@ -140,6 +140,7 @@ starts with none of them: each is a switch of Android's own, flipped by you.
 
 | Group | Tools | Needs |
 |---|---|---|
+| media | `present_media` queues up to 12 YouTube, video or image links for [Chat](../docs/STUDIO.md#media-in-chat) | A media request in full Chat. Preparing an item contacts the host. |
 | device | `device_status`, `clipboard_write`, `clipboard_read`*, `notify`, `torch`, `camera`, `speak`, `set_volume`, `media_key`, `location`, `list_apps`, `open_app`, `open_url`*, `open_map`, `share`, `set_alarm`*, `set_timer`* | Android's dialog, the first time, where there is one |
 | people | `calendar_events`, `calendar_add` (opens the entry to save), `contacts_find` | the same |
 | drafts | `compose_message`, `compose_email`, `dial`: opened in your own app, for you to send | nothing |

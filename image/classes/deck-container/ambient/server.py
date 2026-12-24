@@ -55,6 +55,10 @@ Env:
 """
 
 import io
+import hmac
+import stat
+from html.parser import HTMLParser
+from pathlib import Path
 import json
 import wave
 import os
@@ -589,6 +593,106 @@ def reflex(text):
     return {"model": model, "text": reply[:12000]}
 
 
+# Legacy PRE galleries and generated images. Extract references as data only.
+# No artifact HTML is put into the dashboard, evaluated or followed here.
+ARTIFACTS = Path(os.path.expanduser("~/.pre/artifacts"))
+_MEDIA_KEY = secrets.token_bytes(32)
+_MEDIA_NAME = re.compile(r"/artifacts/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*")
+
+
+def _art_open(name):
+    if not isinstance(name, str) or len(name) > 512 or not _MEDIA_NAME.fullmatch(name):
+        raise ValueError()
+    path = ARTIFACTS / name[len("/artifacts/"):]
+    if path.resolve(strict=True) != path or not path.is_file():
+        raise ValueError()
+    f = path.open("rb")
+    try:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or not os.path.samestat(st, path.stat()) or path.resolve() != path:
+            raise ValueError()
+        return f
+    except BaseException:
+        f.close()
+        raise
+
+
+def _media_type(f):
+    b = f.read(32)
+    f.seek(0)
+    if b.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if b.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if b.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if b.startswith(b"RIFF") and b[8:12] == b"WEBP":
+        return "image/webp"
+    if b[4:12] in (b"ftypavif", b"ftypavis"):
+        return "image/avif"
+    if b[4:8] == b"ftyp" and b[8:12] in (b"isom", b"iso2", b"mp41", b"mp42", b"M4V ", b"avc1"):
+        return "video/mp4"
+    if b.startswith(b"\x1aE\xdf\xa3") and b"webm" in b:
+        return "video/webm"
+    raise ValueError()
+
+
+def _media_ticket(name):
+    return "/media/" + hmac.digest(_MEDIA_KEY, name.encode(), "sha256").hex() + name
+
+
+class _Gallery(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.refs = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag not in ("iframe", "img", "video", "source") or len(self.refs) >= 48:
+            return
+        data = dict(attrs)
+        url = data.get("src") or ""
+        title = data.get("alt") or data.get("title") or ""
+        if tag == "iframe" and not re.match(r"^https://(?:www\.)?youtube(?:-nocookie)?\.com/embed/", url):
+            return
+        if url and len(url) <= 4096:
+            self.refs.append((url, title[:120]))
+
+
+def media_manifest(names):
+    if not isinstance(names, list) or not 1 <= len(names) <= 12:
+        raise ValueError()
+    items = []
+    for name in names:
+        if not isinstance(name, str):
+            continue
+        gallery = _Gallery()
+        if name.lower().endswith((".html", ".htm")):
+            try:
+                with _art_open(name) as f:
+                    if os.fstat(f.fileno()).st_size > 1024 * 1024:
+                        continue
+                    gallery.feed(f.read(1024 * 1024).decode("utf-8", "replace"))
+                    gallery.close()
+            except (OSError, ValueError, AssertionError, RuntimeError):
+                continue
+        else:
+            gallery.refs.append((name, ""))
+        for url, title in gallery.refs:
+            if len(items) >= 48:
+                return items
+            if url.startswith("https://"):
+                items.append({"url": url, "title": title})
+                continue
+            try:
+                with _art_open(url) as f:
+                    kind = _media_type(f)
+                items.append({"local": _media_ticket(url), "type": kind.split("/")[0].title(),
+                              "title": title or Path(url).name})
+            except (OSError, ValueError, RuntimeError):
+                continue
+    return items
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "holon-ambient"
 
@@ -635,6 +739,50 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(length)
 
     # ── reads ──
+    def _media(self, path):
+        name = path[len("/media/") + 64:]
+        if (not self._from_this_page() or not _MEDIA_NAME.fullmatch(name)
+                or not hmac.compare_digest(path.encode(), _media_ticket(name).encode())):
+            return self._send(404, "text/plain", b"Unavailable")
+        try:
+            f = _art_open(name)
+        except (OSError, ValueError, RuntimeError):
+            return self._send(404, "text/plain", b"Unavailable")
+        with f:
+            try:
+                kind = _media_type(f)
+            except ValueError:
+                return self._send(404, "text/plain", b"Unavailable")
+            size = os.fstat(f.fileno()).st_size
+            first, last = 0, size - 1
+            request = self.headers.get("Range")
+            if request:
+                match = re.fullmatch(r"bytes=(\d{1,18})-(\d{0,18})", request)
+                if not match:
+                    return self._send(416, "text/plain", b"Unsupported range")
+                first, last = int(match[1]), min(last, int(match[2] or last))
+                if first > last:
+                    return self._send(416, "text/plain", b"Invalid range")
+            self.send_response(206 if request else 200)
+            if request:
+                self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(last-first+1))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            f.seek(first)
+            left = last-first+1
+            while left:
+                chunk = f.read(min(left, 65536))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                left -= len(chunk)
+
     def do_GET(self):
         host = self._host()
         if host is None:
@@ -642,6 +790,8 @@ class Handler(BaseHTTPRequestHandler):
         path, _, query = self.path.partition("?")
         if path in ("/", "/index.html"):
             self._page(host, urllib.parse.parse_qs(query).get("theme", [""])[0])
+        elif path.startswith("/media/"):
+            self._media(path)
         elif path == "/identity":
             identity = read_identity()
             self._json(200, {"deck": identity.get("deck"), "body": identity.get("body"),
@@ -726,6 +876,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self._host() is None:
             return
+        if self.path == "/media":
+            if not self._from_this_page() or self.headers.get_content_type() != "application/json":
+                return self._json(403, {"error": "Use the dashboard"})
+            raw = self._body(8192)
+            if raw is None:
+                return
+            try:
+                return self._json(200, media_manifest(json.loads(raw)))
+            except (ValueError, RecursionError):
+                return self._json(400, {"error": "Invalid media list"})
         if self.path.split("?", 1)[0] == "/reflex":
             if not self._from_this_page():
                 self._json(403, {"error": "Use the local dashboard."})
@@ -814,10 +974,10 @@ class Handler(BaseHTTPRequestHandler):
         # One pass over the template: what is written in is never read again
         # for further marks.
         page = re.sub("|".join(re.escape(mark) for mark in fill), lambda m: fill[m.group(0)], page)
-        # The media controls create remote elements only after a user gesture.
+        # Only the viewer may embed YouTube. Saved gallery HTML is never served.
         csp = ("default-src 'none'; "
                f"script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src 'self' https:; "
-               "media-src https:; frame-src https://www.youtube-nocookie.com/embed/; "
+               "media-src 'self' https:; frame-src https://www.youtube-nocookie.com/embed/; "
                f"connect-src 'self' ws://{host}:{PRE_PORT}; "
                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         self._send(200, "text/html; charset=utf-8", page.encode("utf-8"), csp)

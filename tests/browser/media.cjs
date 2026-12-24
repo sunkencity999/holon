@@ -14,12 +14,15 @@ module.exports=async function checkMedia(browser,base,mobile) {
   const video=process.env.HOLON_MEDIA_FIXTURE && fs.readFileSync(process.env.HOLON_MEDIA_FIXTURE);
   page.setDefaultTimeout(6000);
   page.on('pageerror',e=>errors.push(e.message));
+  await page.setCacheEnabled(false);
   await page.setRequestInterception(true);
   page.on('request',r=>{
+    if(r.url()===base+'/media' && r.method()==='POST')return r.respond({contentType:'application/json',
+      body:JSON.stringify([{url:frame,title:'Deep sea'},{url:picture,title:'Octopus'}])});
     if(r.url().startsWith(base+'/'))return r.continue();
     requests.push({url:r.url(),referer:r.headers().referer || undefined});
     if(r.url()===frame)return r.respond({contentType:'text/html',body:'<!doctype html><title>Player</title>'});
-    if(r.url()===picture)return r.respond({contentType:'image/png',body:image});
+    if(r.url().split("?")[0]===picture)return r.respond({contentType:'image/png',body:image});
     if(r.url()===movie && video)return r.respond({contentType:'video/mp4',body:video});
     return r.abort();
   });
@@ -84,7 +87,71 @@ module.exports=async function checkMedia(browser,base,mobile) {
       assert(await fits(),look+' image');
       await page.evaluate(()=>tell('session',{session:'next'}));
       assert.equal(await count('dialog.crt'),0);
+      requests.length=0;
+      const second=picture+"?test="+look;
+      const intent=await page.evaluate(()=>[
+        "Find me three videos of deep-sea exploration and some photographs. Show them in the deck.",
+        "Show me this https://media.example/reef.jpg","How do I play a video?",
+        "Don't load any photos","Find me videos, links only","Review my video code","Good morning"
+      ].map(t=>window.holon.wantsMedia(t)));
+      assert.deepEqual(intent,[true,true,false,false,false,false,false]);
+      await page.evaluate(({frame,picture})=>{
+        log.textContent='';
+        tell('turn',{media:true});
+        onEvent({type:'holon_media',urls:[frame,picture,frame]});
+        speak('Two views of the deep.');
+        settle();
+      },{frame,picture:second});
+      assert.equal(await count('dialog.crt'),0);
+      assert.deepEqual(requests,[]);
+      await page.evaluate(()=>onEvent({type:'done'}));
+      await page.waitForSelector('dialog.crt iframe');
+      assert.deepEqual(requests.map(r=>r.url),[frame]);
+      assert.equal(await page.$eval('dialog.crt .crt-channel',n=>n.textContent),'1 / 2');
+      assert.equal(await count('.crt-wide'),0);
+      assert(await fits(),look+' delivered');
+      if (mobile && look==='yako')assert.equal(await page.$eval('#yk-reading',b=>b.getAttribute('aria-pressed')),'true');
+      await click('dialog.crt .crt-next');
+      await page.waitForFunction(()=>document.querySelector('dialog.crt img').naturalWidth===256);
+      assert.equal(await count('iframe'),0);
+      assert.deepEqual(requests.map(r=>r.url),[frame,second]);
+      await page.evaluate(({movie,picture})=>{
+        tell('session',{});
+        log.textContent='';
+        showHistory([{role:'display',display:'media',urls:[movie,picture]},{role:'assistant',content:'Two views.'}]);
+        for (const reason of ['unsolicited','steer','stop','abort','tap']) {
+          if (reason==='tap')localStorage.setItem('holon.media','tap');
+          tell('turn',{media:reason!=='unsolicited'});
+          if(reason==='steer' || reason==='stop')tell(reason,{});
+          speak('[Another view]('+picture+')');
+          onEvent({type:'done',aborted:reason==='abort'});
+        }
+        localStorage.removeItem('holon.media');
+      },{movie,picture});
+      assert.equal(await count('section.crt'),6);
+      assert.equal(await count('dialog.crt'),0);
+      assert.equal(requests.length,2);
+      if(!mobile) {
+        await page.evaluate(()=>{
+          log.textContent='';
+          showHistory([{role:'display',display:'artifact',path:'/artifacts/deepsea.html'},
+            {role:'assistant',content:'Open the artifact in the CRT viewer.'}]);
+        });
+        await page.waitForSelector('.crt-channel');
+        assert.equal(await count('.turn.old p[hidden]'),1);
+        assert.equal(await count('dialog.crt'),0);
+        assert.equal(requests.length,2);
+        await page.evaluate(()=>{
+          tell('turn',{media:true});
+          onEvent({type:'artifact',path:'/artifacts/deepsea.html'});
+          speak('Deep sea.');
+          onEvent({type:'done'});
+        });
+        await page.waitForSelector('dialog.crt iframe');
+        assert.deepEqual(requests.map(r=>r.url),[frame,second,frame]);
+      }
       await page.evaluate(()=>{
+        tell('stop',{});
         HOLON.youtube=false;
         speak('https://www.youtube.com/shorts/abcD123_4-z');settle();
       });

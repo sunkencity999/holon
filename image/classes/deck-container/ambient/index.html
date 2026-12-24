@@ -339,9 +339,9 @@ function speak(text) {          // a streamed piece of the mind's reply
   cur.el.textContent = cur.raw;
   if (stick) log.scrollTop = log.scrollHeight;
 }
-function renderReply(reply, text) {
+function renderReply(reply, text, history) {
   reply.innerHTML = markdown(text);
-  if (window.holon.offerMedia) window.holon.offerMedia(reply);
+  if (window.holon.offerMedia) window.holon.offerMedia(reply, history);
 }
 function settle() {             // the current stretch of reply is complete
   if (!cur) return;
@@ -532,6 +532,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && cam
 window.addEventListener("pagehide", () => { if (cameraReview) cameraReview.finish(); });
 
 function endTurn() {
+  presentationCalls.clear();
   if (cameraReview) cameraReview.finish("",false);
   settle();
   for (const id of [...S.asks.keys()]) closeAsk(id, "no longer pending");
@@ -555,17 +556,28 @@ function identify() {
 }
 function showHistory(messages) {
   if (log.children.length) return;   // only into an empty page
+  let displays = [];
+  function flushDisplays() {
+    if (displays.length && window.holon.offerMedia)
+      window.holon.offerMedia(null, displays);
+    displays = [];
+  }
   for (const m of (messages || []).slice(-40)) {
+    if (m.role === "user") flushDisplays();
+    if (m.role === "display") { displays.push(m); continue; }
     if (typeof m.content !== "string" || !m.content.trim()) continue;
     if (m.role === "user") add(el("div", "turn you old", m.content));
     else if (m.role === "assistant") {
       const reply = add(el("div", "turn old"));
       replySource.set(reply, m.content);
-      renderReply(reply, m.content);
+      renderReply(reply, m.content, displays);
+      displays = [];
     }
   }
+  flushDisplays();
   log.scrollTop = log.scrollHeight;
 }
+const presentationCalls = new Set();
 function onEvent(m) {
   if (MOBILE && m.type === "turn_state") S.job = m.job;
   if ((HOLON.desktop || MOBILE) && m.job && m.job !== S.job) return;
@@ -579,6 +591,11 @@ function onEvent(m) {
       break;
     case "tool_call":
       settle(); S.activity = "acting";
+      if (m.name === "present_media" && m.id) {
+        presentationCalls.add(m.id);
+        meta(STEP_MARK + " Preparing media", "tool").dataset.call = m.id;
+        break;
+      }
       meta(clip(STEP_MARK + " " + (m.name || "tool") + "  " + brief(m.args), 400), "tool").dataset.call = m.id || "";
       break;
     case "confirm_resolved": {        // answered somewhere else (a job's own window, another app, a notification), or its time ran out
@@ -588,6 +605,7 @@ function onEvent(m) {
     }
     case "tool_result": {
       closeAsk(m.id, m.status === "skipped" ? "denied" : "resolved elsewhere");
+      if (presentationCalls.delete(m.id) && !m.failed && m.status === "done") break;
       const body = String(m.output || "");
       const first = body.split("\n").find((l) => l.trim()) || "";
       // "done" only says the step finished; a harness that also says how it
@@ -717,12 +735,14 @@ function submit() {
   add(el("div", "turn you", text));
   log.scrollTop = log.scrollHeight;
   if (S.busy) {
+    tell("steer", {});
     ws.send(JSON.stringify({ type: "steer", content: text, job: S.job }));   // a second message would race the first
   } else {
     if (MOBILE) S.job = window.holon.newJob();
     S.busy = true; S.activity = "thinking";
-    tell("turn", {});
-    ws.send(JSON.stringify(S.job ? { type:"holon_start", id:S.job, mode:S.mode, private:MOBILE && window.holon.privateGuide, preview:S.preview, camera:S.mode !== "guide" && cameraAvailable(), content:text } : { type: "message", content: text }));
+    const media = !!(window.holon.wantsMedia && window.holon.wantsMedia(text));
+    tell("turn", {media});
+    ws.send(JSON.stringify(S.job ? { type:"holon_start", id:S.job, media, mode:S.mode, private:MOBILE && window.holon.privateGuide, preview:S.preview, camera:S.mode !== "guide" && cameraAvailable(), content:text } : { type: "message", content: text }));
   }
   box.value = ""; if (MOBILE) tell("sent", {}); grow(); paint();
 }

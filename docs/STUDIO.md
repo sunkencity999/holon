@@ -29,7 +29,9 @@ Yako, Yako II and Plain open in Chat. The other looks open on Home when idle wit
 
 ## Media in Chat
 
-Try asking “Find a public video of a deep-sea dive and a photo of the same animal.” When Holon replies with supported links, a CRT appears below the message. Use **‹** and **›** to tune between up to 12 distinct items in the reply. Check the host below the glass before loading. Your original links stay in the conversation.
+Try asking “Find a public video of a deep-sea dive and a photo of the same animal.” Holon can send up to 12 selections directly to the CRT under its reply using the present_media tool. Supported links in the answer also work. For a fresh request like this one, the first item loads inline when the answer finishes. Videos wait for **Play**. Use **‹** and **›** to switch items.
+
+To wait for a tap every time, select **Home → Style → Requested media → Tap to load** and **Apply layout**. This preference stays in this browser or app. Unsolicited links and reopened conversations always start on standby. Desktop can recover supported media references from saved PRE galleries without running the HTML. Local files must still exist.
 
 - **Load image** displays a still or animated image. **Load video** opens the player. Press Play when ready. **Expand** gives the viewer more space. A small phone can start in the larger view.
 - **Inline** puts the player back in the feed. **Close** unloads it and brings back the channel selector. Escape or Android Back steps out of the viewer. Switching chats or starting a new turn also closes the player.
@@ -37,7 +39,7 @@ Try asking “Find a public video of a deep-sea dive and a photo of the same ani
 
 The full dashboard recognizes HTTPS YouTube watch, short, live and share links with video IDs and optional start times. It also recognizes direct HTTPS links ending in MP4, M4V, WebM, JPEG, JPG, PNG, GIF, WebP or AVIF. Links inside code blocks, quotations, private guidance and your own messages do not create a viewer. The basic Android page stays text-only.
 
-The waveform is drawn locally. Receiving a reply or restoring history loads no media. Choosing to load connects your device to the media host or YouTube’s privacy-enhanced player. The site can see your IP address and may receive cookies according to your browser settings. The YouTube frame receives the deck’s origin and the requested video ID and start time. Holon does not attach your conversation or deck token. Media links themselves can include private access codes. Keep those out of chat.
+The waveform is drawn locally. Preparing the first requested item or choosing to load connects your device to the media host or YouTube’s privacy-enhanced player. The site can see your IP address and may receive cookies according to your browser settings. The YouTube frame receives the deck’s origin and the requested video ID and start time. Holon does not attach your conversation or deck token. Media links themselves can include private access codes. Keep those out of chat.
 
 ## Heartbeat
 

@@ -26,6 +26,26 @@ class EngineTest {
     }
 
     private val chat = "/v1/chat/completions"
+    @Test fun mediaSelectionSurvivesHistoryButRequiresARequest() = deck("media") { _,w,fake ->
+        val url = "https://media.example/dive.mp4"
+        val args = """{"urls":["$url"]}"""
+        fake.say(chat, Answer(Openai.call("selection","present_media",args)), Answer(Openai.words("Dive")),
+            Answer(Openai.words("Next")))
+        w.connect()
+        w.send(json("type" to "holon_start","id" to "b".repeat(32),"mode" to "pre","content" to "Show me a clip","media" to true))
+        assertEquals(url, w.await("holon_media")!!["urls"].arr()!!.single().str())
+        assertEquals("Dive", w.turn().first)
+        w.say("next")
+        w.turn()
+        assertTrue(fake.posts(chat).first().json!!["tools"]!!.compact().contains("present_media"))
+        assertFalse(fake.posts(chat).last().json!!["tools"]!!.compact().contains("present_media"))
+        w.send(json("type" to "switch_session","sessionId" to Sessions.FIRST))
+        val history = w.await("session_history")!!["messages"].arr()!!
+        assertEquals(url,history.first { it["display"].str() == "media" }["urls"].arr()!!.single().str())
+        for (bad in listOf("https://127.0.0.1/a.gif","https://user:p@media.example/dive.mp4","https://youtu.be/short","file:///a.jpg"))
+            assertTrue(mediaTool().run(json("urls" to listOf(bad)),ToolContext(Abort(),"test")).startsWith("Error:"))
+    }
+
     @Test fun photoIsBoundToTheReviewAndNeverSaved() = deck("review") { engine,w,fake ->
         engine.config.confirm = "never"
         fake.say(chat, Answer(Openai.call("lens","camera","{}")), Answer(Openai.words("A book")), Answer(Openai.words("next")))

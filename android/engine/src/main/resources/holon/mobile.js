@@ -45,6 +45,11 @@
       log.scrollTop = latest ? log.scrollHeight : top > 0 ? top + log.getBoundingClientRect().top - y : 0;
       return true;
     }
+    // Make room for a requested inline player on short screens. Preserve a
+    // reading layout chosen by the person when the player closes.
+    api.fitPlayer = () => {
+      if (visible() && log.clientHeight < 370 && resize(true)) return () => resize(false);
+    };
     // Only deliberate vertical gestures count. Appending turns, restoring a
     // session and horizontal pans inside code blocks also produce scroll events.
     let start = null;

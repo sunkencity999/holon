@@ -42,8 +42,10 @@ body.wear-kintsugi .crt,body.wear-riso .crt,body.wear-orrery .crt {
 .crt .crt-load:before {content:""; margin-right:.68rem; width:0; height:0; border:7px solid transparent;
   border-left:11px solid currentColor; border-right:none; filter:drop-shadow(0 0 6px currentColor)}
 .crt-caption {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.14rem .4rem; padding:.48rem .15rem}
-.crt-caption a {grid-column:2; grid-row:1/3}
+.crt-caption .crt-source {grid-column:2; grid-row:1/3}
 .crt-title {font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.crt-screen .crt-title {flex:1; min-width:0}
+.crt-channel {white-space:nowrap}
 .crt-host,.crt-note {overflow-wrap:anywhere; color:#b3c6cc}
 dialog.crt-screen {position:static; max-width:48rem; max-height:none; width:100%; margin:0; overflow:auto}
 dialog.crt-wide {position:fixed; inset:0; width:96vw; max-width:88rem; height:fit-content; max-height:96vh; margin:auto}
@@ -52,7 +54,7 @@ dialog.crt-wide::backdrop {background:#020609ed}
 .crt-stage video,.crt-stage iframe,.crt-stage img {width:100%; display:block; object-fit:contain; border:none; background:#000}
 .crt-stage img {max-height:60vh}
 .crt-stage video,.crt-stage iframe {height:clamp(200px,45vw,27rem); max-height:60vh; min-height:200px}
-.crt-wide .crt-stage video,.crt-wide .crt-stage iframe,.crt-wide .crt-stage img {height:calc(94vh - 6rem); max-height:none}
+.crt-wide .crt-stage video,.crt-wide .crt-stage iframe,.crt-wide .crt-stage img {height:calc(94vh - 9rem); max-height:none}
 .crt-note {padding:.52rem .18rem}
 @supports (aspect-ratio:16/9) {
   .crt-screen:not(.crt-wide) .crt-stage video,.crt-screen:not(.crt-wide) .crt-stage iframe {height:auto;aspect-ratio:16/9}

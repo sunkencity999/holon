@@ -81,7 +81,8 @@ const server = http.createServer((req,res) => {
     const call = [
       ['deck_status',{}], ['computer',{action:'see'}], ['computer',{action:'screenshot'}], ['deck_status',{}],
       ['deck_inspect',{}], ['deck_inspect',{component:'dashboard',search:'def voice_status'}],
-      ['deck_inspect',{file:'holon/image/classes/deck-container/ambient/server.py',start:1}], ['deck_health',{}]
+      ['deck_inspect',{file:'holon/image/classes/deck-container/ambient/server.py',start:1}], ['deck_health',{}],
+      ['present_media',{urls:['https://media.example/dive.mp4']}]
     ][requests.length - 1];
     const delta = call ? {tool_calls:[{index:0, id:'t_'+requests.length, type:'function',
       function:{name:call[0],arguments:JSON.stringify(call[1])}}]} : {content:'Finished'};
@@ -136,9 +137,11 @@ server.listen(0,'127.0.0.1',async () => {
           return runWithProviderOverride({type:'openai',model:'fixture',
             base_url:'http://127.0.0.1:'+server.address().port+'/v1'},()=>runToolLoop(opts));
         }});
-      dispatch({type:'holon_start',id:job,mode:'pre',preview:true,content:'Can you see my display? Look into yourself.'});
+      dispatch({type:'holon_start',id:job,mode:'pre',preview:true,media:true,content:'Can you see my display? Look into yourself. Show me a video.'});
     });
-    assert.equal(requests.length,9);
+    assert.equal(requests.length,10);
+    assert.deepEqual(events.find(e=>e.type==='holon_media').urls,['https://media.example/dive.mp4']);
+    assert.match(requests[9].messages.at(-1).content,/Queued inline/);
     const health = JSON.parse(requests[8].messages.at(-1).content);
     assert(health.checks.some(s=>s.includes('Speech')));
     assert(health.checks.some(s=>s.includes('storage')));
@@ -151,6 +154,9 @@ server.listen(0,'127.0.0.1',async () => {
     assert(names.includes('deck_inspect') && names.includes('deck_health'));
     const prompt = requests[0].messages[0].content;
     assert.match(prompt,/^You are Holon/);
+    assert(names.includes('present_media') && !names.includes('artifact'));
+    assert.match(prompt,/call present_media/);
+    assert.doesNotMatch(prompt,/call the artifact tool IMMEDIATELY/i);
     assert.doesNotMatch(prompt,/You are PRE \(Personal Reasoning Engine\)|All data stays on this machine|NO per-token cost|via a remote/);
     assert.match(prompt,/PRE engine working directory/);
     assert.match(prompt,/Inspect by component: deck, runtime/);

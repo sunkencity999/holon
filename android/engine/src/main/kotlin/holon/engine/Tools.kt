@@ -395,3 +395,36 @@ object B64 {
         return out.toString()
     }
 }
+
+// The tool only queues links. The requesting Chat window controls loading.
+internal fun mediaTool() = object : Tool("present_media",
+    "Present 1–12 verified public HTTPS YouTube or direct MP4, M4V, WebM, JPG, PNG, WebP, GIF or AVIF URLs inline in viewing order. No HTML.",
+    params(listOf("urls"), "urls" to json("type" to "array", "items" to json("type" to "string"), "minItems" to 1, "maxItems" to 12)),
+    "media", true) {
+    override val harmless = true
+
+    private fun supported(value: String): Boolean {
+        if (value.length > 4096) return false
+        val u = try { java.net.URI(value) } catch (_: Exception) { return false }
+        val host = u.host?.lowercase() ?: return false
+        if (!u.scheme.equals("https", true) || u.rawUserInfo != null || (u.port != -1 && u.port != 443) ||
+            !Regex("""(?:[a-z0-9-]+\.)+[a-z]{2,63}""").matches(host) ||
+            host.substringAfterLast('.') in setOf("localhost","local","internal","lan","home","corp","arpa","onion")) return false
+        val path = u.rawPath.removeSuffix("/")
+        return when (host) {
+            "youtu.be" -> Regex("""/[\w-]{11}""").matches(path)
+            "youtube-nocookie.com","www.youtube-nocookie.com" -> Regex("""/embed/[\w-]{11}""").matches(path)
+            "youtube.com","m.youtube.com","www.youtube.com" -> if (path == "/watch")
+                Regex("""[\w-]{11}""").matches(u.rawQuery.orEmpty().split('&').firstOrNull { it.startsWith("v=") }?.drop(2).orEmpty())
+            else Regex("""/(embed|shorts|live)/[\w-]{11}""").matches(path)
+            else -> Regex("""\.(mp4|webm|m4v|jpe?g|png|webp|gif|avif)$""").containsMatchIn(u.rawPath.lowercase())
+        }
+    }
+
+    override fun run(args: JsonObject, ctx: ToolContext): String {
+        val urls = args["urls"].arr()
+        if (urls == null || urls.size !in 1..12 || !urls.all { supported(it.str().orEmpty()) })
+            return "Error: send 1–12 public HTTPS YouTube or direct media URLs in urls."
+        return json("urls" to urls, "status" to "Queued inline. Give a brief caption only. No opening instructions or claims of playback.").compact()
+    }
+}

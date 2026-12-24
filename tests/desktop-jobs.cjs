@@ -454,3 +454,27 @@ test('Linux uses filesystem allocation units on Docker Desktop bind mounts',asyn
   });
   assert.equal(value,1914987204*1024);
 });
+
+test('only the requesting job can queue supported media and preserve the selection', async () => {
+  let present;
+  const urls = ['https://youtu.be/abcD123_4-z','https://media.example/ocean.mp4'];
+  const c = connect({routeAndRespond:async ({signal})=>{
+    present = signal.holon.present;
+    if (!present) return;
+    for (const bad of [null,[],Array(13).fill(urls[0]),['https://youtu.be/short'],['https://10.0.0.1/a.jpg'],
+        ['https://a.local/a.jpg'],['file:///a.jpg'],['https://user:p@media.example/a.mp4'],[{}]]) {
+      assert.match(present(bad),/^Error/);
+    }
+    assert.match(present(urls),/Queued inline/);
+  }});
+  c.dispatch({type:'holon_start',id:id(),mode:'pre',content:'Hello'});
+  await tick();
+  assert.equal(present,undefined);
+  const job=id();
+  c.dispatch({type:'holon_start',id:job,mode:'pre',media:true,content:'Show me videos'});
+  await tick();
+  assert.deepEqual(c.history.at(-1),{role:'display',display:'media',urls});
+  assert.deepEqual(c.events.filter(e=>e.type==='holon_media'),[{type:'holon_media',urls,job}]);
+  assert.match(present(urls),/^Error/);
+  assert.equal(c.events.at(-1).type,'done');
+});

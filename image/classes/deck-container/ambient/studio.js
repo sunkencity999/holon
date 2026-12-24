@@ -661,6 +661,8 @@
     const pads=d.pads.map((p,i)=>choice(grid,"Home pad "+(i+1),pairs(padNames),p));
     const key=choice(grid,"Hardware key",pairs(["Off","F6","F7","F8","F9","F10","F12"]),d.key);
     const action=choice(grid,"Key opens",pairs(hotActions),d.action);
+    const media=choice(grid,"Requested media",[["inline","Load first item inline"],["tap","Tap to load"]],api.inlineMedia()?"inline":"tap");
+    page.append(el("p","","Loading contacts the media site. Videos wait for Play. Reopened chats always wait for a tap."));
     const value=()=>parseStyle({version:1,theme:theme.value,font:font.value,size:Number(size.value),layout:layout.value,pads:pads.map(p=>p.value),key:key.value,action:action.value});
     function reflect(x){
       theme.value=x.theme;font.value=x.font;size.value=String(x.size);layout.value=x.layout;
@@ -682,6 +684,10 @@
       if(profile.key!=="Off" && V.set.ptt && V.set.ptt.code===profile.key)throw Error("This is the talk key. Choose another.");
       if(profile.theme!==look && scratch.size)throw Error("Save or discard open sheet edits before changing looks.");
       await change((s,doc)=>{doc.styles=doc.styles||{};doc.styles[profile.theme]=profile;});
+      if ((media.value==="inline")!==api.inlineMedia()) {
+        try { localStorage.setItem("holon.media",media.value); }
+        catch (_) { throw Error("This window cannot save media preferences."); }
+      }
       if(profile.theme!==look)await api.chooseLook(profile.theme);else show("Home");
     }),btn("Restore default",async()=>{
       await change((s,doc)=>{if(doc.styles)delete doc.styles[look];});show("Style");

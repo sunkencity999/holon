@@ -78,6 +78,12 @@ for (const o of ALLOWED_WS_ORIGINS) {"""),
     # Stage the deck's identity only in the integrated copy. The PRE checkout
     # remains a general-purpose engine for other applications.
     "src/context.js": [
+        ("Call the artifact tool directly with title, content, and type.",
+         "Use artifact for requested HTML documents only. Deliver media directly in Chat."),
+        ("Do NOT describe or plan what you will build — call the artifact tool IMMEDIATELY with the full HTML content.",
+         "For requested images or videos use present_media if available or give direct Markdown links."),
+        ("ALWAYS call it when images are requested. NEVER use Unsplash or external URLs instead.",
+         "Use it only to generate new images. When finding existing photos, return the sources."),
         (r"""  const { IS_WIN, IS_MAC, IS_LINUX, inContainer } = require('./platform');
 
   // In a container the model is somewhere else and there is no screen: say
@@ -107,15 +113,16 @@ const senses = require('../holon-senses.cjs');
 const deck = require('../holon-self.cjs');"""),
         # The UI and the harness have separate environments. Give the model
         # facts from the running deck once per request, never from saved chat.
-        ("    const systemPrompt = cachedSystemPrompt;", """    const systemPrompt = cachedSystemPrompt + '\\n' + orientation + await deckStatus;"""),
+        ("    const systemPrompt = cachedSystemPrompt;", """    const systemPrompt = cachedSystemPrompt + '\\n' + orientation + await deckStatus +
+      (signal?.holon?.present ? '\\nThe user requested media. Find real sources and call present_media for the selected links. Answer with a short caption. If unavailable give descriptive Markdown links directly. Never build an artifact or tell the user to open a viewer.' : '');"""),
         ("  let cachedSystemPrompt = null;", """  let cachedSystemPrompt = null;
   const orientation = deck.orientation(userMessage) + '\\n';
   const deckStatus = senses.status(desktop);"""),
         ("`You are PRE (Personal Reasoning Engine), a helpful local AI assistant. `", "deck.identity + ' '"),
         ("const classification = router.classify(userMessage || '', { hasHistory, lastTier, hasImages });",
          """let classification = router.classify(userMessage || '', { hasHistory, lastTier, hasImages });
-  if (classification.tier === 'fast' && !classification.override && deck.selfRequest(userMessage)) {
-    classification = {...classification, tier:'standard', reason:'Holon self-inspection needs tools'};
+  if (classification.tier === 'fast' && !classification.override && (deck.selfRequest(userMessage) || signal?.holon?.present)) {
+    classification = {...classification, tier:'standard', reason:'Holon request needs tools'};
   }"""),
         ("content: fastSystemPrompt }", "content: fastSystemPrompt + '\\n' + await senses.status(desktop, false) }"),
         ("tiers.resolveKeywords(sessionId, userMessage);", """tiers.resolveKeywords(sessionId, userMessage);
@@ -124,7 +131,9 @@ const deck = require('../holon-self.cjs');"""),
         ("const hasImages = !!(lastUserMsg", r"""const hasImages = senses.screenRequest(userMessage) || !!(signal?.holon?.camera &&
     /\b(camera|webcam|look through (my|the) lens|what (can |do )?you see)\b/i.test(userMessage || '')) || !!(lastUserMsg"""),
         ("cachedTools = buildToolDefs({ activeDomains });", """cachedTools = [...buildToolDefs({ activeDomains }), senses.statusTool, deck.tool, require('../holon-heartbeat.cjs').tool];
-      if (signal?.holon?.camera) cachedTools = [...cachedTools, require('../holon-jobs.cjs').cameraTool];"""),
+      if (signal?.holon?.camera) cachedTools = [...cachedTools, require('../holon-jobs.cjs').cameraTool];
+      if (signal?.holon?.present) cachedTools = [...cachedTools.filter(t => t.function?.name !== 'artifact'), require('../holon-jobs.cjs').mediaTool];"""),
+        ("if (turn === 1 && responseText) {", "if (turn === 1 && responseText && !signal?.holon?.present) {"),
         ("const lastAllowedTurn = turn === turnLimit - 1;", """const photo = signal?.holon?.camera?.take();
     if (photo) messages.push(photo);
     const lastAllowedTurn = turn === turnLimit - 1;"""),
@@ -132,6 +141,7 @@ const deck = require('../holon-self.cjs');"""),
         ("case 'system_info': return systemTool.systemInfo();", """case 'deck_status': return senses.status(desktop, true, 2000);
     case 'deck_health': return JSON.stringify(await require('../holon-heartbeat.cjs').health());
     case 'deck_inspect': return deck.inspect(args, desktop, opts?.signal?.holon?.mode);
+    case 'present_media': return opts?.signal?.holon?.present?.(args.urls) ?? 'Error: use direct Markdown links in your reply.';
     case 'camera': return opts?.signal?.holon?.camera?.request() ?? 'Error: no Holon camera review window';
     case 'system_info': return systemTool.systemInfo();"""),
         ("const steers = pendingSteers.get(sessionId);", "const steers = signal?.holon?.steers || pendingSteers.get(sessionId);"),

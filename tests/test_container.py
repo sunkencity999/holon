@@ -1245,6 +1245,42 @@ class Dashboard(unittest.TestCase):
             with e:
                 return e.code, dict(e.headers), e.read().decode()
 
+    def test_gallery_is_data_and_only_verified_media_can_be_loaded(self):
+        import server
+        base = f"http://127.0.0.1:{self.port}"
+        def manifest(names, origin=base):
+            req = urllib.request.Request(base + "/media", data=json.dumps(names).encode(),
+                                         headers={"Origin": origin, "Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return json.load(resp)
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(server, "ARTIFACTS", Path(tmp).resolve()):
+            path = Path(tmp)
+            path.joinpath("show.html").write_text(
+                '<script>throw 1</script><iframe src="https://untrusted.example/a.mp4"></iframe>'
+                '<iframe src="https://www.youtube-nocookie.com/embed/abcD123_4-z"></iframe>'
+                '<img alt="Octopus" src="/artifacts/photo.jpg"><img src="/artifacts/error.jpg">'
+                '<img src="/artifacts/missing.jpg"><img src="/artifacts/linked.jpg">')
+            photo = path / "photo.jpg"
+            photo.write_bytes(b"\xff\xd8\xffphoto")
+            (path / "error.jpg").write_text("<html>rate limited</html>")
+            (path / "linked.jpg").symlink_to(photo)
+            items = manifest(["/artifacts/show.html", "/artifacts/../photo.jpg", "/etc/passwd"])
+            self.assertEqual(len(items), 2)
+            self.assertIn("youtube-nocookie", items[0]["url"])
+            ticket = items[1]["local"]
+            self.assertEqual(items[1]["title"], "Octopus")
+            self.assertEqual(self.get(ticket.replace("photo", "error"))[0], 404)
+            self.assertEqual(self.get(server._media_ticket("/artifacts/show.html"))[0], 404)
+            req = urllib.request.Request(base + ticket, headers={"Range": "bytes=3-6"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                self.assertEqual((resp.status, resp.headers["Content-Type"], resp.read()), (206, "image/jpeg", b"phot"))
+            with self.assertRaises(urllib.error.HTTPError) as denied:
+                manifest(["/artifacts/show.html"], "https://foreign.example")
+            self.assertEqual(denied.exception.code, 403)
+            denied.exception.close()
+            photo.write_text("<script>alert(1)</script>")
+            self.assertEqual(self.get(ticket)[0], 404)
+
     def test_page_carries_its_connection_and_a_strict_policy(self):
         status, headers, body = self.get("/")
         self.assertEqual(status, 200)

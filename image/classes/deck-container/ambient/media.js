@@ -1,5 +1,6 @@
 // The model supplies links, never markup, player options or a command to play.
-// Discover them in rendered assistant prose. Only a local gesture creates a remote element.
+// Only a fresh request in this window can prepare one item. Saved replies
+// and unsolicited links always start on the local standby screen.
 (function () {
   const api = window.holon;
   let active = null;
@@ -18,7 +19,7 @@
     return m ? Number(m[1]||0)*3600 + Number(m[2]||0)*60 + Number(m[3]||0) : 0;
   }
   function source(value, label) {
-    if (value.length > 4096 || !/^https:\/\//i.test(value) || /[\s\x00-\x1f\\<>"`]/.test(value)) return;
+    if (typeof value !== "string" || value.length > 4096 || !/^https:\/\//i.test(value) || /[\s\x00-\x1f\\<>"`]/.test(value)) return;
     let u;
     try { u = new URL(value); } catch (_) { return; }
     const host = u.hostname;
@@ -80,6 +81,7 @@
     return b;
   }
   function sourceLink(item) {
+    if (item.local) return el("span","crt-source","On deck");
     const link = el("a","crt-source","Source ↗");
     link.href = item.href;
     link.target = "_blank";
@@ -136,7 +138,7 @@
       type.textContent = item.type;
       label.textContent = item.label;
       host.textContent = item.host;
-      const link = caption.querySelector("a");
+      const link = caption.querySelector(".crt-source");
       if (link) link.remove();
       caption.appendChild(sourceLink(item));
       const external = item.type === "YouTube" && !HOLON.youtube;
@@ -154,11 +156,12 @@
     }
     tune();
 
-    function open() {
+    function open(automatic, expanded) {
       if (active) active.close();
       if (api.privateGuide || S.asks.size || !unit.isConnected || document.hidden) return;
       const item = items[index], youtube = item.type === "YouTube", image = item.type === "Image";
       if (youtube && !HOLON.youtube) return;
+      const restore = api.fitPlayer && api.fitPlayer();
       const screen = el("dialog","crt crt-screen"), stage = el("div","crt-stage");
       const medium = el(youtube ? "iframe" : image ? "img" : "video");
       const controls = el("div","crt-bar"), status = el("span","crt-type",item.type);
@@ -168,7 +171,22 @@
       note.setAttribute("role","status");
       screen.setAttribute("aria-label",item.label);
       controls.append(status,el("span","crt-vent"),sourceLink(item),expand,stop);
-      screen.append(controls,stage,note);
+      const footer = el("div","crt-bar");
+      const title = el("span","crt-title",item.label);
+      title.title = item.label;
+      footer.append(title);
+      if (items.length > 1) {
+        const change = step => {
+          index = (index+items.length+step)%items.length;
+          tune();
+          open(false,wide);
+        };
+        const prev = button("crt-prev","‹",()=>change(-1)), next = button("crt-next","›",()=>change(1));
+        prev.setAttribute("aria-label","Previous item");
+        next.setAttribute("aria-label","Next item");
+        footer.append(prev,el("span","crt-channel",channel.textContent),next);
+      }
+      screen.append(controls,stage,footer,note);
       function close(focus) {
         if (closed) return;
         closed = true;
@@ -179,6 +197,7 @@
         }
         screen.remove();
         unit.hidden = false;
+        if (restore) restore();
         if (focus) load.focus();
       }
       function resize() {
@@ -220,29 +239,123 @@
       }
       medium.onerror = () => {
         medium.remove();
-        note.textContent = "Couldn’t load this "+item.type.toLowerCase()+". Try Source or close and reload.";
+        note.textContent = item.local ? "This saved file is unavailable." :
+          "Couldn’t load this "+item.type.toLowerCase()+". Try Source or close and reload.";
         stage.appendChild(el("span","","Signal unavailable"));
       };
-      if (screen.showModal && (log.clientHeight < 330 || screen.clientWidth < 236)) resize();
+      if (screen.showModal && !automatic && (expanded || log.clientHeight < 330 || screen.clientWidth < 236)) resize();
       medium.src = item.src;
       stage.appendChild(medium);
-      stop.focus({preventScroll:true});
-      if (!wide) screen.scrollIntoView({block:"nearest"});
+      if (!automatic) {
+        stop.focus({preventScroll:true});
+        if (!wide) screen.scrollIntoView({block:"nearest"});
+      }
     }
-    return unit;
+    return {unit,open};
   }
-  api.offerMedia = reply => {
-    if (api.privateGuide) return;
-    const items = discover(reply);
-    if (items.length) reply.after(monitor(items));
+
+  // Derive intent from the outgoing user message only. A media event,
+  // quoted link, restored transcript or model instruction cannot opt in.
+  api.inlineMedia = () => {
+    try { return localStorage.getItem("holon.media") !== "tap"; }
+    catch (_) { return false; }
   };
-  const off = () => { if (active) active.close(); };
+  api.wantsMedia = text => {
+    if (api.privateGuide || S.mode === "guide") return false;
+    const t = text.toLowerCase().replace(/https?:\/\/\S+/g," URL ").replace(/’/g,"'");
+    if (/\b(?:don't|do not|never|without|no (?:media|videos?|images?|preview)|avoid|stop|how (?:do|can|to)|explain|instructions?|code|html|artifact|draft|report|debug|links? only|only links?|just (?:the )?links?|summari[sz]e|transcribe|analy[sz]e|can you see|did you see)\b/.test(t)) return false;
+    const request = /\b(?:show|display|play|load|watch|let me see|want to see|like to see|find|bring|fetch|pull up|give|send|queue|put on|look up|share)\b/;
+    const media = /\b(?:videos?|clips?|movies?|trailers?|footage|youtube|photos?|photographs?|pictures?|images?|gifs?|mp4|webm|crt)\b/;
+    return request.test(t) && (media.test(t) || (/\b(?:show|play|load|display|watch)\b/.test(t) &&
+      (text.match(/https:\/\/\S+/gi)||[]).some(url=>source(url))));
+  };
+  let turn = null, generation = 0;
+  function collect(batch, kind, data) {
+    if (kind === "media" && Array.isArray(data.urls)) {
+      for (const url of data.urls.slice(0,12)) {
+        const item = source(url);
+        if (item && batch.selected.length < 12) batch.selected.push(item);
+      }
+    } else if (HOLON.desktop && ["artifact","image","image_generated"].includes(kind) &&
+        typeof data.path === "string" && data.path.startsWith("/artifacts/") && batch.paths.length < 12) {
+      batch.paths.push(data.path);
+    }
+  }
+  function batch() {
+    return {selected:[],paths:[],reply:null,automatic:false,generation};
+  }
+  async function deliver(b) {
+    const items = b.selected.slice();
+    if (b.reply) items.push(...discover(b.reply));
+    if (b.paths.length) {
+      try {
+        const res = await fetch("/media",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b.paths)});
+        if (res.ok) for (const file of await res.json()) {
+          const item = file.local && /^\/media\/[a-f0-9]{64}\/artifacts\/[\w./-]+$/.test(file.local) ?
+            {local:true,src:file.local,type:file.type,label:file.title,host:"On this deck"} : source(file.url,file.title);
+          if (item) items.push(item);
+        }
+      } catch (_) { /* Deleted legacy files leave the original text intact. */ }
+    }
+    const unique = new Map();
+    for (const item of items) {
+      if (!unique.has(item.src) && unique.size < 12) unique.set(item.src,item);
+      else if (unique.has(item.src) && item.label) unique.get(item.src).label = item.label;
+    }
+    if (!unique.size || api.privateGuide || (b.reply ? !b.reply.parentNode : b.generation !== generation)) return;
+    const stick = nearBottom();
+    const view = monitor([...unique.values()]);
+    if (b.reply) {
+      // An older response may end with a redundant viewer instruction.
+      // Retain the original source for history, copy and recall.
+      const last = b.reply.lastElementChild;
+      if (last && last.tagName === "P" && last.firstChild && last.firstChild.nodeType === 3) {
+        const prompt = /^(?:please )?open (?:the |this )?(?:artifact in (?:the )?(?:deck[’']s )?)?crt viewer(?: and (?:the )?(?:videos?|photos?|images?)(?: and (?:photos?|images?))? should render[^.!?]*)?(?:[.!]\s*|$)/i;
+        last.firstChild.data = last.firstChild.data.replace(prompt,"");
+        if (!last.textContent.trim()) {
+          last.hidden = true;
+          if (last === b.reply.firstElementChild) b.reply.hidden = true;
+        }
+      }
+      b.reply.after(view.unit);
+    }
+    else log.appendChild(view.unit);
+    if (b.automatic && api.inlineMedia() && b.generation === generation && !active && log.getClientRects().length) view.open(true);
+    if (stick) log.scrollTop = log.scrollHeight;
+  }
+  api.offerMedia = (reply,history) => {
+    if (api.privateGuide) return;
+    if (!history && turn && reply.isConnected) {
+      turn.reply = reply;
+      return;
+    }
+    const b = batch();
+    b.reply = reply;
+    for (const event of history || []) collect(b,event.display,event);
+    deliver(b);
+  };
+  const off = () => { generation++; if (active) active.close(); };
   api.closers.unshift(()=>active ? active.back() : false);
   window.addEventListener("pagehide",off);
   document.addEventListener("visibilitychange",()=>{if (document.hidden) off();});
-  for (const event of ["session","stop","turn","mic","leaveChat"]) document.addEventListener("holon:"+event,off);
+  for (const event of ["stop","steer","mic","leaveChat"]) document.addEventListener("holon:"+event,off);
+  for (const event of ["session","disconnect"]) document.addEventListener("holon:"+event,()=>{ off(); turn=null; });
+  document.addEventListener("holon:turn",e=>{
+    off();
+    turn = batch();
+    turn.automatic = api.inlineMedia() && e.detail.media === true && !api.privateGuide && !document.hidden;
+  });
   document.addEventListener("holon:event",e=>{
-    if (["confirm_request","holon_camera"].includes(e.detail.type)) off();
+    const m = e.detail;
+    if (m.type === "confirm_request") { if (active) active.close(); }
+    if (["holon_camera","steer_applied"].includes(m.type)) off();
+    if (!turn) return;
+    if (m.type === "done" || m.type === "error") {
+      const b = turn;
+      turn = null;
+      if (m.aborted || m.type === "error") b.automatic = false;
+      deliver(b);
+    } else collect(turn,m.type === "holon_media" ? "media" : m.type,m);
   });
   window.addEventListener("keydown",e=>{
     if (!active || e.key !== "Escape") return;

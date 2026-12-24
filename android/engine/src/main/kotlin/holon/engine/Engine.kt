@@ -27,7 +27,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
     val workspace = Workspace(platform.dataDir)
     val web = Web(platform, platform.secrets, { ownPorts() }, { mind(false).context })
     val heartbeat = Heartbeat(this)
-    private val own: List<Tool> = listOf(clockTool(), cameraTool(), heartbeat.tool) + webTools(web) + memoryTools(memory) + fileTools(workspace) +
+    private val own: List<Tool> = listOf(clockTool(), cameraTool(), mediaTool(), heartbeat.tool) + webTools(web) + memoryTools(memory) + fileTools(workspace) +
         listOfNotNull(platform.hands()?.let { screenTool(it) }, platform.notices()?.let { noticesTool(it) }) + selfTool(this)
     val receipts = Receipts(platform.dataDir)
     private val briefs = Briefs(platform) { input, abort ->
@@ -140,7 +140,9 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
             if ("get_time" in names) append("For the exact time, call get_time.")
             append("\n\nTHE SCREEN: your words are read on a small screen held in a hand. Keep answers short and well shaped: brief paragraphs, ")
             append("a list where it helps, no wide tables. Say the answer first.\n")
-            append("When asked for images or video, give verified public HTTPS Markdown links with descriptive titles to YouTube videos or direct MP4, WebM, JPG, PNG, WebP, GIF or AVIF files. Full Chat offers a CRT viewer. The person chooses what to load. Never invent links, embed HTML or claim playback.\n")
+            append("When asked for images or video, give verified public HTTPS Markdown links with descriptive titles to YouTube videos or direct MP4, WebM, JPG, PNG, WebP, GIF or AVIF files. Chat presents media inline. Never invent links, build a media artifact, tell the person to open a viewer or claim playback.\n")
+            if ("present_media" in names)
+                append("Deliver the selected links using present_media, then give a brief caption. Use Markdown links as a fallback.\n")
             if (tools.isNotEmpty()) {
                 append("\nTOOLS: take a step with a tool when it gets a better answer than your memory would")
                 if ("web_search" in names) append(" — search the web, then read a result with web_fetch, for anything that may have changed or that you are not sure of")
@@ -241,8 +243,17 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                 "switch_session" -> {
                     val id = m["sessionId"].str()?.takeIf { Sessions.valid(it) } ?: return
                     client.session = id
-                    val shown = sessions.read(id).filter { (it.role == "user" || it.role == "assistant") && it.content.isNotBlank() }
-                        .map { json("role" to it.role, "content" to it.content) }
+                    val shown = sessions.read(id).mapNotNull {
+                        when {
+                            it.role == "tool" && it.name == "present_media" && !it.failed ->
+                                parseJson(it.content)["urls"].arr()?.let { urls ->
+                                    json("role" to "display", "display" to "media", "urls" to urls)
+                                }
+                            (it.role == "user" || it.role == "assistant") && it.content.isNotBlank() ->
+                                json("role" to it.role, "content" to it.content)
+                            else -> null
+                        }
+                    }
                     client.ws.send(json("type" to "session_history", "sessionId" to id, "messages" to shown).compact())
                     // A window that opens in the middle of a turn is told so, and shown what is waiting on the person.
                     runs[id]?.let { run ->
@@ -261,7 +272,8 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                         fail(client,"Request is stale or a turn is already active.")
                         return
                     }
-                    val run = Run(client.session,client,job,mode!!,scoped,mode=="guide" && m["private"].bool()==true, scoped && m["camera"].bool()==true)
+                    val run = Run(client.session,client,job,mode!!,scoped,mode=="guide" && m["private"].bool()==true, scoped && m["camera"].bool()==true,
+                        scoped && mode != "guide" && m["media"].bool()==true)
                     if (mode != "guide" && !operator.compareAndSet(null,run)) {
                         fail(client,"Another job has control. Stop it or wait for completion.")
                         return
@@ -296,7 +308,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
         }
 
         /** One turn: from what the person said to the mind's last word. */
-        private inner class Run(val session: String, val owner: Client, val job: String, val mode: String, val scoped: Boolean, val ephemeral: Boolean, val camera: Boolean) {
+        private inner class Run(val session: String, val owner: Client, val job: String, val mode: String, val scoped: Boolean, val ephemeral: Boolean, val camera: Boolean, val media: Boolean) {
             @Volatile var photoRequest: PhotoRequest? = null
             private var photo: String? = null
             private var reviewed = false
@@ -405,7 +417,10 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     if (++steps > MAX_STEPS) { say("\n\n*Stopped after $MAX_STEPS steps without an answer.*"); break }
                     val status = mind(false)
                     window = status.context
-                    val tools = offered(window).filter { it.name != "camera" || (camera && !reviewed && cfg.type != "local") }
+                    val tools = offered(window).filter {
+                        (it.name != "present_media" || media) &&
+                            (it.name != "camera" || (camera && !reviewed && cfg.type != "local"))
+                    }
                     val specs = tools.map { it.spec }
                     val replay = sessions.read(session).mapNotNull { m ->
                         transient[Triple(m.role,m.ts,m.callId ?: m.calls.firstOrNull()?.id.orEmpty())] ?: forReplay(m)
@@ -483,6 +498,8 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                             if (malformed == null) transient[Triple("tool",message.ts,call.id)]=message
                             sessions.append(session,Msg("tool","[private device result omitted]",callId=call.id,name=call.name,failed=bad,ts=message.ts))
                         } else sessions.append(session,message)
+                        if (!bad && call.name == "present_media")
+                            emit(session, json("type" to "holon_media", "urls" to parseJson(text)["urls"]))
                         emit(session, json("type" to "tool_result", "id" to call.id, "status" to status2, "output" to text.take(4000), "failed" to failedResult(text)))
                     }
                     if (malformed != null && correction != null && !abort.on) {
