@@ -371,6 +371,40 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
     await wait(() => /echo: hello from a phone/.test(document.getElementById("log").textContent), 15000);
     await until("listening");
     check("a turn is answered", true);
+    // Intercept the subframe before the first tap. The synthetic player reports
+    // whether the native bridge was injected into its own origin.
+    if (await p.evaluate(() => HOLON.youtube)) {
+      const requested = [];
+      const mock = r => {
+        if (!r.url().startsWith("https://")) return r.continue();
+        requested.push(r.url());
+        return r.respond({ contentType:"text/html", body:
+          '<!doctype html><script>parent.postMessage(typeof window.holonWindow, "*")</script>' });
+      };
+      await p.setRequestInterception(true);
+      p.on("request",mock);
+      try {
+        await p.evaluate(() => {
+          window.addEventListener("message", e => {
+            if (e.origin === "https://www.youtube-nocookie.com") window.playerBridge = e.data;
+          }, {once:true});
+          speak("https://youtu.be/abcD123_4-z?t=45"); settle();
+        });
+        check("a link leaves the player offline", requested.length === 0 && !(await p.$(".crt iframe")));
+        await tap(".crt-load");
+        await wait(() => window.playerBridge !== undefined);
+        check("only the main page has a native bridge", await p.evaluate(() =>
+          typeof window.holonWindow.postMessage === "function" && window.playerBridge === "undefined"));
+        check("only the video ID and timestamp reach the player", requested.length === 1 &&
+          requested[0] === "https://www.youtube-nocookie.com/embed/abcD123_4-z?playsinline=1&start=45");
+        await tap(".crt-close");
+        await wait(() => !document.querySelector(".crt-screen"));
+        await p.evaluate(() => { const card = document.querySelector(".crt"); card.previousElementSibling.remove(); card.remove(); });
+      } finally {
+        p.off("request",mock);
+        await p.setRequestInterception(false);
+      }
+    }
     await say("!confirm please");
     await p.waitForSelector(".ask:not(.closed) button.yes", { timeout: 15000 });
     await p.evaluate(() => document.querySelector(".ask:not(.closed)").scrollIntoView({ block: "end" }));

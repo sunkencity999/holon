@@ -684,12 +684,21 @@ class OwnWindow(unittest.TestCase):
         and the talk key is held the way a keyboard holds it."""
         base, spy, get = self.dashboard()
         out = os.path.join(self.tmp, "probe.json")
+        media = """(() => {
+            const holder = document.createElement("div"), reply = document.createElement("div");
+            holder.appendChild(reply);
+            renderReply(reply, "https://youtu.be/abcD123_4-z [Dive](https://media.example/dive.mp4)");
+            return [holder.querySelector(".crt-channel").textContent, holder.querySelector(".crt-type").textContent,
+                    holder.querySelectorAll("iframe, video, img").length];
+        })()"""
         r = self.ask("--probe", out, "--url", base + "/", "--door", "--full", "--talk", "--hold", "2.2",
+                     "--eval", media,
                      "--eval-engine", "document.getElementById('opened').textContent", timeout=120)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         report = json.loads(read(out))
         self.assertNotIn("failure", report)
         page, talk = report["page"], report["talk"]
+        self.assertEqual(report.get("eval"), ["1 / 2", "YouTube", 0], report.get("scriptError"))
         self.assertEqual(report["errors"], [])                                    # nothing thrown, nothing the page's policy refused
         self.assertEqual((page["presence"], page["look"]), ("listening", "yako"))  # it reached the harness, dressed
         self.assertTrue(page["secure"] and page["mediaDevices"] and page["recorder"] and page["audioContext"], page)

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="x-dns-prefetch-control" content="off">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>holon</title>
 <link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">
@@ -286,15 +287,15 @@ function meta(text, cls) { return add(el("div", "meta" + (cls ? " " + cls : ""),
 const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 // Markdown, small and strict: everything is escaped first, links are http(s)
-// only, and images are never rendered — a model's output must not be able to
-// make this page fetch anything.
+// only. Image syntax also yields a link. Rendering text never loads the media.
 function inline(text) {
   return esc(text).split(/(`[^`\n]+`)/).map((part, i) => {
     if (i % 2) return "<code>" + part.slice(1, -1) + "</code>";
     return part
       .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
       .replace(/(^|[\s(])\*([^*\s][^*\n]*)\*(?=[\s).,;:!?]|$)/g, "$1<em>$2</em>")
-      .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+      .replace(/!?\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, href) =>
+        '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + (label || href) + '</a>');
   }).join("");
 }
 function markdown(src) {
@@ -338,11 +339,17 @@ function speak(text) {          // a streamed piece of the mind's reply
   cur.el.textContent = cur.raw;
   if (stick) log.scrollTop = log.scrollHeight;
 }
+function renderReply(reply, text) {
+  reply.innerHTML = markdown(text);
+  if (window.holon.offerMedia) window.holon.offerMedia(reply);
+}
 function settle() {             // the current stretch of reply is complete
   if (!cur) return;
   cur.el.classList.remove("streaming");
   if (!window.holon.privateGuide) replySource.set(cur.el, cur.raw);
-  cur.el.innerHTML = markdown(cur.raw);
+  const stick = nearBottom();
+  renderReply(cur.el, cur.raw);
+  if (stick) log.scrollTop = log.scrollHeight;
   cur = null;
 }
 function brief(args) {
@@ -554,7 +561,7 @@ function showHistory(messages) {
     else if (m.role === "assistant") {
       const reply = add(el("div", "turn old"));
       replySource.set(reply, m.content);
-      reply.innerHTML = markdown(m.content);
+      renderReply(reply, m.content);
     }
   }
   log.scrollTop = log.scrollHeight;

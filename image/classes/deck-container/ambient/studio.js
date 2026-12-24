@@ -213,6 +213,7 @@
     }
     if(!ui.hidden && dirty)rememberEditor();
     dirty=false;currentEdit=null;
+    if (ui.hidden) tell("leaveChat",{});
     opened=true;view=next;
     ui.hidden=false;body.classList.add("studio-open");
     toggle.textContent="Chat";toggle.setAttribute("aria-expanded","true");

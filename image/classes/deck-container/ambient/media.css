@@ -1,0 +1,69 @@
+/* The glass, traces and grille are local. A playing video has an unobstructed surface. */
+.crt {
+  --beam:#80f8d1; --glass:#082224; --chassis:#121e25;
+  width:100%; max-width:35rem; min-width:0; flex:none; margin:0;
+  padding:0 .65rem; color:#ebf5fa; background:linear-gradient(166deg,#293640,var(--chassis) 62%);
+  border:1px solid #4c5a62; border-bottom:3px solid #080f14; border-radius:1rem;
+  box-shadow:inset 0 1px 0 #ffffff24,0 3px 7px #0003;
+  font:500 .85rem/1.3 system-ui,sans-serif; text-align:left; color-scheme:dark;
+}
+body.wear-hadal .crt,body.wear-yako .crt,body.wear-yako-ii .crt {
+  --beam:#73ebff; --glass:#052037; --chassis:#0b1425
+}
+body.wear-kintsugi .crt,body.wear-riso .crt,body.wear-orrery .crt {
+  --beam:#ffcf81; --glass:#2c1c10; --chassis:#231b19
+}
+.crt[hidden],.crt [hidden] {display:none!important}
+.crt-bar,.crt-caption {display:flex; align-items:center; min-width:0; gap:.4rem}
+.crt-bar {min-height:2.4rem}
+.crt-vent {flex:1; height:.65rem; background:repeating-linear-gradient(110deg,#0007 0 2px,transparent 2px 5px);
+  max-width:4rem; margin-right:auto; mask-image:linear-gradient(90deg,black,transparent)}
+.crt-type,.crt-channel,.crt-host,.crt-note {font:500 .73rem/1.3 ui-monospace,Menlo,monospace}
+.crt-type {display:flex; align-items:center; gap:.5rem; text-transform:uppercase; letter-spacing:.12em; color:#dfe8ed}
+.crt-type:before {content:""; height:6px; width:6px; border-radius:50%; background:var(--beam); box-shadow:0 0 7px var(--beam)}
+.crt button,.crt a {min-height:2.45rem; display:inline-flex; justify-content:center; align-items:center;
+  font:600 .81rem/1.2 system-ui,sans-serif; cursor:pointer; text-decoration:none;
+  border:none; background:transparent; padding:0 .28rem; color:#ebf5fa; border-radius:6px; white-space:nowrap}
+.crt a.crt-source {color:var(--beam)}
+.crt button:hover,.crt a:hover {background:#ffffff12}
+.crt button:focus-visible,.crt a:focus-visible {outline:2px solid var(--beam);outline-offset:-2px}
+.crt .crt-next,.crt .crt-prev {font:1.45rem/1 system-ui,sans-serif; min-width:2.3rem}
+.crt-face,.crt-stage {border-radius:14px / 21px; overflow:hidden; background:#030707; position:relative;
+  box-shadow:0 1px 0 #ffffff26,0 -2px 0 #050609}
+.crt-face {height:6.4rem; background:
+  repeating-linear-gradient(0deg,#0002 0 1px,transparent 1px 3px),
+  repeating-linear-gradient(90deg,#d0fff70a 0 1px,transparent 1px 24px),
+  repeating-linear-gradient(0deg,#d0fff70a 0 1px,transparent 1px 24px),
+  radial-gradient(ellipse at center,var(--glass) 15%,#020908 98%); color:var(--beam)}
+.crt-face svg {position:absolute; width:100%; height:100%; stroke:currentColor; stroke-width:1.1; fill:none; opacity:.44}
+.crt .crt-load {position:relative; width:100%; height:100%; font-size:.96rem; color:var(--beam);
+  text-shadow:0 1px 3px #000,0 0 12px currentColor; box-shadow:inset 0 0 16px #000d;
+  background:radial-gradient(ellipse at center,var(--glass) 0 18%,transparent 60%)}
+.crt .crt-load:before {content:""; margin-right:.68rem; width:0; height:0; border:7px solid transparent;
+  border-left:11px solid currentColor; border-right:none; filter:drop-shadow(0 0 6px currentColor)}
+.crt-caption {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.14rem .4rem; padding:.48rem .15rem}
+.crt-caption a {grid-column:2; grid-row:1/3}
+.crt-title {font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.crt-host,.crt-note {overflow-wrap:anywhere; color:#b3c6cc}
+dialog.crt-screen {position:static; max-width:48rem; max-height:none; width:100%; margin:0; overflow:auto}
+dialog.crt-wide {position:fixed; inset:0; width:96vw; max-width:88rem; height:fit-content; max-height:96vh; margin:auto}
+dialog.crt-wide::backdrop {background:#020609ed}
+.crt-stage {display:grid; place-items:center; color:var(--beam); min-height:5rem}
+.crt-stage video,.crt-stage iframe,.crt-stage img {width:100%; display:block; object-fit:contain; border:none; background:#000}
+.crt-stage img {max-height:60vh}
+.crt-stage video,.crt-stage iframe {height:clamp(200px,45vw,27rem); max-height:60vh; min-height:200px}
+.crt-wide .crt-stage video,.crt-wide .crt-stage iframe,.crt-wide .crt-stage img {height:calc(94vh - 6rem); max-height:none}
+.crt-note {padding:.52rem .18rem}
+@supports (aspect-ratio:16/9) {
+  .crt-screen:not(.crt-wide) .crt-stage video,.crt-screen:not(.crt-wide) .crt-stage iframe {height:auto;aspect-ratio:16/9}
+}
+@media (pointer:coarse) {
+  .crt button,.crt a {min-width:44px;min-height:44px}
+}
+@media (max-width:30rem) {
+  .crt {padding-inline:.45rem}
+  .crt-screen .crt-type {font-size:0; gap:0}
+  .crt-bar {gap:.18rem}
+  .crt .crt-load {min-height:0}
+  .crt-face {height:5rem}
+}

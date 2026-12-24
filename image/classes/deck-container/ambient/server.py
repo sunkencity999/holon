@@ -795,7 +795,7 @@ class Handler(BaseHTTPRequestHandler):
             audio = urllib.parse.urlsplit(STT_URL).hostname or "off"
         except ValueError:
             audio = "unknown"
-        config = {"desktop": True, "audio": audio, "reflex": reflex_base(), "ws": f"ws://{host}:{PRE_PORT}/" + (f"?token={token}" if token else ""),
+        config = {"desktop": True, "youtube": True, "audio": audio, "reflex": reflex_base(), "ws": f"ws://{host}:{PRE_PORT}/" + (f"?token={token}" if token else ""),
                   "pre": {"page": pre + key, "connections": pre + "?open=connections&holonLook=" + theme + key},
                   "session": settings["session"], "settings": settings, "theme": theme,
                   "themes": [{"name": name, "label": label} for name, label in looks.items()]}
@@ -805,8 +805,8 @@ class Handler(BaseHTTPRequestHandler):
             "/*HOLON_CONFIG*/null": json.dumps(config).replace("</", "<\\/"),
             "/*HOLON_THEME_CSS*/": css,
             "/*HOLON_THEME_JS*/": script,
-            "/*HOLON_STUDIO_JS*/": asset("js", "instruments") + "\n" + asset("js", "studio"),
-            "/*HOLON_STUDIO_CSS*/": asset("css", "palettes") + "\n" + asset("css", "studio"),
+            "/*HOLON_STUDIO_JS*/": "\n".join(asset("js", name) for name in ("instruments", "studio", "media")),
+            "/*HOLON_STUDIO_CSS*/": "\n".join(asset("css", name) for name in ("palettes", "studio", "media")),
             "/*HOLON_DESKTOP_JS*/": asset("js"),
             "/*HOLON_DESKTOP_CSS*/": asset("css"),
             "__NONCE__": nonce,
@@ -814,9 +814,10 @@ class Handler(BaseHTTPRequestHandler):
         # One pass over the template: what is written in is never read again
         # for further marks.
         page = re.sub("|".join(re.escape(mark) for mark in fill), lambda m: fill[m.group(0)], page)
-        # img-src: the page's own icon. Nothing the mind writes becomes an <img>.
+        # The media controls create remote elements only after a user gesture.
         csp = ("default-src 'none'; "
-               f"script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src 'self'; "
+               f"script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src 'self' https:; "
+               "media-src https:; frame-src https://www.youtube-nocookie.com/embed/; "
                f"connect-src 'self' ws://{host}:{PRE_PORT}; "
                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         self._send(200, "text/html; charset=utf-8", page.encode("utf-8"), csp)

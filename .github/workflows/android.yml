@@ -19,6 +19,7 @@ on:
       - "docs/android-review/**"
       - "tests/browser/phone.js"
       - "tests/browser/studio.cjs"
+      - "tests/browser/media.cjs"
       - "tests/browser/fake-mind.js"
       - "tests/browser/syntax.js"
       - "tests/browser/dashboard_env.py"

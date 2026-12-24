@@ -135,8 +135,9 @@ class Deck(private val engine: Engine) : Site {
         var theme = if (tryTheme in PageFiles.themes) tryTheme else settings["theme"].str() ?: PageFiles.PLAIN
         val (css, script) = PageFiles.themeParts(theme)
         if (css.isEmpty()) theme = PageFiles.PLAIN
+        val player = platform.isolatedPlayerFrames()
         val config = json(
-            "ws" to "ws://$host/ws", "android" to true,
+            "ws" to "ws://$host/ws", "android" to true, "youtube" to player,
             // The harness is this app: its connections are a page of the deck's own.
             "pre" to json("connections" to "http://$host/connections" + preview(tryTheme), "here" to true),
             "session" to settings["session"], "settings" to settings, "theme" to theme,
@@ -145,10 +146,12 @@ class Deck(private val engine: Engine) : Site {
         val nonce = nonce()
         fun mobile(name: String) = requireNotNull(Deck::class.java.classLoader?.getResourceAsStream("holon/mobile.$name")).bufferedReader().use { it.readText() }
         val html = fill(template, mapOf(
-            "/*HOLON_STUDIO_JS*/" to (PageFiles.text("instruments.js").orEmpty() + "\n" + PageFiles.text("studio.js").orEmpty()),
-            "/*HOLON_STUDIO_CSS*/" to (PageFiles.text("palettes.css").orEmpty() + "\n" + PageFiles.text("studio.css").orEmpty()),
+            "/*HOLON_STUDIO_JS*/" to listOf("instruments.js","studio.js","media.js").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
+            "/*HOLON_STUDIO_CSS*/" to listOf("palettes.css","studio.css","media.css").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
             "/*HOLON_DESKTOP_JS*/" to mobile("js"), "/*HOLON_DESKTOP_CSS*/" to mobile("css"), "/*HOLON_CONFIG*/null" to config.forScript(), "/*HOLON_THEME_CSS*/" to css, "/*HOLON_THEME_JS*/" to script, "__NONCE__" to nonce))
-        val csp = "default-src 'none'; script-src 'nonce-$nonce'; style-src 'unsafe-inline'; img-src 'self'; " +
+        val frames = if (player) "https://www.youtube-nocookie.com/embed/" else "'none'"
+        val csp = "default-src 'none'; script-src 'nonce-$nonce'; style-src 'unsafe-inline'; img-src 'self' https:; " +
+            "media-src https:; frame-src $frames; " +
             "connect-src 'self' ws://$host; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         return send(200, "text/html; charset=utf-8", html.toByteArray(), csp)
     }

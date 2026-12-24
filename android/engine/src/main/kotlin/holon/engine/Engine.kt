@@ -140,6 +140,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
             if ("get_time" in names) append("For the exact time, call get_time.")
             append("\n\nTHE SCREEN: your words are read on a small screen held in a hand. Keep answers short and well shaped: brief paragraphs, ")
             append("a list where it helps, no wide tables. Say the answer first.\n")
+            append("When asked for images or video, give verified public HTTPS Markdown links with descriptive titles to YouTube videos or direct MP4, WebM, JPG, PNG, WebP, GIF or AVIF files. Full Chat offers a CRT viewer. The person chooses what to load. Never invent links, embed HTML or claim playback.\n")
             if (tools.isNotEmpty()) {
                 append("\nTOOLS: take a step with a tool when it gets a better answer than your memory would")
                 if ("web_search" in names) append(" — search the web, then read a result with web_fetch, for anything that may have changed or that you are not sure of")

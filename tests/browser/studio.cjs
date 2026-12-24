@@ -35,6 +35,7 @@ const mobile=process.env.HOLON_ENGINE;
     assert.equal((await put({...unused,rev:1,version:800})).status,400);
     assert.deepEqual(await get(),{...unused,rev:1});
     browser=await puppeteer.launch({executablePath:process.env.HOLON_CHROME,args:['--no-first-run',...(process.env.HOLON_CHROME_ARGS||'').split(' ').filter(Boolean)]});
+    await require('./media.cjs')(browser,base,mobile);
     const p=await browser.newPage();
     await p.setViewport({width:390,height:830,isMobile:!!mobile,hasTouch:!!mobile});
     p.setDefaultTimeout(15000);

@@ -129,6 +129,16 @@ func sameSite(_ a: URL, _ b: URL) -> Bool {
 // window of this app. Any other web or mail address belongs to the person's
 // browser; anything else goes nowhere.
 enum Way { case here, beside, outside, nowhere }
+// Only an embedded player may load here. Links in chat still open externally.
+func playerNavigation(_ action: WKNavigationAction) -> WKNavigationActionPolicy? {
+    guard action.targetFrame?.isMainFrame == false else { return nil }
+    guard let u = action.request.url else { return .cancel }
+    if u.absoluteString == "about:blank" { return .allow }
+    guard u.scheme == "https", u.host == "www.youtube-nocookie.com", port(of: u) == 443,
+          u.user == nil, u.password == nil,
+          u.path.range(of: "^/embed/[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil else { return .cancel }
+    return .allow
+}
 func way(for url: URL) -> Way {
     if url.scheme == "about" || isDeck(scheme: url.scheme, host: url.host, port: url.port) { return .here }
     if let engine = engineBase, sameSite(url, engine) { return .beside }
@@ -915,6 +925,7 @@ final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     // The window is for the deck. PRE's page opens beside it; a link in a reply opens in the person's browser.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
+        if let policy = playerNavigation(action) { decisionHandler(policy); return }
         if way(for: url) == .here { decisionHandler(.allow); return }
         if action.targetFrame?.isMainFrame ?? true { go(url) }
         decisionHandler(.cancel)
@@ -1159,6 +1170,7 @@ final class Probe: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
+        if let policy = playerNavigation(action) { decisionHandler(policy); return }
         if way(for: url) == .here { decisionHandler(.allow); return }
         if action.targetFrame?.isMainFrame ?? true { note(url) }
         decisionHandler(.cancel)

@@ -27,6 +27,18 @@ On Android phones in **Yako** or **Yako II**, swipe vertically through a long re
 
 Yako, Yako II and Plain open in Chat. The other looks open on Home when idle with an empty composer. You can switch between Chat and Home without changing the conversation. Active turns and approvals bring Chat forward. The full dashboard is shared by desktop and Android. Older Android devices using the basic page keep their lightweight chat view.
 
+## Media in Chat
+
+Try asking “Find a public video of a deep-sea dive and a photo of the same animal.” When Holon replies with supported links, a CRT appears below the message. Use **‹** and **›** to tune between up to 12 distinct items in the reply. Check the host below the glass before loading. Your original links stay in the conversation.
+
+- **Load image** displays a still or animated image. **Load video** opens the player. Press Play when ready. **Expand** gives the viewer more space. A small phone can start in the larger view.
+- **Inline** puts the player back in the feed. **Close** unloads it and brings back the channel selector. Escape or Android Back steps out of the viewer. Switching chats or starting a new turn also closes the player.
+- **Source ↗** opens the original link externally. Use it if the site blocks embedding, the device lacks the codec or an older Android WebView cannot isolate the YouTube player.
+
+The full dashboard recognizes HTTPS YouTube watch, short, live and share links with video IDs and optional start times. It also recognizes direct HTTPS links ending in MP4, M4V, WebM, JPEG, JPG, PNG, GIF, WebP or AVIF. Links inside code blocks, quotations, private guidance and your own messages do not create a viewer. The basic Android page stays text-only.
+
+The waveform is drawn locally. Receiving a reply or restoring history loads no media. Choosing to load connects your device to the media host or YouTube’s privacy-enhanced player. The site can see your IP address and may receive cookies according to your browser settings. The YouTube frame receives the deck’s origin and the requested video ID and start time. Holon does not attach your conversation or deck token. Media links themselves can include private access codes. Keep those out of chat.
+
 ## Heartbeat
 
 Open **Home → Heartbeat** on the full dashboard. **Enable heartbeat** opts in for this deck, across its workspaces. The **deck_health** tool is available on demand even when scheduling is off. Ask “Check the health of this deck.” The tool reports live checks and suggested fixes. It cannot turn on a schedule, read a morning brief or perform repairs.

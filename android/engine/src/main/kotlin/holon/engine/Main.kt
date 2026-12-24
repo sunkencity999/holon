@@ -27,6 +27,7 @@ class DeskPlatform(
     val turns = java.util.concurrent.CopyOnWriteArrayList<String>()
     override fun turn(session: String, on: Boolean, cancelled: Boolean) { turns.add((if (on) "began " else "ended ") + session) }
     override val version = "desk"
+    override fun isolatedPlayerFrames() = true // JVM browser harness, no native JS interface
     override fun body(): JsonObject {
         val rt = Runtime.getRuntime()
         return json("os" to System.getProperty("os.name"), "arch" to System.getProperty("os.arch"), "cores" to rt.availableProcessors(),

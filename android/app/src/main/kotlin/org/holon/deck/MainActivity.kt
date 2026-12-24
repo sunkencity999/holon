@@ -31,6 +31,9 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.window.OnBackInvokedDispatcher
+import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import holon.engine.Deck
 import holon.engine.Engine
 import holon.engine.get
@@ -130,9 +133,21 @@ class MainActivity : Activity() {
             setSupportMultipleWindows(false)
             setGeolocationEnabled(false)
             textZoom = 100
-            if (Build.VERSION.SDK_INT >= 26) safeBrowsingEnabled = false            // this view only ever shows the deck's own page
+            if (Build.VERSION.SDK_INT >= 26) safeBrowsingEnabled = true
         }
-        w.addJavascriptInterface(Window(), "holonWindow")
+        // addJavascriptInterface is visible in every frame, even cross-origin.
+        // Old WebViews retain their native controls with frames disabled by CSP.
+        val bridge = Window()
+        Holon.platform.scopedWindow = false
+        if (Build.VERSION.SDK_INT >= 24 && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(w, "holonWindow", setOf(base)) { view, message, origin, main, _ ->
+                if (web === view && main && mine(origin) && message.type == WebMessageCompat.TYPE_STRING)
+                    message.data?.let(bridge::postMessage)
+            }
+            Holon.platform.scopedWindow = true
+        } else {
+            w.addJavascriptInterface(bridge, "holonWindow")
+        }
         w.webViewClient = client
         w.webChromeClient = chrome
         root.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -152,6 +167,12 @@ class MainActivity : Activity() {
 
     private val client = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (!request.isForMainFrame) {
+                val u = request.url
+                return !(Holon.platform.scopedWindow && u.scheme == "https" &&
+                    u.encodedAuthority == "www.youtube-nocookie.com" &&
+                    u.encodedPath?.matches(Regex("/embed/[A-Za-z0-9_-]{11}")) == true)
+            }
             if (mine(request.url)) return false
             outside(request.url)
             return true

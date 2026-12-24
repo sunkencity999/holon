@@ -1,0 +1,96 @@
+// Exercise the real Chat renderer with synthetic replies. All off-deck traffic
+// is intercepted, including the player, so this never needs a live video.
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+
+module.exports=async function checkMedia(browser,base,mobile) {
+  const page=await browser.newPage();
+  const requests=[],errors=[];
+  const movie='https://media.example/tide.mp4?quality=high&lang=en';
+  const picture='https://media.example/sonar.PNG';
+  const frame='https://www.youtube-nocookie.com/embed/abcD123_4-z?playsinline=1&start=83';
+  const image=fs.readFileSync(path.join(__dirname,'../../image/classes/deck-container/ambient/icons/holon-256.png'));
+  // A silent local clip can exercise decoding on browsers that ship H.264.
+  const video=process.env.HOLON_MEDIA_FIXTURE && fs.readFileSync(process.env.HOLON_MEDIA_FIXTURE);
+  page.setDefaultTimeout(6000);
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.setRequestInterception(true);
+  page.on('request',r=>{
+    if(r.url().startsWith(base+'/'))return r.continue();
+    requests.push({url:r.url(),referer:r.headers().referer || undefined});
+    if(r.url()===frame)return r.respond({contentType:'text/html',body:'<!doctype html><title>Player</title>'});
+    if(r.url()===picture)return r.respond({contentType:'image/png',body:image});
+    if(r.url()===movie && video)return r.respond({contentType:'video/mp4',body:video});
+    return r.abort();
+  });
+  const count=selector=>page.$$eval(selector,nodes=>nodes.length);
+  const click=selector=>page.click(selector);
+  const fits=()=>page.evaluate(()=>[log,document.documentElement,...document.querySelectorAll('.crt:not([hidden])')]
+    .every(n=>n.scrollWidth<=n.clientWidth+1));
+  try {
+    for(const [look,width,height] of [['hadal',1160,820],['yako',320,640],['plain',390,830]]) {
+      await page.setViewport({width,height,isMobile:!!mobile,hasTouch:!!mobile});
+      await page.goto(base+'/?theme='+look);
+      await page.waitForFunction(()=>window.holon.state().link && !document.querySelector('#studioToggle').disabled);
+      if(await page.$('#studio:not([hidden])'))await click('#studioToggle');
+      requests.length=0;
+      await page.evaluate(({movie,picture})=>{
+        log.textContent='';
+        showHistory([
+          {role:'user',content:movie},
+          {role:'assistant',content:['`'+picture+'`','> '+movie,'```',movie,'```',
+            'http://host.example/sea.mp4 https://127.0.0.1/a.png https://host.local/b.png',
+            'https://user:pass@h.example/secret.png https://[::1]/f.mp4 https://host.example:4444/a.gif',
+            'https://youtube.com.example/watch?v=abcD123_4-z https://youtu.be/short'].join('\n')},
+          {role:'assistant',content:'![Sonar]('+picture+')'}
+        ]);
+        speak('Watch [Tide study](https://youtu.be/abcD123_4-z?t=1m23s&si=ignored) or ');
+        speak('[the field recording]('+movie+'). https://www.youtube.com/watch?v=abcD123_4-z&t=83');
+      },{movie,picture});
+      assert.equal(await count('section.crt'),1);
+      await page.evaluate(()=>settle());
+      assert.equal(await count('section.crt'),2);
+      assert.equal(await page.$eval('.crt:nth-last-child(1) .crt-channel',n=>n.textContent),'1 / 2');
+      await page.evaluate(()=>document.querySelector('.crt-load').click());
+      assert.equal(await count('#log img,#log video,#log iframe'),0);
+      assert.deepEqual(requests,[]);
+      assert(await fits(),look+' idle');
+      await click('section.crt:last-child .crt-load');
+      await page.waitForFunction(()=>document.querySelector('.crt-note').textContent.includes('Source'));
+      assert.deepEqual(requests,[{url:frame,referer:base+'/'}]);
+      assert(await page.$eval('.crt iframe',n=>n.clientWidth>=200 && n.clientHeight>=200 &&
+        !n.sandbox.contains('allow-top-navigation') && !n.allow.includes('autoplay')));
+      assert(await fits(),look+' player');
+      if(!await page.$('.crt-wide'))await click('.crt-expand');
+      assert.equal(await count('.crt-wide iframe'),1);
+      await page.keyboard.press('Escape');
+      assert.equal(await count('iframe'),1);
+      assert.equal(requests.length,1);
+      await click('.crt-close');
+      assert.equal(await count('iframe'),0);
+      await click('.crt-next');
+      await click('section.crt:last-child .crt-load');
+      assert.deepEqual(await page.$eval('.crt video',n=>[n.src,n.controls,n.autoplay,n.playsInline]),[movie,true,false,true]);
+      if(video) {
+        await page.waitForFunction(()=>document.querySelector('.crt video').videoWidth>0);
+        await page.$eval('.crt video',n=>n.play());
+        await page.waitForFunction(()=>document.querySelector('.crt video').currentTime>0);
+      } else await page.waitForSelector('.crt-stage span');
+      await page.evaluate(()=>tell('stop',{}));
+      assert.equal(await count('dialog.crt'),0);
+      await click('section.crt .crt-load');
+      await page.waitForFunction(()=>document.querySelector('.crt img').naturalWidth===256);
+      assert.deepEqual(requests.at(-1),{url:picture,referer:undefined});
+      assert(await fits(),look+' image');
+      await page.evaluate(()=>tell('session',{session:'next'}));
+      assert.equal(await count('dialog.crt'),0);
+      await page.evaluate(()=>{
+        HOLON.youtube=false;
+        speak('https://www.youtube.com/shorts/abcD123_4-z');settle();
+      });
+      assert.equal(await count('section.crt:last-child a.crt-load'),1);
+    }
+    assert.deepEqual(errors,[]);
+    console.log('Media checks passed for history, streaming, click to load, isolated player, video, images and close');
+  } finally { await page.close(); }
+};

@@ -24,8 +24,8 @@ android {
         // apart from the system, and a keystore. (The model runner inside the app needs Android 9; the rest does not.)
         minSdk = 21
         targetSdk = 36
-        versionCode = 15
-        versionName = "1.4.0"
+        versionCode = 16
+        versionName = "1.5.0"
     }
     signingConfigs {
         if (keys.getProperty("storeFile") != null) {
@@ -68,5 +68,6 @@ android {
 
 dependencies {
     implementation(project(":engine"))
+    implementation("androidx.webkit:webkit:1.14.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }

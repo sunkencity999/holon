@@ -681,7 +681,7 @@ class WhatAnOldPhoneIsGiven(unittest.TestCase):
         # Nothing newer in the page, its look, or the app's own connections page: an old web view stops at
         # the first thing it cannot read and shows nothing at all.
         files = [os.path.join(AMBIENT, "index.html"), os.path.join(AMBIENT, "themes", "yako.js"),
-                 os.path.join(AMBIENT, "studio.js"), os.path.join(AMBIENT, "instruments.js"),
+                 os.path.join(AMBIENT, "studio.js"), os.path.join(AMBIENT, "instruments.js"), os.path.join(AMBIENT, "media.js"),
                  os.path.join(ANDROID, "engine", "src", "main", "resources", "holon", "connections.html"),
                  os.path.join(ANDROID, "engine", "src", "main", "resources", "holon", "mobile.js"),
                  os.path.join(ANDROID, "engine", "src", "main", "resources", "holon", "basic.html")]

@@ -90,6 +90,8 @@ class AndroidPlatform(private val app: Application) : Platform {
 
     override fun supervised() = watched() || DeckService.reviewAvailable(app)
     override fun nativeControl() = !Holon.visible && watched()
+    @Volatile var scopedWindow = false
+    override fun isolatedPlayerFrames() = scopedWindow
     private val speech: Speech by lazy { Speech(app, this) }
     override fun listener(): Listener = speech
 
