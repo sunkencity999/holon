@@ -46,9 +46,48 @@ async function power(platform){
     if(/^\d+,\d+$/.test(text))return [Number(text.split(',')[0]),text.split(',')[1]==='1'];
   }
 }
+// Which network this computer is on, and by what kind of link. A network is
+// told apart by the hardware address of its gateway, and only a hash of that
+// leaves this function. Nothing here asks for a Wi-Fi name or a list of the
+// networks nearby: both need access to the computer's location.
+const mark=mac=>require('node:crypto').createHash('sha256')
+  .update('holon-place:'+mac.toLowerCase().split(/[:-]/).map(p=>p.padStart(2,'0')).join(':')).digest('hex').slice(0,32);
+async function network(platform,command=exec,faces=os.networkInterfaces,file=read,exists=fs.existsSync){
+  const live=Object.entries(faces()).filter(([,list])=>(list||[]).some(a=>!a.internal&&a.family==='IPv4'&&!a.address.startsWith('169.254.')));
+  if(!live.length)return {link:'offline',place:null};
+  let gate='',via='',mac='',port='';
+  if(platform==='linux'){
+    const row=file('/proc/net/route').split('\n').map(l=>l.trim().split(/\s+/)).find(c=>c[1]==='00000000'&&(parseInt(c[3],16)&2));
+    if(row&&/^[0-9A-Fa-f]{8}$/.test(row[2])){
+      via=row[0];gate=row[2].match(/../g).reverse().map(h=>parseInt(h,16)).join('.');
+      mac=(file('/proc/net/arp').split('\n').map(l=>l.trim().split(/\s+/)).find(c=>c[0]===gate)||[])[3]||'';
+    }
+    port=/^wl/.test(via)||(via&&exists('/sys/class/net/'+via+'/wireless'))?'wi-fi':/^(en|eth)/.test(via)?'ethernet':'';
+  }else if(platform==='win32'){
+    const sys=path.join(process.env.SystemRoot||'C:\\Windows','System32');
+    const rows=(await command(path.join(sys,'route.exe'),['print','-4','0.0.0.0'])).split('\n').map(l=>l.trim().split(/\s+/))
+      .filter(c=>c.length===5&&c[0]==='0.0.0.0'&&c[1]==='0.0.0.0'&&/^\d+\.\d+\.\d+\.\d+$/.test(c[2])&&/^\d+$/.test(c[4]))
+      .sort((a,b)=>Number(a[4])-Number(b[4]));
+    if(rows[0]){
+      gate=rows[0][2];via=(live.find(([,list])=>list.some(a=>a.address===rows[0][3]))||[''])[0];
+      mac=((await command(path.join(sys,'arp.exe'),['-a',gate])).split('\n').map(l=>l.trim().split(/\s+/)).find(c=>c[0]===gate)||[])[1]||'';
+    }
+    port=/wi-?fi|wlan|wireless/i.test(via)?'wi-fi':/ethernet/i.test(via)?'ethernet':'';
+  }else if(platform==='darwin'){
+    const text=await command('/sbin/route',['-n','get','default']);
+    gate=(text.match(/gateway:\s*(\d+\.\d+\.\d+\.\d+)/)||[])[1]||'';via=(text.match(/interface:\s*(\w+)/)||[])[1]||'';
+    if(gate)mac=((await command('/usr/sbin/arp',['-n',gate])).match(/ at ([0-9a-f]{1,2}(?::[0-9a-f]{1,2}){5}) /i)||[])[1]||'';
+    const name=via&&((await command('/usr/sbin/networksetup',['-listallhardwareports']))
+      .match(new RegExp('Hardware Port: ([^\\n]+)\\nDevice: '+via+'\\b'))||[])[1]||'';
+    port=/wi-?fi|airport/i.test(name)?'wi-fi':/ethernet|lan|thunderbolt|usb/i.test(name)?'ethernet':'';
+  }
+  const known=/^[0-9a-f]{1,2}([:-][0-9a-f]{1,2}){5}$/i.test(mac)&&!/^(00[:-]?){6}$|^(ff[:-]?){6}$/i.test(mac+':');
+  return {link:port||'connected',place:known?mark(mac):null};
+}
 async function sample(){
   const platform=os.platform(),home=os.homedir(),first=cpu();
   const battery=power(platform).catch(()=>null);
+  const net=network(platform).catch(()=>null);
   const volumes=[],devices=new Set();
   const root=platform==='win32'?(process.env.SystemDrive||'C:')+'\\':'/';
   for(const [label,folder] of [['System',root],['Home',home]]){
@@ -69,7 +108,7 @@ async function sample(){
   const ram=os.totalmem(),free=available||os.freemem();
   const pressurePct=(await pressure)?.match(/free percentage:\s*(\d+)%/i)?.[1];
   return {system,release:(await version)||os.release().split('-')[0],arch:os.arch(),cores:first.count,
-    uptime:Math.floor(os.uptime()/3600),ram,free,busy,volumes,battery:await battery,
+    uptime:Math.floor(os.uptime()/3600),ram,free,busy,volumes,battery:await battery,net:await net,
     available:!!available||platform==='win32',pressure:pressurePct==null?null:Number(pressurePct)};
 }
 function describe(m){
@@ -94,7 +133,13 @@ function describe(m){
     checks.push('Host battery · '+level+'%'+(draining?' · discharging':''));
     if(draining&&level<=15)issues.push('Battery · Connect the computer to power before a long job.');
   }
-  return {checks,issues};
+  const link=['wi-fi','ethernet','connected','offline'].includes(m.net&&m.net.link)?m.net.link:null;
+  if(link)checks.push('Host network · '+link);
+  const battery=m.battery && m.battery[0]>=0 && m.battery[0]<=100?m.battery:null;
+  // What the surroundings sense may use, when the person turned it on. Never part of a report.
+  const around={link,place:link&&link!=='offline'&&/^[0-9a-f]{32}$/.test(m.net.place||'')?m.net.place:null,
+    level:battery?battery[0]:null,plugged:battery?!battery[1]:null};
+  return {checks,issues,around};
 }
 async function health(){
   try{
@@ -107,4 +152,4 @@ async function health(){
   }catch{}
   return describe(null);
 }
-module.exports={sample,describe,health,freeBytes};
+module.exports={sample,describe,health,freeBytes,network};

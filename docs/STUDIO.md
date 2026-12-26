@@ -27,11 +27,43 @@ On Android phones in **Yako** or **Yako II**, swipe vertically through a long re
 
 Yako, Yako II and Plain open in Chat. The other looks open on Home when idle with an empty composer. You can switch between Chat and Home without changing the conversation. Active turns and approvals bring Chat forward. The full dashboard is shared by desktop and Android. Older Android devices using the basic page keep their lightweight chat view.
 
+## The front page
+
+**Home** opens on **Today**: what the deck noticed since you last looked, in one column that fits a phone.
+
+- **From Heartbeat**, when it is on: up to two health notes, watched pages that changed in the last three days, this morning’s review and the newest findings of a curiosity thread. Each opens the page it came from. With Heartbeat off there is one button to review its terms.
+- **Waiting on you**: decisions still open on Desk and posts in review.
+- **Worth watching** and **Worth reading**: the newest videos and posts from this space’s public sources. Nothing is read from a source until you press **Refresh**, or tick **Refresh when I open Home, at most hourly**. A video is a title in the viewer until you tap to load it.
+- **Ask Holon to brief me** writes those lines into the composer as a draft. You send it, or not.
+- **Around you** appears once Heartbeat is on. See [Surroundings](#surroundings).
+
+The first time a new desktop deck opens it shows **Welcome to Holon**: five short steps for talking, choosing a look, Heartbeat, a few starter sources and the idle face. Nothing is turned on by reading it. **Skip for now** closes it for good; **Home → More → Setup guide** brings it back. On Android and on a deck that already has work, a **Set up this deck** card on Home offers the same guide. A kiosk can be installed with `HOLON_WELCOME=0` so that it never opens by itself.
+
+### Idle face
+
+**Home → More → Idle face** lets the deck rest after 2, 5, 10 or 30 minutes without input: a clock, the date and one quiet line that changes every few seconds. The lines are counts and states — “2 decisions waiting”, “Morning review is ready”, “Running on battery” — never the text of a note, a post or a report. Any key, tap or pointer movement wakes it and the key is not typed. A turn in progress, an approval request, playing media and speech keep the deck awake. It is off until you choose a time.
+
+### Shelf
+
+**Desk → Shelf** keeps a public page as plain text for reading offline. Give it an HTTPS address without a query or fragment; the engine reads that one page as text (no scripts, images or cookies; the site’s robots rules are respected) and saves up to 48,000 characters as a document on Desk, with the address as its source. A kept page is a copy from the day you kept it. Posts on the front page offer **Keep page** for the same thing.
+
+### Voice
+
+On macOS, Linux and Windows the deck can read its replies aloud. Turn it on under **Home → More → Voice → Speak replies aloud**, or in the first step of the guide. A reply is read as speech: code, tables and addresses are skipped (“Code is on screen”), and a long reply is cut short with “The rest is on screen.” The talk key, **Stop**, **Escape**, a new turn and switching conversations all stop it. While it speaks the deck’s state is **speaking**.
+
+The voice is the deck’s own when it has one: [Piper](https://github.com/OHF-Voice/piper1-gpl), running on this machine in a small service only the dashboard can reach. The words of a reply are not sent anywhere. Install it with `holon mouth` on native Windows, or `./holon install --mouth` (optionally `--mouth-voice en_GB-alba-medium`) for the container deck on macOS, Linux and WSL; the voice (about 60 MB) is fetched once from Piper’s collection. Without it the deck uses a voice the system reports as local, if there is one. Piper is installed from its own published packages under its own licence (GPL-3.0) and is not part of Holon’s source. Android speaks through the app’s own voice settings.
+
+### Surroundings
+
+With Heartbeat on, **Around you → Notice my surroundings** lets the deck note what changed around it at each check: the kind of link (Wi-Fi, Ethernet, mobile data, offline), whether the computer is on a network this deck has been on before, and battery or mains power. The notes are fixed phrases such as “On a network this deck has not seen before.” and they also appear on the idle face.
+
+Holon does not read a Wi-Fi name, a list of nearby networks or a location: on a computer a network is told apart by a salted hash of its gateway’s hardware address, kept only on this deck, and a phone is not asked which network it is on. The model is never given any of it. Notes are kept for a week. **Stop noticing** or turning Heartbeat off forgets the networks. A deck in a container sees the computer only through the desktop helper (`--desktop`).
+
 ## Social
 
 Open **Home → Social** on the full dashboard. Each space has its own sources and queue. Changing a theme keeps both. No social API keys are needed.
 
-1. In **Feed**, enter a Bluesky handle such as @bsky.app or a Mastodon hashtag such as #opensource. Choose **Add source**, then **Refresh feed**. Refresh sends the selected names to public.api.bsky.app or mastodon.social. It requests up to ten recent posts per source, for up to four sources. Holon shows text excerpts and skips some labeled posts. A public feed may still include sensitive or misleading material.
+1. In **Feed**, enter a Bluesky handle such as @bsky.app, a Mastodon hashtag such as #opensource, `hn` for the Hacker News front page, a YouTube channel as `yt:UC…` (or paste its channel address), or `rss:` followed by a public HTTPS feed address. Choose **Add source**, then **Refresh feed**. Refresh sends the selected names to public.api.bsky.app, mastodon.social, hn.algolia.com, www.youtube.com or the feed’s own site. It requests up to ten recent posts per source, for up to eight sources. Holon shows text excerpts and skips some labeled posts. A public feed may still include sensitive or misleading material.
 2. Filter locally, open the original, keep a copy on Desk or choose **Write about this**. The source link travels with the post. The reference text stays out of the caption. A failed refresh keeps the last successful results for that source. Removing a source clears its cached posts. Saved copies and drafts remain.
 3. In **Write**, compose a caption, add a public link and prepare separate media notes or alt text. **Use last reply** brings in a Chat response. A saved sheet also offers **Make post**. Use **Save draft** to keep work across restarts. Unfinished edits use local browser storage when available. They can disappear if the dashboard address changes or browser data is cleared.
 4. **Draft with Holon → Request a suggestion** sends the caption, link, direction, media notes and any attached reference text to the configured model. It runs as a text-only task with no tools. Check the result in **Tasks** and choose **Save as post** to add a separate draft. Review model suggestions and attribution carefully.

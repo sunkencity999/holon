@@ -10,6 +10,8 @@
 
 **[Social](docs/STUDIO.md#social)** brings public Bluesky authors and Mastodon tags into each space. Write with Holon and review posts before opening a composer. **[Page watches](docs/STUDIO.md#page-watches)** add hourly comparisons of chosen public pages to Heartbeat. Both start empty.
 
+**[The front page](docs/STUDIO.md#the-front-page)** is what Home opens on: what Heartbeat found, what is waiting on you, and the newest posts and videos from sources you chose, with a first-run guide, an [idle face](docs/STUDIO.md#idle-face) for a deck that sits on a desk, a [shelf](docs/STUDIO.md#shelf) of pages kept for reading offline, and an opt-in sense of the [surroundings](docs/STUDIO.md#surroundings). On macOS, Linux and Windows the deck can [read its replies aloud](docs/STUDIO.md#voice) in a voice made on the machine.
+
 **[Media in Chat](docs/STUDIO.md#media-in-chat)** puts a CRT viewer under replies with YouTube, direct video and image links. When you ask to see media, the first item loads inline and videos wait for **Play**. Reopening chat leaves remote media offline.
 
 **[Heartbeat](docs/STUDIO.md#heartbeat)** is available on the desktop and Android dashboards. Ask Holon to check system health, or opt in under **Home → Heartbeat** for hourly computer or phone checks, suggested fixes and a private morning review. Optional [curiosity threads](docs/STUDIO.md#standing-curiosity-threads) compare new public evidence with earlier observations and revisit Holon’s own reasoning.

@@ -44,7 +44,11 @@ module.exports=async function checkFront(browser,base,mobile){
       ws.send=raw=>{
         const q=JSON.parse(raw);
         if(q.type!=='holon_studio')return send(raw);
+        if(q.action==='heartbeat'&&q.op==='sense')window.sensing=true;
+        if(q.action==='heartbeat'&&q.op==='unsense')window.sensing=false;
         if(q.action==='heartbeat')tell('event',{type:'studio_result',request:q.request,heartbeat:{enabled:true,at,
+          around:window.sensing?{at,link:'wi-fi',known:false,level:41,plugged:false,salt:'SECRET-SALT',places:['SECRET-PLACE'],
+            events:[{at:at-1000,text:'On a network this deck has not seen before.'},{at:at-500,text:'SECRET-EVENT <img src=x>'},{at:at-100,text:'Running on battery.'}]}:undefined,
           report:{issues:['Storage · SECRET-ISSUE <img src=x> under 1 GiB free.'],checks:[]},
           watches:[{id:'1',url:'https://example.org/news',topic:'',at,ok:true,matched:true,change:{at,before:'Old',after:'SECRET-PAGE <svg> text'}}],
           brief:{at,body:'SECRET-BRIEF finish the draft?',model:true}}});
@@ -72,6 +76,19 @@ module.exports=async function checkFront(browser,base,mobile){
   assert.equal(await p.$$eval('#studio .front img, #studio .front svg',ns=>ns.length),0,'what Heartbeat says is text');
   assert(await p.$eval('.studio-pane',n=>n.scrollWidth<=n.clientWidth+2),'the front page fits a phone');
   assert.equal(await p.evaluate(()=>window.feedReads),0,'opening Home reads no feed');
+
+  // The surroundings are noticed only when asked, in the engine's fixed words.
+  await waitFor('Around you');await waitFor('keeps no network name and no location');
+  assert.equal(await p.evaluate(()=>!!window.sensing),false);
+  await press('Notice my surroundings');
+  await waitFor('On wi-fi · a network new to this deck · on battery · 41%');
+  await waitFor('Running on battery.');await waitFor('has not seen before');
+  assert.doesNotMatch(await p.$eval('#studio .front-around',n=>n.innerText),/SECRET/,'only words the deck knows are shown');
+  assert.equal(await p.$$eval('#studio .front-around img',ns=>ns.length),0);
+  assert(await p.evaluate(()=>window.holon.idle.lines().includes('Running on battery')),'the idle face says what changed, in the same words');
+  assert(await p.$eval('.studio-pane',n=>n.scrollWidth<=n.clientWidth+2));
+  await press('Stop noticing');await waitFor('Notice my surroundings');
+  assert.equal(await p.evaluate(()=>window.sensing),false);
 
   await press('Start setup');await waitFor('Welcome to Holon');await waitFor('Step 5 of 5');
   assert(await p.$eval('.studio-pane',n=>n.scrollWidth<=n.clientWidth+2),'the guide fits a phone');

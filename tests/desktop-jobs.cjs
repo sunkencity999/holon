@@ -367,6 +367,85 @@ test('disabling a heartbeat in flight prevents a late model response from restor
   assert.equal(heartbeat.create({dir}).handle({}).enabled,false);
 });
 
+test('the surroundings sense is opt-in, keeps hashes and counted words, and is not shown to a model',async t=>{
+  const fs=require('node:fs'),path=require('node:path');
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'deck-around-'));
+  t.after(()=>fs.rmSync(dir,{force:true,recursive:true}));
+  const home='a'.repeat(32),cafe='b'.repeat(32);
+  let now=Date.parse('2026-03-08T14:00:00Z'),seen={link:'wi-fi',place:home,level:80,plugged:true};
+  const opts={dir,now:()=>now,check:async()=>({checks:[],issues:[],version:'1.3.0',around:seen}),
+    context:()=>'',review:async()=>'',lookup:async()=>({links:[],summary:'fixture'})};
+  const deck=heartbeat.create(opts),file=path.join(dir,'holon-heartbeat-v1.json');
+  const step=async next=>{seen=next;now+=3600000;await deck.tick();return deck.handle({}).around;};
+  assert.equal(deck.handle({op:'sense'}).around,undefined,'not without the heartbeat');
+  deck.handle({op:'enable',zone:'UTC'});await tick();
+  assert.equal(deck.handle({}).around,undefined);
+  assert.doesNotMatch(fs.readFileSync(file,'utf8'),/around|aaaa/,'nothing is kept before it is asked for');
+  deck.handle({op:'sense'});await tick();
+  let a=deck.handle({}).around;
+  assert.deepEqual(a,{at:now,link:'wi-fi',known:true,level:80,plugged:true,events:[]},'the first look is a baseline');
+  a=await step({link:'wi-fi',place:cafe,level:70,plugged:false});
+  assert.deepEqual(a.events.map(e=>e.text),['On a network this deck has not seen before.','Running on battery.']);
+  assert.equal(a.known,false);
+  a=await step({link:'offline',place:null,level:18,plugged:false});
+  assert.deepEqual(a.events.slice(2).map(e=>e.text),['Went offline.','Battery at 18%.']);
+  a=await step({link:'offline',place:null,level:12,plugged:false});
+  assert.equal(a.events.length,4,'a low battery is said once');
+  a=await step({link:'ethernet',place:home,level:30,plugged:true});
+  assert.deepEqual(a.events.slice(4).map(e=>e.text),['Back on a network this deck knows.','Connected to power.']);
+  assert.deepEqual([a.link,a.known],['ethernet',true]);
+  a=await step({link:'vpn',place:null,level:null,plugged:null});
+  assert.deepEqual([a.link,a.known,a.events.length],['vpn',null,6]);
+  a=await step(null);
+  assert.deepEqual([a.link,a.known,a.events.length],[null,null,6],'a body that cannot be seen says nothing');
+  // What is kept: salted hashes, never what the body reported, and never more than a week of notes.
+  const kept=fs.readFileSync(file,'utf8'),state=JSON.parse(kept);
+  assert.doesNotMatch(kept,/aaaaaaaa|bbbbbbbb/);
+  assert.equal(state.around.places.length,2);assert.match(state.around.salt,/^[0-9a-f]{32}$/);
+  assert.equal(state.report.around,undefined);
+  assert.doesNotMatch(JSON.stringify(deck.handle({})),new RegExp(state.around.salt+'|'+state.around.places[0]));
+  const other=heartbeat.sense({},{link:'wi-fi',place:home},1,()=>'c'.repeat(32));
+  assert.notEqual(other.places[0],state.around.places[0],'another deck keeps another hash of the same network');
+  assert.equal(heartbeat.sense({at:1,events:[{at:1,text:'old'}],salt:'c'.repeat(32)},null,8*86400000).events.length,0);
+  assert.equal(heartbeat.sense({},{link:'<b>',place:7,level:900,plugged:'yes'},5).link,null,'only known words are kept');
+  // Turning it off forgets the places.
+  deck.handle({op:'unsense'});
+  assert.equal(deck.handle({}).around,undefined);
+  assert.doesNotMatch(fs.readFileSync(file,'utf8'),/around|places|salt/);
+  deck.handle({op:'sense'});await tick();deck.handle({op:'disable'});
+  assert.doesNotMatch(fs.readFileSync(file,'utf8'),/around|places|salt/,'disabling the heartbeat forgets them too');
+});
+test('the body tells networks apart by a hash of the gateway, without asking for a name',async()=>{
+  const {network,describe}=require('../image/classes/deck-container/holon-body.cjs');
+  const wifi=()=>({lo:[{internal:true,family:'IPv4',address:'127.0.0.1'}],'Wi-Fi':[{internal:false,family:'IPv4',address:'192.168.1.20'}],
+    wlan0:[{internal:false,family:'IPv4',address:'192.168.1.20'}]});
+  assert.deepEqual(await network('linux',null,()=>({lo:[{internal:true,family:'IPv4',address:'127.0.0.1'}]})),{link:'offline',place:null});
+  const files={'/proc/net/route':'Iface\tDestination\tGateway\tFlags\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\nwlan0\t0001A8C0\t00000000\t0001',
+    '/proc/net/arp':'IP address  HW type  Flags  HW address  Mask  Device\n192.168.1.1  0x1  0x2  AA:BB:CC:00:11:22  *  wlan0'};
+  const linux=await network('linux',null,wifi,f=>files[f]||'',()=>false);
+  assert.equal(linux.link,'wi-fi');assert.match(linux.place,/^[0-9a-f]{32}$/);
+  const asked=[];
+  const windows=await network('win32',async(exe,args)=>{
+    asked.push(require('node:path').basename(exe)+' '+args.join(' '));
+    return /route/.test(exe)?'Active Routes:\n  0.0.0.0  0.0.0.0  On-link  10.9.0.2  5\n  0.0.0.0  0.0.0.0  192.168.1.1  192.168.1.20  35\nPersistent Routes:\n  0.0.0.0 0.0.0.0 10.0.0.1 1'
+      :'Interface: 192.168.1.20 --- 0x7\n  Internet Address  Physical Address  Type\n  192.168.1.1  aa-bb-cc-00-11-22  dynamic';
+  },wifi);
+  assert.deepEqual(windows,linux,'the same network is the same place on any system');
+  assert.deepEqual(asked,['route.exe print -4 0.0.0.0','arp.exe -a 192.168.1.1']);
+  const mac=await network('darwin',async exe=>/route/.test(exe)?'   gateway: 192.168.1.1\n  interface: en0':
+    /arp/.test(exe)?'? (192.168.1.1) at aa:bb:cc:0:11:22 on en0 ifscope [ethernet]':'Hardware Port: Wi-Fi\nDevice: en0\nEthernet Address: x',wifi);
+  assert.deepEqual(mac,linux);
+  assert.deepEqual(await network('darwin',async()=>'',wifi),{link:'connected',place:null},'a tunnel or a silent tool is no place');
+  assert.doesNotMatch(JSON.stringify([linux,asked]),/aa.bb.cc|wlan show|SSID/i);
+  const base={system:'Linux',cores:4,busy:1,arch:'x64',uptime:4,release:'6',free:5e9,ram:1e10,available:true,volumes:[{label:'System',free:1e11,total:2e11}]};
+  const told=describe({...base,battery:[55,true],net:linux});
+  assert(told.checks.includes('Host network · wi-fi'));
+  assert.deepEqual(told.around,{link:'wi-fi',place:linux.place,level:55,plugged:false});
+  assert.doesNotMatch(JSON.stringify(told.checks),new RegExp(linux.place));
+  assert.deepEqual(describe({...base,net:{link:'<script>',place:'x'}}).around,{link:null,place:null,level:null,plugged:null});
+  assert.equal(JSON.stringify(Object.defineProperty({},'around',{value:1,enumerable:false})),'{}');
+});
+
 const curiosity=require('../image/classes/deck-container/holon-curiosity.cjs');
 test('host recommendations distinguish capacity, pressure and an absent computer',()=>{
   const {describe}=require('../image/classes/deck-container/holon-body.cjs');

@@ -70,7 +70,7 @@ async function research(issues,version,signal,get=publicRows) {
 
 async function health() {
   const dir = path.join(os.homedir(),'.pre');
-  const {checks,issues}=await require('./holon-body.cjs').health();
+  const {checks,issues,around}=await require('./holon-body.cjs').health();
   try{
     const free=await require('./holon-body.cjs').freeBytes(dir);
     checks.push('Deck storage · '+(free/1073741824).toFixed(1)+' GiB free');
@@ -95,8 +95,46 @@ async function health() {
     checks.push('Model endpoint · '+(ok?'responded':'could not verify'));
     if(!ok)issues.push('Model · Verify the provider address, network and credentials in Connections.');
   }else checks.push('Model · '+(type?'no passive probe for this provider':'unconfigured'));
-  return {checks,issues,version:require('./holon-sources.json').version};
+  // The deck_health tool hands this report to the model as JSON. What the body
+  // saw around it rides along unlisted: it is never serialised, and never saved.
+  return Object.defineProperty({checks,issues,version:require('./holon-sources.json').version},
+    'around',{value:around,enumerable:false,configurable:true});
 }
+
+// The surroundings sense: what changed around the deck between two checks.
+// It keeps the kind of link, the power source and, for each network the deck
+// has been on, a hash salted with a secret of this deck. It keeps no name, no
+// address and no location, and what it notes is counted words, never content.
+const LINKS=['wi-fi','ethernet','mobile data','vpn','connected','offline'];
+function sense(previous,seen,at,random=()=>require('node:crypto').randomBytes(16).toString('hex')) {
+  const was=previous&&typeof previous==='object'?previous:{};
+  const salt=/^[0-9a-f]{32}$/.test(was.salt||'')?was.salt:random();
+  const places=Array.isArray(was.places)?was.places.filter(p=>typeof p==='string').slice(-24):[];
+  const events=Array.isArray(was.events)?was.events.filter(e=>e&&at-e.at<7*DAY&&at>=e.at):[];
+  const link=seen&&LINKS.includes(seen.link)?seen.link:null;
+  const level=seen&&Number.isInteger(seen.level)&&seen.level>=0&&seen.level<=100?seen.level:null;
+  const plugged=seen&&typeof seen.plugged==='boolean'?seen.plugged:null;
+  const place=link&&link!=='offline'&&seen&&typeof seen.place==='string'&&seen.place
+    ?require('node:crypto').createHash('sha256').update(salt+':'+seen.place).digest('hex').slice(0,24):null;
+  const first=!was.at,note=text=>{if(!first)events.push({at,text});};
+  let known=null;
+  if(place){
+    known=first||places.includes(place);
+    if(place!==was.place)note(known?'Back on a network this deck knows.':'On a network this deck has not seen before.');
+    if(!places.includes(place))places.push(place);
+  }
+  if(link&&was.link&&link!==was.link){
+    if(link==='offline')note('Went offline.');
+    else if(was.link==='offline'&&!place)note('Back online.');
+  }
+  if(plugged!==null&&typeof was.plugged==='boolean'&&plugged!==was.plugged)note(plugged?'Connected to power.':'Running on battery.');
+  if(level!==null&&plugged===false&&level<=20&&!(Number.isInteger(was.level)&&was.level<=20&&was.plugged===false))note('Battery at '+level+'%.');
+  return {at,link,known,level,plugged,place,salt,places:places.slice(-24),events:events.slice(-12)};
+}
+// What the page is told: never the salt or the hashes.
+const surroundings=a=>a&&typeof a==='object'?{at:a.at||null,link:a.link||null,known:typeof a.known==='boolean'?a.known:null,
+  level:Number.isInteger(a.level)?a.level:null,plugged:typeof a.plugged==='boolean'?a.plugged:null,
+  events:(a.events||[]).map(e=>({at:e.at,text:String(e.text)}))}:undefined;
 
 function excerpts(now,memories,sessions,read) {
   const notes=memories.slice().sort((a,b)=>String(b.modified).localeCompare(String(a.modified))).slice(0,10)
@@ -175,6 +213,9 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
       let report;
       try{report=await bounded(check,14000);}catch{report={checks:[],issues:['Health · Could not complete the local check. Check the deck services.']};}
       if(!safe())return;
+      // What the body saw around it is used by the sense alone, and only when it is on.
+      const seen=report.around;delete report.around;
+      const around=()=>state.around?sense(state.around,seen,at):undefined;
       const fingerprint=report.issues.join('|');
       let web=state.web;
       if(!web||at-web.at>=DAY||web.for!==fingerprint){
@@ -187,7 +228,7 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
       if(!safe())return;
       report.issues.push(...web.extra);
       const changed=report.issues.some(x=>!state.report?.issues.includes(x));
-      save({...state,at,report,web,unread:Boolean(state.unread||changed)});
+      save({...state,at,report,web,around:around(),unread:Boolean(state.unread||changed)});
       if(morning){
         // Claim today's slot before any provider call, even across restarts.
         save({...state,day:date});
@@ -226,15 +267,19 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
     }else if(m.op==='forgetThreads'&&state.curiosity){
       if(active)active.abort();
       active=null;save({...state,curiosity:undefined});
+    }else if(m.op==='sense'&&state.enabled&&!state.around){
+      save({...state,around:{}});
+    }else if(m.op==='unsense'&&state.around){
+      save({...state,around:undefined});
     }else if(m.op==='enable'&&!state.enabled){
       const zone=String(m.zone||'UTC').slice(0,70);
       clock(now(),zone);
       save({...state,enabled:true,zone});
     }else if(m.op==='read'&&state.unread)save({...state,unread:false});
-    if(['enable','check','review','retryReading','scan'].includes(m.op))tick(m.op).catch(()=>{});
+    if(['enable','check','review','retryReading','scan'].includes(m.op)||(m.op==='sense'&&state.around&&!state.around.at))tick(m.op==='sense'?'check':m.op).catch(()=>{});
     if(m.op==='badge')return {enabled:state.enabled,unread:!!state.unread};
     const today=clock(now(),state.zone).date;
-    return {...state,watches:webReader.summary(state.watches||[]),curiosity:curiosity.summary(state.curiosity),running:!!active,
+    return {...state,watches:webReader.summary(state.watches||[]),curiosity:curiosity.summary(state.curiosity),around:surroundings(state.around),running:!!active,
       retryAllowed:state.threadDay===today&&state.retryDay!==today&&state.curiosity?.status==='unavailable',
       reviewed:state.day===today&&(!state.curiosity||state.threadDay===today)};
   }
@@ -246,4 +291,4 @@ function start(){
   const poll=()=>{try{current().tick().catch(()=>{});}catch{/* damaged state stays untouched */}};
   setTimeout(poll,20000).unref();setInterval(poll,60000).unref();
 }
-module.exports={tool,health,create,clock,excerpts,fallback,research,start,handle:m=>current().handle(m)};
+module.exports={tool,health,create,clock,excerpts,fallback,research,sense,start,handle:m=>current().handle(m)};

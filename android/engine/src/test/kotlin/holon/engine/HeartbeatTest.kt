@@ -1,6 +1,7 @@
 package holon.engine
 
 import java.util.Calendar
+import kotlinx.serialization.json.JsonObject
 import kotlin.test.*
 
 class HeartbeatTest {
@@ -84,6 +85,62 @@ class HeartbeatTest {
                 } finally { h.close();engine.stop() }
             }
         }
+    }
+    @Test fun surroundingsAreOptInAndKeepNoNames() {
+        DeskFor("heartbeat-around").use { desk ->
+            var link="wi-fi"
+            var plugged=1
+            var level=80
+            val phone=object:Platform by desk.platform {
+                override fun systemHealth()=json("os" to "Android 14","arch" to "arm64","total" to 8589934592L,
+                    "available" to 2147483648L,"uptime" to 3,"thermal" to 0,"battery" to "good","plugged" to plugged,"network" to link)
+                override fun batteryPercent()=level
+            }
+            val engine=Engine(phone)
+            var time=Calendar.getInstance().apply {set(Calendar.HOUR_OF_DAY,13);set(Calendar.MINUTE,0)}.timeInMillis
+            val h=Heartbeat(engine,{ time },{ _,_ -> "" },{ _,_ -> "[]" })
+            val file=java.io.File(desk.platform.dataDir,"holon-heartbeat-v1.json")
+            fun step():JsonObject { time+=Heartbeat.HOUR;h.due();return h.handle("status")["around"].obj()!! }
+            try {
+                assertNull(h.handle("sense")["around"])                   // not without the heartbeat
+                h.handle("enable");h.due()
+                assertNull(h.handle("status")["around"])
+                assertFalse(file.readText().contains("around"))            // nothing is kept before it is asked for
+                h.handle("sense");h.due()
+                var a=step()
+                assertEquals(listOf("wi-fi",true,80),listOf(a["link"].str(),a["plugged"].bool(),a["level"].int()))
+                assertTrue(a["events"].arr()!!.isEmpty())                  // the first look is a baseline
+                assertNull(a["known"].bool())                              // a phone is not asked which network it is on
+                link="offline";plugged=0;level=18
+                a=step()
+                assertEquals(listOf("Went offline.","Running on battery.","Battery at 18%."),a["events"].arr()!!.map { it["text"].str() })
+                level=12
+                assertEquals(3,step()["events"].arr()!!.size)              // a low battery is said once
+                link="mobile data";plugged=2
+                a=step()
+                assertEquals(listOf("Back online.","Connected to power."),a["events"].arr()!!.drop(3).map { it["text"].str() })
+                assertNull(a["salt"]);assertNull(a["places"]);assertNull(a["place"])
+                assertFalse(h.tool.run(json(),ToolContext(Abort(),"test")).contains("around"))
+                h.handle("unsense")
+                assertNull(h.handle("status")["around"])
+                assertFalse(file.readText().contains("around"))
+            } finally { h.close();engine.stop() }
+        }
+        // A computer's network is told apart by a hash that another deck would not share.
+        val home="a".repeat(32)
+        var a=Heartbeat.sense(json(),json("link" to "wi-fi","place" to home,"level" to 80,"plugged" to true),1L) { "c".repeat(32) }
+        assertEquals(true,a["known"].bool())
+        assertFalse(a.compact().contains(home))
+        a=Heartbeat.sense(a,json("link" to "wi-fi","place" to "b".repeat(32),"level" to 70,"plugged" to false),2L)
+        assertEquals(listOf("On a network this deck has not seen before.","Running on battery."),a["events"].arr()!!.map { it["text"].str() })
+        assertEquals(false,a["known"].bool())
+        a=Heartbeat.sense(a,json("link" to "ethernet","place" to home,"level" to 70,"plugged" to true),3L)
+        assertEquals("Back on a network this deck knows.",a["events"].arr()!![2]["text"].str())
+        assertEquals(2,a["places"].arr()!!.size)
+        val other=Heartbeat.sense(json(),json("link" to "wi-fi","place" to home),1L) { "d".repeat(32) }
+        assertNotEquals(other["places"].arr()!![0].str(),a["places"].arr()!![0].str())
+        assertTrue(Heartbeat.sense(a,null,3L+8*Heartbeat.DAY)["events"].arr()!!.isEmpty())   // a week of notes, no more
+        assertNull(Heartbeat.sense(json(),json("link" to "<b>","level" to 900,"plugged" to "yes"),5L)["link"].str())
     }
     @Test fun versions() {
         assertTrue(Heartbeat.newer("1.10.0","1.9.0"))

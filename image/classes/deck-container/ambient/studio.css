@@ -222,3 +222,6 @@ body.studio-open #yk .yk-comm .yk-head {display:none}
 #studio .front-watch .crt {max-width:34rem}
 #studio .front-voice {margin:.6rem 0}
 #studio .front-voice .studio-check {margin:.3rem 0}
+#studio .front-around {margin:.8rem 0 0}
+#studio .front-around:empty {display:none}
+#studio .front-now {margin:.2rem 0 .4rem}

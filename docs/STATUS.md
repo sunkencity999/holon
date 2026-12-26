@@ -234,8 +234,10 @@ been checked on a real device:
    on Qwen). A mind with an 8k context cannot hold a conversation through it, so the
    thin class gives the containerized mind 16k. Nobody has measured what that costs on
    a Pi. A leaner prompt for small decks belongs in PRE.
-6. **The deck hears but does not speak.** Voice is input only; there is no speech
-   output yet.
+6. **The deck's voice is opt-in and unmeasured on small machines.** Replies can be
+   read aloud by Piper (`holon mouth`, `./holon install --mouth`), exercised on one
+   Windows PC and in CI on x86-64 and arm64 Linux images. Nobody has timed it on a
+   Pi, and nobody has listened to it on a Mac or a Linux desktop.
 7. **`--desktop` widens what `--lan` gives away.** A deck that shares its machine's
    desktop and is published beyond loopback hands that desktop — screen, keyboard,
    pointer — to anyone who can reach the port, and lets them answer the agent's

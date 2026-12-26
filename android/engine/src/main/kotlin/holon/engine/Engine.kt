@@ -140,7 +140,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
             if ("get_time" in names) append("For the exact time, call get_time.")
             append("\n\nTHE SCREEN: your words are read on a small screen held in a hand. Keep answers short and well shaped: brief paragraphs, ")
             append("a list where it helps, no wide tables. Say the answer first.\n")
-            append("When asked for images or video, give verified public HTTPS Markdown links with descriptive titles to YouTube videos or direct MP4, WebM, JPG, PNG, WebP, GIF or AVIF files. Chat presents media inline. Never invent links, build a media artifact, tell the person to open a viewer or claim playback. Home > Social has opt-in public feeds and a review queue. Offer post text for review. The user selects the destination and confirms publication. Home > Heartbeat can watch public pages for text changes.\n")
+            append("When asked for images or video, give verified public HTTPS Markdown links with descriptive titles to YouTube videos or direct MP4, WebM, JPG, PNG, WebP, GIF or AVIF files. Chat presents media inline. Never invent links, build a media artifact, tell the person to open a viewer or claim playback. Home > Social has opt-in public feeds and a review queue. Offer post text for review. The user selects the destination and confirms publication. Home > Heartbeat can watch public pages for text changes. Home opens on a front page of what the deck noticed. Desk > Shelf keeps a public page as text.\n")
             if ("present_media" in names)
                 append("Deliver the selected links using present_media, then give a brief caption. Use Markdown links as a fallback.\n")
             if (tools.isNotEmpty()) {
