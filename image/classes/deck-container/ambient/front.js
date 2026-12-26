@@ -6,7 +6,7 @@
 function frontPage(ui) {
   "use strict";
   const {doc,space,change,call,show,here,begin,page,btn,primary,row,heading,label,noteLine,panel,stamp,cut,
-    choice,checked,field,uid,tile,notice,fillDraft,capture,social,allowed,api}=ui;
+    choice,checked,field,uid,tile,notice,fillDraft,capture,lastReply,social,allowed,api}=ui;
   const HOUR=3600000, DAY=24*HOUR;
   const plural=(n,one,many)=>n+" "+(n===1?one:many||one+"s");
   const list=v=>Array.isArray(v)?v:[];
@@ -162,6 +162,7 @@ function frontPage(ui) {
       "Hold the talk key, speak, and let go. Or type in the box below. The key is named under the box and can be changed in settings.");
     talk.append(noteLine(V.ears&&V.ears.available?"Ears · "+(V.ears.name||"ready")+" · What you say is turned into text on this deck.":
       "Ears · not available right now. "+(text(V.ears&&V.ears.reason)||"Typing works without them.")));
+    voiceControl(talk);
 
     const looks=step(2,"Choose a look","A look changes how the deck is dressed, never what it does. You can change it later under Style.");
     const picks=row();
@@ -250,6 +251,136 @@ function frontPage(ui) {
     find.oninput=draw;draw();page.append(grid);
   }
 
+  // ── a voice: replies read aloud, when the person asked for that ──
+  // The deck's own mouth when it has one (HOLON.mouth), else a voice this
+  // system already carries. Never a voice that sends the words elsewhere. A
+  // phone speaks through its own app, not through this page.
+  let mouth={available:false},saying=0,sound=null,spoken=null;
+  function mouthCheck(){
+    if(MOBILE||!HOLON.mouth)return Promise.resolve(mouth);
+    return fetch("/mouth",{cache:"no-store"}).then(r=>r.json()).then(v=>{mouth=v&&typeof v==="object"?v:{available:false};return mouth;},()=>mouth);
+  }
+  function systemVoice(){
+    const synth=window.speechSynthesis;
+    if(MOBILE||!synth||!synth.getVoices)return null;
+    const lang=(navigator.language||"en").slice(0,2),local=synth.getVoices().filter(v=>v.localService);
+    return local.filter(v=>v.lang.slice(0,2)===lang)[0]||null;
+  }
+  const canSpeak=()=>!MOBILE&&(mouth.available||!!systemVoice());
+  const speaks=()=>!MOBILE&&!!(doc()&&doc().speak);
+  // A reply as a person would say it: no code, tables, addresses or marks.
+  function sayable(src){
+    return String(src||"").replace(/```[\s\S]*?(?:```|$)/g," Code is on screen. ").replace(/`([^`\n]+)`/g,"$1")
+      .replace(/!?\[([^\]\n]*)\]\(https?:\/\/[^\s)]+\)/g,"$1").replace(/https?:\/\/\S+/g," a link ")
+      .replace(/^\s*\|.*\|\s*$/gm," ").replace(/^\s*#{1,6}\s+(.*)$/gm,"$1.").replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm,"")
+      .replace(/[\uD83C-\uDBFF][\uDC00-\uDFFF]|[\u2600-\u27BF\uFE0F]/g,"").replace(/[*_~>#|]+/g," ")
+      .replace(/([^.!?:;,\s])\s*\n+/g,"$1. ").replace(/\s*\n+\s*/g," ").replace(/\.{2,}/g,".").replace(/[ \t]+/g," ").trim();
+  }
+  // A few sentences at a time, so the first is heard while the next is made.
+  function pieces(said){
+    const out=[],rest=said.length>1500;
+    let now="";
+    (said.slice(0,1500).match(/[^.!?\n]+[.!?]*\s*|\n+/g)||[]).forEach(s=>{
+      if(now&&(now+s).length>280){out.push(now.trim());now="";}
+      now+=s;
+      while(now.length>600){out.push(now.slice(0,600));now=now.slice(600);}
+    });
+    if(now.trim())out.push(now.trim());
+    if(rest&&out.length){out.pop();out.push("The rest is on screen.");}
+    return out.filter(Boolean);
+  }
+  function hush(){
+    saying++;
+    if(sound){sound.pause();if(sound.done)sound.done();}
+    if(window.speechSynthesis)window.speechSynthesis.cancel();
+    if(S.saying){S.saying=false;paint();}
+  }
+  function play(blob){
+    return new Promise(resolve=>{
+      const url=URL.createObjectURL(blob),a=new Audio(url);
+      a.done=()=>{a.onended=a.onerror=a.done=null;URL.revokeObjectURL(url);if(sound===a)sound=null;resolve();};
+      a.onended=a.onerror=a.done;sound=a;
+      a.play().catch(()=>{if(a.done)a.done();});
+    });
+  }
+  const made=part=>fetch("/speak",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:part})})
+    .then(r=>{if(!r.ok)throw Error("The deck’s voice did not answer.");return r.blob();});
+  function aloud(parts,voice,mine){
+    return new Promise(resolve=>{
+      const synth=window.speechSynthesis;
+      parts.forEach((part,i)=>{
+        const line=new SpeechSynthesisUtterance(part);
+        line.voice=voice;line.lang=voice.lang;
+        if(i===parts.length-1)line.onend=line.onerror=resolve;
+        synth.speak(line);
+      });
+      const watch=setInterval(()=>{if(mine!==saying||!synth.speaking){clearInterval(watch);resolve();}},400);
+    });
+  }
+  // Says the text and returns true, or returns false when this deck has no voice.
+  function say(src){
+    const parts=pieces(sayable(src)),voice=systemVoice();
+    if(MOBILE||!parts.length||!(mouth.available||voice)||document.hidden)return false;
+    hush();
+    const mine=saying;
+    S.saying=true;paint();
+    (async()=>{
+      try{
+        if(mouth.available){
+          let next=made(parts[0]);
+          next.catch(()=>{});
+          for(let i=0;i<parts.length&&mine===saying;i++){
+            const blob=await next;
+            next=i+1<parts.length?made(parts[i+1]):null;
+            if(next)next.catch(()=>{});
+            if(mine===saying)await play(blob);
+          }
+        }else await aloud(parts,voice,mine);
+      }catch(e){if(mine===saying)mouthCheck();}
+      if(mine===saying&&S.saying){S.saying=false;paint();}
+    })();
+    return true;
+  }
+  if(!MOBILE){
+    mouthCheck();
+    api.say=say;api.hush=hush;
+    document.addEventListener("holon:event",e=>{
+      const m=e.detail;
+      if(m.type!=="done"||m.aborted||!speaks()||api.privateGuide)return;
+      const reply=lastReply();
+      // A turn that wrote nothing leaves the last reply in place: it is not said twice.
+      if(reply&&reply!==spoken){spoken=reply;say(reply);}
+    });
+    // Whoever speaks next has the floor: a stop, a new turn, the talk key, another conversation.
+    ["stop","turn","session","disconnect"].forEach(name=>document.addEventListener("holon:"+name,hush));
+    document.addEventListener("holon:mic",e=>{if(e.detail&&e.detail.stream)hush();});
+    document.addEventListener("holon:paint",()=>{if(S.saying&&(V.state!=="idle"||S.asks.size))hush();});
+    document.addEventListener("visibilitychange",()=>{if(document.hidden)hush();});
+    document.addEventListener("keydown",e=>{if(e.key==="Escape"&&S.saying)hush();},true);
+    window.addEventListener("pagehide",hush);
+  }
+  function voiceControl(parent){
+    if(MOBILE)return null;
+    const wrap=el("div","front-voice"),state=noteLine("Checking for a voice…");
+    const on=checked(wrap,"Speak replies aloud",speaks());
+    const describe=()=>{
+      const own=systemVoice();
+      state.textContent=mouth.available?"Voice · "+(mouth.name||"Piper")+" · made on this deck. Nothing is sent anywhere.":
+        own?"Voice · "+own.name+" · this system’s own. For the deck’s own voice, run holon mouth.":
+        "No voice on this deck yet. "+(text(mouth.reason)?"("+mouth.reason+") ":"")+"Run holon mouth to install one.";
+      on.disabled=!canSpeak()&&!on.checked;
+    };
+    on.onchange=()=>change((s,d)=>{if(on.checked)d.speak=true;else delete d.speak;}).then(()=>{if(!on.checked)hush();},
+      e=>{on.checked=!on.checked;notice(e.message,true);});
+    wrap.append(state,row(btn("Hear it",()=>{
+      if(!say("This is how I sound. Hold the talk key, or press Escape, and I stop."))throw Error("This deck has no voice to speak with yet.");
+    })),noteLine("Replies are read as speech: no code, tables or addresses. The talk key, Stop and Escape cut it short."));
+    parent.append(wrap);describe();
+    mouthCheck().then(()=>{if(document.body.contains(wrap))describe();});
+    if(window.speechSynthesis)window.speechSynthesis.onvoiceschanged=()=>{if(document.body.contains(wrap))describe();};
+    return wrap;
+  }
+
   // ── the idle face ──
   const face=el("div"),clock=el("time","idle-clock"),day=el("p","idle-date"),line=el("p","idle-line"),ring=el("div","idle-ring");
   face.id="idleface";face.hidden=true;face.setAttribute("role","dialog");face.setAttribute("aria-label","Idle. Press a key or tap to return.");
@@ -283,7 +414,7 @@ function frontPage(ui) {
     if(S.link&&!api.privateGuide)call("heartbeat",{op:"status"}).then(m=>{latest=m.heartbeat||null;},()=>{});
   }
   const playing=()=>Array.from(document.querySelectorAll("video,audio")).some(m=>!m.paused&&!m.ended)||
-    !!document.querySelector(".crt-screen");
+    !!document.querySelector(".crt-screen")||!!S.saying;
   function sleep(asked){
     if(!face.hidden||document.hidden||!doc()||(!asked&&(!allowed()||playing())))return;
     face.hidden=false;document.body.classList.add("idle");turn=0;
@@ -331,5 +462,5 @@ function frontPage(ui) {
       e=>{after.value=String(idleAfter());notice(e.message,true);});
     return after;
   }
-  return {today,setup,welcome,shelf,kept,idleControl,sleep:()=>sleep(true)};
+  return {today,setup,welcome,shelf,kept,idleControl,voiceControl,sleep:()=>sleep(true)};
 }

@@ -582,3 +582,54 @@ def wait_for(cond, timeout=5.0, step=0.02):
             return value
         time.sleep(step)
     return cond()
+
+
+class FakeMouth:
+    """A text-to-speech service shaped like the deck's mouth (mouth/server.py):
+    {"text": ...} comes in at /speak, a WAV goes out. Records what it was asked
+    to say."""
+
+    def __init__(self, ready=True, voice="fake-voice", status=200, body=None):
+        import io
+        import wave
+        self.ready, self.voice, self.status = ready, voice, status
+        self.said = []
+        if body is None:
+            buf = io.BytesIO()
+            with wave.open(buf, "wb") as w:
+                w.setparams((1, 2, 22050, 0, "NONE", "PCM"))
+                w.writeframes(bytes(2 * 22050 // 5))
+            body = buf.getvalue()
+        self.body = body
+        fake = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self._send(200, "application/json", json.dumps(
+                    {"ready": fake.ready, "voice": fake.voice, "error": ""}).encode())
+
+            def do_POST(self):
+                raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                if self.path != "/speak" or fake.status != 200:
+                    return self._send(fake.status if self.path == "/speak" else 404, "application/json", b"{}")
+                fake.said.append(json.loads(raw.decode("utf-8")).get("text"))
+                self._send(200, "audio/wav", fake.body)
+
+            def _send(self, status, kind, body):
+                self.send_response(status)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.port = self.httpd.server_address[1]
+        self.url = f"http://127.0.0.1:{self.port}/speak"
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def stop(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()

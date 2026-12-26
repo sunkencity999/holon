@@ -171,7 +171,7 @@ module.exports=async function checkFront(browser,base,mobile){
   // A deck nobody has set up opens on its guide, once, in the look it ships.
   if(mobile)return;
   const fresh=spawn(process.env.HOLON_PYTHON||'python3',[path.join(__dirname,'dashboard_env.py')],
-    {env:Object.assign({},process.env,{HOLON_DASH_WELCOME:'1'})});
+    {env:Object.assign({},process.env,{HOLON_DASH_WELCOME:'1',HOLON_DASH_MOUTH:'1'})});
   try{
     const boot=await new Promise((resolve,reject)=>{
       fresh.stdout.once('data',data=>resolve(JSON.parse(String(data))));
@@ -186,6 +186,49 @@ module.exports=async function checkFront(browser,base,mobile){
     await q.waitForSelector('#studio:not([hidden])');
     await t.waitFor('Welcome to Holon');
     assert.equal((await (await fetch(deck+'/studio')).json()).rev,0,'looking at the guide writes nothing');
+
+    // A voice is the deck's own, and off until it is asked for.
+    const said=async()=>(await fetch('http://127.0.0.1:'+boot.spy+'/mouth')).json();
+    const reply=src=>q.evaluate(src=>{
+      const turn=document.createElement('div');turn.className='turn';turn.textContent=src;
+      log.appendChild(turn);replySource.set(turn,src);tell('event',{type:'done'});
+    },src);
+    const quiet=()=>q.waitForFunction(()=>!S.saying&&window.holon.state().presence==='listening');
+    await t.waitFor('fake-voice · made on this deck');
+    await reply('Nobody asked for this to be read.');
+    await new Promise(r=>setTimeout(r,300));
+    assert.deepEqual(await said(),[]);
+    await q.$eval('#studio .front-voice input[type=checkbox]',n=>n.click());
+    await q.waitForFunction(async()=>(await (await fetch('/studio')).json()).speak===true);
+    await reply('## Result\n\nThe **disk** is `nearly` full. See [the report](https://example.org/r?x=1) or https://example.org/raw.\n\n```sh\nrm -rf SECRET-CODE\n```\n\n- First thing\n- Second thing');
+    await q.waitForFunction(()=>window.holon.state().presence==='speaking');
+    await quiet();
+    let heard=(await said()).join(' ');
+    assert.match(heard,/Result\. The disk is nearly full\. See the report or a link\. Code is on screen\. First thing\. Second thing/);
+    assert.match(heard,/Code is on screen\./);assert.match(heard,/First thing/);
+    assert.doesNotMatch(heard,/SECRET-CODE|https?:|[*`#\[\]]/,'code, addresses and marks are not read out');
+    // The same reply is not said again by a turn that wrote nothing; a long one is cut short.
+    const count=(await said()).length;
+    await q.evaluate(()=>tell('event',{type:'done'}));
+    await q.evaluate(()=>{
+      const turn=document.createElement('div');turn.className='turn';log.appendChild(turn);
+      replySource.set(turn,'Stopped before the end.');tell('event',{type:'done',aborted:true});
+    });
+    await new Promise(r=>setTimeout(r,300));
+    assert.equal((await said()).filter(s=>/Stopped before/.test(s)).length,0,'a cancelled reply is not spoken');
+    assert.equal((await said()).length,count);
+    await reply(Array.from({length:60},(_,i)=>'Sentence number '+i+' goes on for a while.').join(' '));
+    await q.waitForFunction(()=>S.saying);
+    // Whoever speaks next has the floor.
+    await q.evaluate(()=>tell('stop'));
+    assert.equal(await q.evaluate(()=>S.saying),false);
+    await new Promise(r=>setTimeout(r,500));
+    heard=await said();
+    assert(heard.every(s=>s.length<=600),'speech is asked for a few sentences at a time');
+    assert(heard.join(' ').length<4000 && !/number 59/.test(heard.join(' ')),'a long reply is not read to its end');
+    assert.equal(await q.evaluate(()=>window.holon.say('```\nonly code\n```')),true);
+    await q.evaluate(()=>window.holon.hush());
+    console.log('Replies are spoken by the deck’s own voice, as speech, and stop when asked');
     await t.press('Skip for now');
     await q.waitForSelector('#studio:not([hidden]) .studio-hero');
     assert((await (await fetch(deck+'/studio')).json()).welcomed>0);

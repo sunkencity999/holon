@@ -36,3 +36,7 @@ services:
   mind:
     ports:
       - "127.0.0.1:${MIND_PORT:-7752}:8080"
+
+  mouth:
+    ports:
+      - "127.0.0.1:${MOUTH_PORT:-7753}:8871"

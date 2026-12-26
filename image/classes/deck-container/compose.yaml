@@ -3,6 +3,7 @@
 #   harness   PRE, the agent platform — always on
 #   ambient   the dashboard (profile: ambient) — the deck's screen, when it has one
 #   voice     whisper.cpp + a small model (profile: voice) — the deck's hearing
+#   mouth     Piper + a voice (profile: mouth) — replies read aloud, made here
 #   mind      llama-server + a GGUF (profile: mind) — holon's own mind tier
 #
 # install.sh stages this file next to a build context and an .env; every
@@ -90,6 +91,9 @@ services:
       HOLON_STT_URL: "${VOICE_URL:-}"
       HOLON_STT_FAST: "${HOLON_STT_FAST:-1}"
       HOLON_STT_NAME: "${VOICE_NAME:-}"
+      # Where text becomes speech. Empty: replies are read, not heard.
+      HOLON_TTS_URL: "${MOUTH_URL:-}"
+      HOLON_TTS_NAME: "${MOUTH_NAME:-}"
       # The look the dashboard wears until someone chooses one in the page.
       HOLON_THEME: "${HOLON_THEME:-yako}"
       # A deck nobody has set up opens on its guide once. 0: never by itself (a kiosk).
@@ -121,6 +125,21 @@ services:
       - "${VOICE_LANG:-en}"
       - "-t"
       - "${VOICE_THREADS:-4}"
+
+  mouth:
+    # The deck's voice. It says only what the dashboard sends it: the words
+    # of a reply the person asked to hear. Nothing is published to the host.
+    # The one time it reaches the network is to fetch a voice it does not hold.
+    image: holon-mouth:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: mouth
+    profiles: ["mouth"]
+    restart: unless-stopped
+    volumes:
+      - ${MOUTH_DIR:-./models/mouth}:/voices
+    command: ["--voice", "${MOUTH_VOICE:-en_US-lessac-medium}"]
 
   mind:
     # holon's own mind tier: zero host dependencies. install.sh picks the

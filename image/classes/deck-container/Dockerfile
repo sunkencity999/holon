@@ -1,9 +1,11 @@
-# holon deck-container — two images from one file.
+# holon deck-container — three images from one file.
 #
 #   deck  (the default)  PRE, the ambient dashboard and the deck client;
 #                        compose runs it twice with different commands
 #   ears                 whisper.cpp's server — the deck's hearing; built
 #                        only when the voice tier is enabled
+#   mouth                Piper and a small server — the deck's voice; built
+#                        only when the deck was installed with --mouth
 #
 # The mind is a sibling service or lives outside the container entirely.
 #
@@ -12,6 +14,7 @@
 # 300 MB of packages.) Override BASE to change it.
 ARG BASE=node:22-bookworm-slim
 ARG EARS_BASE=debian:bookworm-slim
+ARG MOUTH_BASE=python:3.12-slim-bookworm
 
 # ── ears ─────────────────────────────────────────────────────────────
 # Built from source because upstream publishes whisper.cpp images for
@@ -41,7 +44,19 @@ COPY --from=ears-build /src/build/bin/whisper-server /usr/local/bin/whisper-serv
 EXPOSE 8080
 ENTRYPOINT ["whisper-server"]
 
+# ── mouth ────────────────────────────────────────────────────────────
+# Piper and the small server around it: replies read aloud, made on this
+# machine. Piper is installed from its published wheels (x86-64 and arm64).
+FROM ${MOUTH_BASE} AS mouth
+COPY mouth/requirements.txt /opt/mouth/requirements.txt
+RUN pip install --no-cache-dir --disable-pip-version-check -r /opt/mouth/requirements.txt
+COPY mouth/server.py /opt/mouth/server.py
+ENV PYTHONUNBUFFERED=1
+EXPOSE 8871
+ENTRYPOINT ["python3", "/opt/mouth/server.py", "--host", "0.0.0.0", "--port", "8871", "--dir", "/voices"]
+
 # ── deck ─────────────────────────────────────────────────────────────
+# The last stage: a build that names no target makes this one.
 FROM ${BASE} AS deck
 
 # chromium: PRE loads search results, reads pages built by JavaScript and makes

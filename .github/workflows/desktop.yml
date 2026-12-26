@@ -48,6 +48,35 @@ jobs:
           -k working_indicator -k desktops_packages -k password_is_never -k does_not_know
       - run: if command -v shellcheck >/dev/null; then shellcheck -S warning image/classes/deck-container/desktop-deps.sh; fi
 
+  # The deck's mouth, for real: the image is built on both processors a deck
+  # has, started as compose starts it, and asked to say a sentence.
+  mouth:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest -v tests.test_container -k mouth
+      - run: docker build --target mouth -t holon-mouth:test image/classes/deck-container
+      - name: It fetches its voice, loads it and speaks
+        run: |
+          mkdir -p "$RUNNER_TEMP/voices"
+          docker run -d --name mouth -p 127.0.0.1:8871:8871 -v "$RUNNER_TEMP/voices:/voices" holon-mouth:test --voice en_US-lessac-medium
+          for _ in $(seq 1 90); do
+            if curl -fsS -m 3 http://127.0.0.1:8871/health | grep -q '"ready": *true'; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8871/health
+          curl -fsS -m 60 -H 'Content-Type: application/json' -d '{"text":"The deck has a voice of its own."}' \
+               -o "$RUNNER_TEMP/said.wav" http://127.0.0.1:8871/speak
+          python3 -c "import sys, wave; w = wave.open(sys.argv[1]); s = w.getnframes() / w.getframerate(); print(round(s, 2), 'seconds of speech'); assert 1 < s < 15, s" "$RUNNER_TEMP/said.wav"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"text":""}' http://127.0.0.1:8871/speak)" = 400
+      - if: failure()
+        run: docker logs mouth || true
+
   # The same script for real, as root in each family of distribution it knows
   # by name: it installs what it names, and then finds nothing missing.
   linux-packages:

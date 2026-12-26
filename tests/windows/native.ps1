@@ -69,6 +69,11 @@ $said = Invoke-Script $installer (@('-Plan', '-Ears', '-EarsModel', 'small.en') 
 Check 'install -Plan -Ears names the model' ($script:Exit -eq 0 -and $said -match 'PLAN ears=small\.en') $said
 $said = Invoke-Script $launcher @('help', 'ears')
 Check 'holon help ears says what it installs and how to take it away' ($script:Exit -eq 0 -and $said -match 'faster-whisper' -and $said -match 'off') $said
+Check 'install -Plan sets up no mouth unless asked' ($said -notmatch 'PLAN mouth=en') $said
+$said = Invoke-Script $launcher @('help', 'mouth')
+Check 'holon help mouth says what it installs and that the words stay here' ($script:Exit -eq 0 -and $said -match 'piper-tts' -and $said -match 'off' -and $said -match 'never leave this machine') $said
+$said = Invoke-Script $launcher @('mouth', 'not a voice')
+Check 'holon mouth refuses what is not a voice name' ($script:Exit -ne 0 -and $said -match 'not a Piper voice name') $said
 $voice = Join-Path (Split-Path -Parent $launcher) 'voice'
 Check 'the speech server and its requirements are in the checkout' ((Test-Path -LiteralPath (Join-Path $voice 'stt_server.py')) -and (Test-Path -LiteralPath (Join-Path $voice 'requirements.txt')))
 

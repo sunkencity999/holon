@@ -9,7 +9,7 @@ sys.dont_write_bytecode = True
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 sys.path.insert(0, os.path.join(ROOT, "image", "classes", "deck-container", "ambient"))
-from fakes import FakeEars, FakePRE
+from fakes import FakeEars, FakeMouth, FakePRE
 pre = FakePRE(model="fake-mind", confirm_wait=20)
 ears = FakeEars(text=" list the files here\n")
 state = tempfile.mkdtemp(prefix="holon-dash-")
@@ -20,6 +20,10 @@ os.environ.update(AMBIENT_PRE_PORT=str(pre.port), AMBIENT_HARNESS=f"http://127.0
 # The first-run guide opens by itself on a deck nobody has set up. The checks that are not about it
 # run on a deck that was told not to; HOLON_DASH_WELCOME=1 gives the one that is.
 os.environ["HOLON_WELCOME"] = "1" if os.environ.get("HOLON_DASH_WELCOME") == "1" else "0"
+os.environ.pop("HOLON_TTS_URL", None)           # no voice, unless the check is about one
+mouth = FakeMouth() if os.environ.get("HOLON_DASH_MOUTH") == "1" else None
+if mouth:
+    os.environ["HOLON_TTS_URL"] = mouth.url
 os.environ.pop("HOLON_THEME", None)             # a deck nobody dressed: it starts in the look it ships
 if os.environ.get("HOLON_DASH_THEME"):          # or the whole run in the look that was asked for
     os.environ["HOLON_THEME"] = os.environ["HOLON_DASH_THEME"]
@@ -65,6 +69,8 @@ class Spy(BaseHTTPRequestHandler):
         elif url.path == "/ears/on":
             server.STT_URL = ears.url
             data = True
+        elif url.path == "/mouth":
+            data = mouth.said if mouth else None
         elif url.path == "/settings-file":
             try:
                 with open(server.SETTINGS_PATH) as f:

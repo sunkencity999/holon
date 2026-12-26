@@ -220,3 +220,5 @@ body.studio-open #yk .yk-comm .yk-head {display:none}
 @keyframes idle-breathe {50% {transform:scale(.82);opacity:.45}}
 @media(max-height:420px){#idleface .idle-ring {display:none}}#studio .front-watch {margin-bottom:.4rem}
 #studio .front-watch .crt {max-width:34rem}
+#studio .front-voice {margin:.6rem 0}
+#studio .front-voice .studio-check {margin:.3rem 0}

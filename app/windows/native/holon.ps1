@@ -79,7 +79,7 @@ if ($origins) { $env:PRE_ALLOWED_ORIGINS = $origins }
 
 # ---- help -------------------------------------------------------------------
 
-$HelpOrder = @('open', 'start', 'stop', 'restart', 'status', 'talk', 'doctor', 'resume', 'ears', 'update', 'stage-pre', 'companion', 'help')
+$HelpOrder = @('open', 'start', 'stop', 'restart', 'status', 'talk', 'doctor', 'resume', 'ears', 'mouth', 'update', 'stage-pre', 'companion', 'help')
 $Help = @{
     'open' = @('holon [--window | --tab | --kiosk | --fullscreen]',
         'Open the deck. Starts PRE, the ears and the dashboard first if they are down,',
@@ -126,6 +126,7 @@ $Help = @{
         '               start the staged PRE; PRE accepts the dashboard''s origin',
         '  PRE          answers, accepts the dashboard, offers Show me / Step',
         '  ears         the local speech server, and that the dashboard uses it',
+        '  mouth        the local speech synthesiser, and that the dashboard uses it',
         '  dashboard    answers, listens on loopback only',
         '  companion    Electron is installed and at the version the checkout asks for,',
         '               and the copy it runs from is the checkout''s',
@@ -159,6 +160,21 @@ $Help = @{
         '',
         'A machine with a speech server of its own beside the checkout',
         '(voice\start_stt.ps1) keeps using it until holon ears is run.')
+    'mouth' = @('holon mouth [voice | off]',
+        'Give the deck a voice of its own: replies read aloud by a speech synthesiser',
+        'that runs on this machine only (Piper, on 127.0.0.1:8871). The first time,',
+        'this installs piper-tts into the Python environment in',
+        '%LOCALAPPDATA%\Holon\voice (about 100 MB) and fetches the voice (about',
+        '60 MB). After that the launcher starts the mouth with the deck. Whether',
+        'replies are spoken is a switch in the deck: Studio > More > Voice.',
+        '',
+        '  (nothing)      set up with en_US-lessac-medium, or keep the voice chosen',
+        '  <voice>        a Piper voice: en_US-amy-medium, en_GB-alba-medium,',
+        '                 de_DE-thorsten-medium, es_ES-davefx-medium ...',
+        '  off            the deck falls back to a voice this system carries, if',
+        '                 it has one; the environment and the voices are kept',
+        '',
+        'The words of a reply never leave this machine.')
     'update' = @('holon update',
         'Pull the holon checkout (fast-forward only). If the pinned PRE revision or',
         'Holon''s integration moved, PRE is staged again and restarted. The dashboard',
@@ -227,6 +243,7 @@ function Show-Help {
     Write-Host '    holon update           pull holon; re-stage PRE if its pin moved'
     Write-Host '    holon stage-pre        rebuild the copy of PRE that runs (-Ref <commit>)'
     Write-Host '    holon ears [model]     give the deck ears: local speech recognition (off removes them)'
+    Write-Host '    holon mouth [voice]    give the deck a voice: replies read aloud, made here (off removes it)'
     Write-Host ''
     Write-Host '  Also'
     Write-Host '    holon start | stop     the dashboard, without opening a window'
@@ -481,6 +498,105 @@ function Set-Ears {
     Say "the deck has ears: $model, on this machine only (127.0.0.1:$voicePort). Reload an open deck window."
 }
 
+# The deck's mouth on this machine: a local speech synthesiser (Piper), from the
+# server the checkout carries (image\classes\deck-container\mouth\server.py).
+# It shares the ears' Python environment; its voices and its settings live
+# beside it. With a mouth, the dashboard is told where it speaks.
+$MouthConf = Join-Path $VoiceHome 'mouth.json'
+$MouthVoices = Join-Path $VoiceHome 'voices'
+$MouthServer = Join-Path $Repo 'image\classes\deck-container\mouth\server.py'
+$MouthNeeds = Join-Path $Repo 'image\classes\deck-container\mouth\requirements.txt'
+# The mouth this machine has: @{ Port; Voice }, or nothing.
+function Get-Mouth {
+    if ((Test-Path -LiteralPath $MouthConf) -and (Test-Path -LiteralPath $VoicePython) -and (Test-Path -LiteralPath $MouthServer)) {
+        try {
+            $c = Get-Content -LiteralPath $MouthConf -Raw | ConvertFrom-Json
+            if ("$($c.voice)" -match '^[A-Za-z0-9_-]+$' -and [int]$c.port -gt 0) { return @{ Port = [int]$c.port; Voice = "$($c.voice)" } }
+        } catch { }
+    }
+    return $null
+}
+function Start-Mouth {
+    $mouth = Get-Mouth
+    if (-not $mouth) { return }
+    $env:HOLON_TTS_URL = "http://127.0.0.1:$($mouth.Port)/speak"
+    $env:HOLON_TTS_NAME = "Piper $([char]0xB7) $($mouth.Voice)"
+    if ((Get-Listener $mouth.Port).Count -gt 0) { return }
+    Say 'the mouth is down - starting it ...'
+    if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
+    $env:PYTHONUTF8 = '1'
+    $env:PYTHONUNBUFFERED = '1'
+    $line = '/c ""' + $VoicePython + '" "' + $MouthServer + '" --voice ' + $mouth.Voice + ' --dir "' + $MouthVoices + '" --port ' + $mouth.Port +
+        ' >> "' + (Join-Path $LogDir 'mouth.log') + '" 2>&1"'
+    Start-Process -FilePath $env:ComSpec -ArgumentList $line -WindowStyle Hidden -WorkingDirectory $VoiceHome | Out-Null
+}
+# The mouth listening on a port, when it is one: never some other program that has the port.
+function Stop-Mouth {
+    param([int]$MouthPort)
+    foreach ($l in @(Get-Listener $MouthPort)) {
+        $p = Get-CimInstance Win32_Process -Filter "ProcessId = $($l.OwningProcess)" -ErrorAction SilentlyContinue
+        if ($p -and "$($p.CommandLine)" -match 'mouth[\\/]server\.py') { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+    }
+}
+# holon mouth [voice] | off
+function Set-Mouth {
+    param([string]$Word)
+    $mouthPort = 8871
+    $was = Get-Mouth
+    if ($was) { $mouthPort = $was.Port }
+    if ($Word -eq 'off') {
+        if (Test-Path -LiteralPath $MouthConf) { Remove-Item -LiteralPath $MouthConf -Force }
+        if ($was) { Stop-Mouth $mouthPort }
+        Remove-Item Env:HOLON_TTS_URL, Env:HOLON_TTS_NAME -ErrorAction SilentlyContinue
+        Say 'the mouth is off. (Its voices and its Python environment are kept; holon mouth brings it back.)'
+        if (Find-DeckProcess) { Stop-Deck; Start-Deck }
+        return
+    }
+    $voice = $Word
+    if (-not $voice) { if ($was) { $voice = $was.Voice } else { $voice = 'en_US-lessac-medium' } }
+    if ($voice -cnotmatch '^[a-z]{2,3}_[A-Z]{2}-[A-Za-z0-9_]+-(x_low|low|medium|high)$') {
+        Stop-With "that is not a Piper voice name: $voice (en_US-lessac-medium, en_GB-alba-medium, de_DE-thorsten-medium ...)"
+    }
+    if (-not (Test-Path -LiteralPath $MouthServer)) { Stop-With "$MouthServer is missing. Is holon checked out at $Repo?" }
+    if (-not (Test-Path -LiteralPath $VoicePython)) {
+        $python = Find-Python
+        if (-not $python) { Stop-With 'Python 3 was not found on this machine.' }
+        Say "making a Python environment for the mouth in $VoiceHome ..."
+        if (-not (Test-Path -LiteralPath $VoiceHome)) { New-Item -ItemType Directory -Path $VoiceHome -Force | Out-Null }
+        & $python -m venv (Join-Path $VoiceHome 'venv')
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $VoicePython)) { Stop-With 'the Python environment could not be made (python -m venv).' }
+    }
+    & $VoicePython -c 'import importlib.util as u, sys; sys.exit(0 if (u.find_spec(''piper_tts'') or u.find_spec(''piper'')) else 1)'
+    if ($LASTEXITCODE -ne 0) {
+        Say 'installing the speech synthesiser (piper-tts: a download of about 100 MB) ...'
+        & $VoicePython -m pip install --quiet --disable-pip-version-check -r $MouthNeeds
+        if ($LASTEXITCODE -ne 0) { Stop-With 'piper-tts could not be installed; see above.' }
+    }
+    if (-not (Test-Path -LiteralPath $MouthVoices)) { New-Item -ItemType Directory -Path $MouthVoices -Force | Out-Null }
+    if (-not (Test-Path -LiteralPath (Join-Path $MouthVoices "$voice.onnx"))) {
+        Say "fetching the voice $voice (about 60 MB for a medium voice) ..."
+        $env:PYTHONUTF8 = '1'
+        & $VoicePython $MouthServer --voice $voice --dir $MouthVoices --fetch-only
+        if ($LASTEXITCODE -ne 0) { Stop-With "the voice $voice could not be fetched. Is that its name?  https://huggingface.co/rhasspy/piper-voices lists them." }
+    }
+    [System.IO.File]::WriteAllText($MouthConf, ('{"voice": "' + $voice + '", "port": ' + $mouthPort + '}'))
+    Stop-Mouth $mouthPort                  # so that the voice loaded is the one asked for
+    Start-Sleep -Seconds 1
+    Start-Mouth
+    $ready = $false
+    for ($i = 0; $i -lt 60 -and -not $ready; $i++) {
+        Start-Sleep -Seconds 1
+        $health = Get-Json "http://127.0.0.1:$mouthPort/health"
+        if ($health -and $health.error) { Stop-With "the voice could not be loaded: $($health.error)" }
+        $ready = [bool]($health -and $health.ready)
+    }
+    if (-not $ready) { Stop-With "the mouth did not come up. Look in $LogDir\mouth.log" }
+    if (Find-DeckProcess) { Stop-Deck }
+    Start-Deck
+    Say "the deck has a voice: $voice, made on this machine only (127.0.0.1:$mouthPort)."
+    Say 'Reload an open deck window, then: Studio > More > Voice > Speak replies aloud.'
+}
+
 function Start-Deck {
     if (Test-Deck) { return }
     foreach ($needed in @($Server, $Probe)) {
@@ -492,6 +608,7 @@ function Start-Deck {
     Start-Pre
     Update-Identity -Python $python
     Start-Voice
+    Start-Mouth
     $env:AMBIENT_PORT = "$Port"
     $env:AMBIENT_BIND = '127.0.0.1'
     $env:AMBIENT_PRE_PORT = "$PrePort"
@@ -523,7 +640,7 @@ function Stop-Deck {
     if ($p) {
         Stop-Process -Id $p.ProcessId -Force
         Start-Sleep -Seconds 1
-        Say 'the deck is stopped. (holon starts it again. PRE and the ears are left running.)'
+        Say 'the deck is stopped. (holon starts it again. PRE, the ears and the mouth are left running.)'
     } else {
         Say 'the deck was not running.'
     }
@@ -846,6 +963,23 @@ function Invoke-Doctor {
         Row '-' 'ears' 'none set up: a deck you type to (holon ears sets them up)'
     }
 
+    # -- mouth
+    $mouth = Get-Mouth
+    if ($mouth) {
+        $mouthPort = $mouth.Port
+        Check 'mouth' {
+            if ((Get-Listener $mouthPort).Count -eq 0) { return "the speech synthesiser is not running (port $mouthPort)" }
+            $h = Get-Json "http://127.0.0.1:$mouthPort/health"
+            if ($h -and $h.error) { return "the voice could not be loaded: $($h.error)" }
+        } {
+            Stop-Mouth $mouthPort
+            Start-Mouth
+            for ($i = 0; $i -lt 30; $i++) { Start-Sleep -Seconds 1; $h = Get-Json "http://127.0.0.1:$mouthPort/health"; if ($h -and $h.ready) { break } }
+        } "speech synthesiser on port $mouthPort ($($mouth.Voice))" $null | Out-Null
+    } else {
+        Row '-' 'mouth' 'none set up: replies are read, not heard (holon mouth sets one up)'
+    }
+
     # -- dashboard
     if ($haveRepo) {
         if ((Test-Path -LiteralPath $PidFile) -and -not (Get-DeckProcess)) { Remove-Item -LiteralPath $PidFile -Force }
@@ -858,6 +992,10 @@ function Invoke-Doctor {
                     $voice = Get-Json "$Base/voice"
                     if (-not $voice -or -not $voice.available) { return 'the dashboard was started without its ears' }
                 }
+                if ($mouth) {
+                    $spoken = Get-Json "$Base/mouth"
+                    if (-not $spoken -or -not $spoken.available) { return 'the dashboard was started without its mouth' }
+                }
                 $who = Find-DeckProcess
                 if ($who -and -not $who.CommandLine.Contains($Server)) { return 'the dashboard runs from another copy of holon' }
                 # Python read server.py once, when it started: a newer file is not what runs.
@@ -866,7 +1004,7 @@ function Invoke-Doctor {
                 }
                 return $null
             } { Stop-Deck | Out-Null; Start-Deck } $null $null
-            if ($deckOk) { Good 'dashboard' ("$Base/  loopback only" + $(if ($hasVoice) { ', with ears' } else { '' })) }
+            if ($deckOk) { Good 'dashboard' ("$Base/  loopback only" + $(if ($hasVoice) { ', with ears' } else { '' }) + $(if ($mouth) { ', with a mouth' } else { '' })) }
         }
     }
 
@@ -968,6 +1106,10 @@ switch ($Command) {
             $voice = Get-Json "$Base/voice"
             if ($voice -and $voice.available) { Say "ears: $($voice.name)" } else { Say 'ears: not available to the dashboard (holon doctor)' }
         }
+        if (Get-Mouth) {
+            $spoken = Get-Json "$Base/mouth"
+            if ($spoken -and $spoken.available) { Say "mouth: $($spoken.name)" } else { Say 'mouth: not available to the dashboard (holon doctor)' }
+        }
         if (Get-Command git -ErrorAction SilentlyContinue) {
             $line = "holon $(Invoke-Git @('-C', $Repo, 'rev-parse', '--short', 'HEAD') | Select-Object -Last 1)"
             $stamp = Get-Stamp
@@ -987,6 +1129,7 @@ switch ($Command) {
         exit $LASTEXITCODE
     }
     'ears' { Set-Ears -Word ("$($Rest | Select-Object -First 1)"); exit 0 }
+    'mouth' { Set-Mouth -Word ("$($Rest | Select-Object -First 1)"); exit 0 }
     'resume' {
         $was = Get-GateState
         Resume-Gate

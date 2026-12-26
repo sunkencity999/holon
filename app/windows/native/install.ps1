@@ -13,6 +13,10 @@
 #                               also give the deck ears: local speech
 #                               recognition (holon ears; about 350 MB with the
 #                               default model, base.en)
+#   install.ps1 -Mouth [-MouthVoice en_GB-alba-medium]
+#                               also give the deck a voice: replies read aloud
+#                               by Piper on this machine (holon mouth; about
+#                               160 MB with the default voice)
 #   install.ps1 -Companion      also the companion (the floating panel for
 #                               window control): its Start menu icon, and its
 #                               packages (about 360 MB). Off unless asked for;
@@ -44,6 +48,8 @@ param(
     [switch]$Plan,
     [switch]$Ears,
     [string]$EarsModel = '',
+    [switch]$Mouth,
+    [string]$MouthVoice = '',
     [switch]$Companion,
     [string]$BinDir = '',
     [string]$StartMenuDir = '',
@@ -109,6 +115,7 @@ if ($Plan) {
     Write-Host ('PLAN missing=' + $(if ($missing.Count) { $missing -join ',' } else { 'nothing' }) + ' pre=' + $(if ($havePre) { $PreSrc } else { 'none' }))
     Write-Host ('PLAN doctor=' + $(if ($NoDoctor) { 'no' } else { 'yes' }))
     Write-Host ('PLAN ears=' + $(if ($Ears -and -not $NoDoctor) { $(if ($EarsModel) { $EarsModel } else { 'base.en' }) } else { 'no' }))
+    Write-Host ('PLAN mouth=' + $(if ($Mouth -and -not $NoDoctor) { $(if ($MouthVoice) { $MouthVoice } else { 'en_US-lessac-medium' }) } else { 'no' }))
     Write-Host ('PLAN companion=' + $(if ($Companion) { 'yes' } elseif ($WithCompanion) { 'kept (already installed)' } else { 'no' }))
     exit 0
 }
@@ -178,6 +185,11 @@ if ($code -eq 0 -and $Ears) {
     $words = @('ears'); if ($EarsModel) { $words += $EarsModel }
     & $PowerShellExe -NoProfile -ExecutionPolicy Bypass -File $Launcher @words
     if ($LASTEXITCODE -ne 0) { Say 'the ears could not be set up (above). The deck works without them; holon ears tries again.' }
+}
+if ($code -eq 0 -and $Mouth) {
+    $words = @('mouth'); if ($MouthVoice) { $words += $MouthVoice }
+    & $PowerShellExe -NoProfile -ExecutionPolicy Bypass -File $Launcher @words
+    if ($LASTEXITCODE -ne 0) { Say 'the mouth could not be set up (above). The deck works without it; holon mouth tries again.' }
 }
 if ($code -eq 0 -and $Companion) {
     & $PowerShellExe -NoProfile -ExecutionPolicy Bypass -File $Launcher companion --install

@@ -28,6 +28,11 @@
 #                            (any language); default by class
 #   --voice-endpoint <url>   a transcription service elsewhere instead
 #   --no-voice               no ears: a deck you type to
+# The mouth — replies read aloud, by a voice made on this machine (Piper):
+#   --mouth                  give the deck a voice (en_US-lessac-medium; about
+#                            60 MB, fetched once). Kept across re-installs.
+#   --mouth-voice <name>     another Piper voice, e.g. en_GB-alba-medium
+#   --no-mouth               no voice: replies are read, not heard
 # The look — what the dashboard wears until someone chooses in the page:
 #   --theme <name>     a look in ambient/themes: yako (the default), or plain
 # Reach:
@@ -50,7 +55,7 @@
 #   --install-docker   install Docker when missing (Linux only)
 #   --dry-run          resolve everything, print the plan, touch nothing
 #
-# Env: PRE_WEB_PORT (7749)  AMBIENT_PORT (7750)  VOICE_PORT (7751)
+# Env: PRE_WEB_PORT (7749)  AMBIENT_PORT (7750)  VOICE_PORT (7751)  MOUTH_PORT (7753)  MOUTH_DIR
 #      MIND_PORT (7752)  MODEL_DIR  MODEL_FILE  MIND_CTX  MIND_IMAGE
 #      VOICE_DIR  VOICE_LANG  HOLON_VOICE_MIRROR  PRE_SRC (a PRE checkout)
 #      PRE_REPO (Git URL)  PRE_REF (commit, branch or tag)
@@ -75,6 +80,8 @@ usage() { sed -n '2,/^# Written for bash/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,
 INSTALL_DOCKER=0 LAN=0 TAILNET=0 MIND=0 DRY_RUN=0 NO_VOICE=0
 ENGINE_CHOICE="" ENDPOINT_URL="" MODEL_CHOICE="" BIND_ADDR=""
 CLASS_CHOICE="" ACCEL_CHOICE="" NET_CHOICE="" VOICE_ENDPOINT="" VOICE_CHOICE="${VOICE_MODEL:-}"
+MOUTH=""              # on | off; empty = as the last install left it
+MOUTH_CHOICE=""
 THEME="${HOLON_THEME:-yako}"
 DESKTOP=""            # on | off; empty = as the last install left it
 APP="on"              # on | off; none = this copy of holon has no app installer
@@ -96,6 +103,9 @@ while [[ $# -gt 0 ]]; do
     --no-voice) NO_VOICE=1; shift ;;
     --voice-model)    need "$@"; VOICE_CHOICE="$2"; shift 2 ;;
     --voice-endpoint) need "$@"; VOICE_ENDPOINT="$2"; shift 2 ;;
+    --mouth)    [[ "$MOUTH" != "off" ]] || die "choose one: --mouth or --no-mouth"; MOUTH="on"; shift ;;
+    --mouth-voice) need "$@"; [[ "$MOUTH" != "off" ]] || die "choose one: --mouth-voice or --no-mouth"; MOUTH="on"; MOUTH_CHOICE="$2"; shift 2 ;;
+    --no-mouth) [[ "$MOUTH" != "on" ]] || die "choose one: --mouth or --no-mouth"; MOUTH="off"; shift ;;
     --theme)    need "$@"; THEME="$2"; shift 2 ;;
     --desktop)  [[ "$DESKTOP" != "off" ]] || die "choose one: --desktop or --no-desktop"; DESKTOP="on"; shift ;;
     --no-desktop) [[ "$DESKTOP" != "on" ]] || die "choose one: --desktop or --no-desktop"; DESKTOP="off"; shift ;;
@@ -145,12 +155,14 @@ PORT="${PRE_WEB_PORT:-7749}"
 AMBIENT="${AMBIENT_PORT:-7750}"
 VOICE_PORT="${VOICE_PORT:-7751}"
 MIND_PORT="${MIND_PORT:-7752}"
+MOUTH_PORT="${MOUTH_PORT:-7753}"
 TURN_WAIT="${HOLON_TURN_WAIT:-180}"
 DESKTOP_WAIT="${HOLON_DESKTOP_WAIT:-20}"
 case "$DESKTOP_WAIT" in ""|*[!0-9]*) die "HOLON_DESKTOP_WAIT must be a number of seconds: $DESKTOP_WAIT" ;; esac
 DATA_DIR="$HERE/data/pre"
 STATE_DIR="$HERE/data/holon"
 VOICE_DIR="${VOICE_DIR:-$HERE/models/voice}"
+MOUTH_DIR="${MOUTH_DIR:-$HERE/models/mouth}"
 VOICE_MIRROR="${HOLON_VOICE_MIRROR:-https://huggingface.co/ggerganov/whisper.cpp/resolve/main}"
 MODEL_DIR="${MODEL_DIR:-$HERE/models}"
 MODEL_FILE="${MODEL_FILE:-}"
@@ -835,8 +847,35 @@ else
   PRE_FROM="git:$PRE_REPO"
 fi
 
+# ── The mouth ────────────────────────────────────────────────────────
+# A voice of the deck's own, when it was asked for: this install or the last.
+MOUTH_VOICE="" MOUTH_URL="" MOUTH_NAME="" MOUTH_NOTE=""
+if [[ -z "$MOUTH" ]]; then
+  MOUTH="off"
+  if [[ -f "$BUILD/.env" ]]; then
+    MOUTH_VOICE="$(sed -n 's/^MOUTH_VOICE=//p' "$BUILD/.env" | head -n 1)"
+    [[ -z "$MOUTH_VOICE" ]] || { MOUTH="on"; MOUTH_NOTE=" — kept from the last install"; }
+  fi
+fi
+if [[ "$MOUTH" == "on" ]]; then
+  [[ -z "$MOUTH_CHOICE" ]] || MOUTH_VOICE="$MOUTH_CHOICE"
+  [[ -n "$MOUTH_VOICE" ]] || MOUTH_VOICE="en_US-lessac-medium"
+  if ! printf '%s' "$MOUTH_VOICE" | grep -Eq '^[a-z]{2,3}_[A-Z]{2}-[A-Za-z0-9_]{1,40}-(x_low|low|medium|high)$'; then
+    die "unknown --mouth-voice: $MOUTH_VOICE (a Piper voice, like en_US-lessac-medium or en_GB-alba-medium)"
+  fi
+  case "$BODY_ARCH" in
+    amd64|x86_64|arm64|aarch64) ;;
+    *) die "--mouth needs a 64-bit Intel or ARM machine: Piper publishes nothing for $BODY_ARCH" ;;
+  esac
+  MOUTH_NAME="Piper · $MOUTH_VOICE"
+  if [[ "$NET" == "host" ]]; then MOUTH_URL="http://127.0.0.1:$MOUTH_PORT/speak"; else MOUTH_URL="http://mouth:8871/speak"; fi
+else
+  MOUTH_VOICE=""
+fi
+
 PROFILES="ambient"
 [[ "$VOICE" == "local" ]] && PROFILES="$PROFILES voice"
+[[ "$MOUTH" == "on" ]] && PROFILES="$PROFILES mouth"
 [[ $MIND -eq 1 ]] && PROFILES="$PROFILES mind"
 # The pieces of compose that fit this body.
 COMPOSE_FILES="compose.yaml"
@@ -860,6 +899,8 @@ if [[ $DRY_RUN -eq 1 ]]; then
     endpoint) echo "  voice:     $VOICE_NAME → $VOICE_URL" ;;
     *)        echo "  voice:     $VOICE_NAME (~$(voice_mb "$VOICE_MODEL") MB, fetched once into $VOICE_DIR)" ;;
   esac
+  if [[ "$MOUTH" == "on" ]]; then echo "  mouth:     $MOUTH_NAME (fetched once into $MOUTH_DIR)$MOUTH_NOTE"
+  else echo "  mouth:     none (--mouth gives the deck a voice of its own)"; fi
   echo "  harness:   $BIND:$PORT${BIND_ALSO:+ and $BIND_ALSO:$PORT}      ambient: 127.0.0.1:$AMBIENT"
   echo "  look:      $THEME"
   case "$DESKTOP" in
@@ -879,7 +920,7 @@ if [[ $DRY_RUN -eq 1 ]]; then
   echo "  compose:   $COMPOSE_FILES"
   echo "  PRE from:  $PRE_FROM"
   [[ -n "$PRE_DIR" ]] || echo "  PRE ref:   $PRE_REF"
-  echo "PLAN engine=${ENGINE_NAME:-none} url=${ENGINE_URL:-} model=${ENGINE_MODEL:-} bind=$REACH profiles=${PROFILES// /,} os=$BODY_OS arch=$BODY_ARCH class=$BODY_CLASS net=$NET accel=$ACCEL voice=$voice_plan voice_url=${VOICE_URL:-} mind_image=$MIND_IMAGE mind_ctx=$MIND_CTX compose=$COMPOSE_FILES theme=$THEME desktop=$DESKTOP app=$APP"
+  echo "PLAN engine=${ENGINE_NAME:-none} url=${ENGINE_URL:-} model=${ENGINE_MODEL:-} bind=$REACH profiles=${PROFILES// /,} os=$BODY_OS arch=$BODY_ARCH class=$BODY_CLASS net=$NET accel=$ACCEL voice=$voice_plan voice_url=${VOICE_URL:-} mind_image=$MIND_IMAGE mind_ctx=$MIND_CTX compose=$COMPOSE_FILES theme=$THEME desktop=$DESKTOP app=$APP mouth=${MOUTH_VOICE:-no} mouth_url=${MOUTH_URL:-}"
   exit 0
 fi
 
@@ -973,6 +1014,7 @@ else
   warn "Install Python 3 to enable Holon scoped jobs. Using PRE's original chat protocol."
 fi
 cp -R "$HERE/ambient" "$BUILD/ambient"
+rm -rf "$BUILD/mouth"; cp -R "$HERE/mouth" "$BUILD/mouth"
 cp "$REPO_ROOT/deck/holon_deck.py" "$BUILD/holon_deck.py"
 cp "$HERE/Dockerfile" "$HERE/.dockerignore" "$HERE/entrypoint.sh" "$HERE/mind_probe.py" "$BUILD/"
 cp "$HERE"/compose.yaml "$HERE"/compose.*.yaml "$BUILD/"
@@ -1041,6 +1083,11 @@ VOICE_LANG=$VOICE_LANG
 VOICE_THREADS=$VOICE_THREADS
 VOICE_URL=$VOICE_URL
 VOICE_NAME="$VOICE_NAME"
+MOUTH_PORT=$MOUTH_PORT
+MOUTH_DIR=$MOUTH_DIR
+MOUTH_VOICE=$MOUTH_VOICE
+MOUTH_URL=$MOUTH_URL
+MOUTH_NAME="$MOUTH_NAME"
 HOLON_THEME=$THEME
 HOLON_DESKTOP=$DESKTOP
 ENV
@@ -1068,6 +1115,11 @@ if [[ $MIND -eq 0 ]]; then
 fi
 if [[ "$VOICE" != "local" ]]; then
   docker compose --profile voice rm -sf voice >/dev/null 2>&1 || true
+fi
+if [[ "$MOUTH" != "on" ]]; then
+  docker compose --profile mouth rm -sf mouth >/dev/null 2>&1 || true
+else
+  mkdir -p "$MOUTH_DIR"
 fi
 
 say "starting ..."
@@ -1171,6 +1223,17 @@ if [[ "$VOICE" != "off" ]]; then
   done
 fi
 
+# The mouth: one word, asked for the way the dashboard asks. The first start
+# fetches the voice, so this waits longer than the ears do.
+speaks=""
+if [[ "$MOUTH" == "on" ]]; then
+  say "checking the deck's mouth (the first start fetches its voice, about 60 MB) ..."
+  for _ in $(seq 1 90); do
+    if docker compose exec -T ambient python3 /opt/ambient/server.py --check-mouth >/dev/null 2>&1; then speaks=1; break; fi
+    sleep 2
+  done
+fi
+
 echo ""
 if [[ -z "$ENGINE_URL" ]]; then
   echo "┌─ the harness is up — with no mind wired ────────"
@@ -1217,6 +1280,15 @@ else
     fi
   else
     echo "│           ✗ not answering yet:  docker compose -p holon logs voice"
+  fi
+fi
+if [[ "$MOUTH" == "on" ]]; then
+  echo "│ mouth:    $MOUTH_NAME"
+  if [[ -n "$speaks" ]]; then
+    echo "│           ✓ speaks, checked from inside the container"
+    echo "│           turn it on in the deck: Studio › More › Voice › Speak replies aloud"
+  else
+    echo "│           ✗ not answering yet:  docker compose -p holon logs mouth"
   fi
 fi
 case "$DESKTOP" in

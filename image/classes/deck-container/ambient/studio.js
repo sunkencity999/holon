@@ -196,7 +196,7 @@
   const social=socialWorkspace({space,change,call,show,here,begin,page,btn,primary,row,field,choice,heading,label,
     notice,panel,noteLine,stamp,cut,uid,lastReply,capture,requestTask});
   const front=frontPage({doc:()=>state,space,change,call,show,here,begin,page,btn,primary,row,heading,label,noteLine,panel,stamp,cut,
-    choice,checked,field,uid,tile,notice,fillDraft,capture,social,allowed:()=>allowed(),api});
+    choice,checked,field,uid,tile,notice,fillDraft,capture,lastReply,social,allowed:()=>allowed(),api});
   function releasePreview(){
     if(api.closeMedia)api.closeMedia();
     page.querySelectorAll("[data-preview]").forEach(node=>{
@@ -961,6 +961,7 @@
     page.append(heading("Current deck"),noteLine((MOBILE?"Android":"Desktop")+" · "+(mind.model || S.mind || "model unknown")+" · "+(S.mode || "current")+" · "+look),
       noteLine("Ctrl/⌘ + Shift + J captures the composer while this window is active. No text is sent."));
     page.append(row(btn("Reload local workspace",async()=>{await load();applyStyle();show("Home");}),btn("Setup guide",goTo("Welcome"))));
+    if(!MOBILE){page.append(heading("Voice"));front.voiceControl(page);}
     front.idleControl(page);
     page.append(row(btn("Show the idle face now",front.sleep)),noteLine("A clock and counts of what is waiting. It never shows the words of a note, a post or a reply."));
     const backup=el("details","studio-card");backup.append(el("summary","","Export workspace data"));

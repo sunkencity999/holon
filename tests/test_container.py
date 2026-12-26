@@ -25,7 +25,7 @@ ROOT = os.path.abspath(os.path.join(HERE, ".."))
 CLASS = os.path.join(ROOT, "image", "classes", "deck-container")
 sys.path.insert(0, HERE)
 
-from fakes import FakeEars, FakeEngine, FakePRE  # noqa: E402
+from fakes import FakeEars, FakeEngine, FakeMouth, FakePRE  # noqa: E402
 
 DEAD_PORT = "9"
 
@@ -676,6 +676,43 @@ class Installer(unittest.TestCase):
         self.assertEqual(plan["profiles"], "ambient")
         self.assertEqual(plan["voice_url"], "")
 
+    # ── mouth ──
+
+    def test_a_mouth_is_asked_for_and_names_its_voice(self):
+        code, plan, out = self.plan()
+        self.assertEqual((code, plan["mouth"], plan["mouth_url"]), (0, "no", ""), out)
+        self.assertNotIn("mouth", plan["profiles"])                   # nothing is built or fetched unasked
+        code, plan, out = self.plan("--mouth")
+        self.assertEqual((code, plan["mouth"]), (0, "en_US-lessac-medium"), out)
+        self.assertEqual(plan["mouth_url"], "http://mouth:8871/speak")
+        self.assertEqual(plan["profiles"], "ambient,voice,mouth")
+        self.assertIn("mouth:     Piper · en_US-lessac-medium", out)
+        code, plan, out = self.plan("--mouth-voice", "en_GB-alba-medium", "--no-voice")
+        self.assertEqual((code, plan["mouth"], plan["profiles"]), (0, "en_GB-alba-medium", "ambient,mouth"), out)
+        code, plan, out = self.plan("--mouth", "--net", "host", env=LINUX_PC)
+        self.assertEqual((code, plan["mouth_url"]), (0, "http://127.0.0.1:7753/speak"), out)
+        self.assertIn("compose.host.yaml", plan["compose"])
+        for bad in ("lessac", "en_US-lessac-medium; rm -rf /", "en_US-x/low-medium", "EN_us-lessac-medium"):
+            code, _, out = self.plan("--mouth-voice", bad)
+            self.assertEqual(code, 1, bad)
+            self.assertIn("unknown --mouth-voice", out, bad)
+        code, _, out = self.plan("--mouth", "--no-mouth")
+        self.assertEqual(code, 1)
+        self.assertIn("choose one", out)
+
+    def test_the_mouth_is_staged_built_before_the_deck_and_written_down(self):
+        with open(os.path.join(CLASS, "Dockerfile")) as f:
+            stages = [line.split()[-1] for line in f if line.startswith("FROM ")]
+        self.assertIn("mouth", stages)
+        self.assertEqual(stages[-1], "deck")                          # a build with no target is still the deck
+        with open(os.path.join(CLASS, "install.sh")) as f:
+            script = f.read()
+        self.assertIn('cp -R "$HERE/mouth" "$BUILD/mouth"', script)
+        for line in ("MOUTH_VOICE=$MOUTH_VOICE", "MOUTH_URL=$MOUTH_URL", 'MOUTH_NAME="$MOUTH_NAME"'):
+            self.assertIn("\n" + line + "\n", script)
+        for name in ("server.py", "requirements.txt"):
+            self.assertTrue(os.path.isfile(os.path.join(CLASS, "mouth", name)), name)
+
     def test_a_voice_model_can_be_chosen_and_an_unknown_one_is_refused(self):
         _, plan, _ = self.plan("--voice-model", "small")
         self.assertEqual(plan["voice"], "small")
@@ -1020,6 +1057,10 @@ class Compose(unittest.TestCase):
         self.assertNotIn("build", svc["ambient"])
         self.assertEqual(svc["voice"]["build"]["target"], "ears")
         self.assertEqual(svc["ambient"]["environment"]["HOLON_STT_URL"], "")   # no ears unless installed
+        self.assertNotIn("ports", svc["mouth"])        # the mouth is reachable only from the deck
+        self.assertEqual(svc["mouth"]["build"]["target"], "mouth")
+        self.assertEqual(svc["ambient"]["environment"]["HOLON_TTS_URL"], "")   # no mouth unless installed
+        self.assertNotIn("HOLON_TTS_URL", svc["harness"]["environment"])
         self.assertEqual(svc["ambient"]["environment"]["HOLON_INTERNAL_HOST"], "ambient")
         self.assertNotIn("HOLON_STT_URL", svc["harness"]["environment"])
 
@@ -1762,6 +1803,67 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(stored, answered)                # a look nobody chose is not written down, nor a conversation
         self.assertIn(stored["ptt"]["code"], keys)        # one of the keys that was asked for
         self.assertEqual(stored["ptt_release"], "fill")   # and the other change was not lost
+
+    # ── mouth ──
+
+    def with_mouth(self, **kw):
+        import server
+        mouth = FakeMouth(**kw)
+        self.addCleanup(mouth.stop)
+        self.addCleanup(setattr, server, "TTS_URL", server.TTS_URL)
+        self.addCleanup(setattr, server, "TTS_NAME", server.TTS_NAME)
+        server.TTS_URL, server.TTS_NAME = mouth.url, ""
+        return mouth
+
+    def speak(self, body, origin=None, kind="application/json"):
+        base = f"http://127.0.0.1:{self.port}"
+        req = urllib.request.Request(base + "/speak", data=body if isinstance(body, bytes) else json.dumps(body).encode(),
+                                     headers={"Origin": origin or base, "Content-Type": kind})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return resp.status, resp.headers.get_content_type(), resp.read()
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, e.headers.get_content_type(), e.read()
+
+    def test_a_deck_without_a_mouth_says_so(self):
+        status, v = self.call("GET", "/mouth")
+        self.assertEqual((status, v["available"]), (200, False))
+        self.assertIn("no voice installed", v["reason"])
+        self.assertEqual(self.speak({"text": "Hello."})[0], 503)
+        self.assertIn('"mouth": false', self.get("/")[2])
+
+    def test_a_reply_is_spoken_by_the_decks_own_mouth(self):
+        mouth = self.with_mouth()
+        self.assertEqual(self.call("GET", "/mouth"), (200, {"available": True, "name": "fake-voice"}))
+        self.assertIn('"mouth": true', self.get("/")[2])
+        status, kind, audio = self.speak({"text": "The disk is nearly full."})
+        self.assertEqual((status, kind, audio), (200, "audio/wav", mouth.body))
+        self.assertEqual(mouth.said, ["The disk is nearly full."])
+        # Only this page may ask, only as JSON, and only for something to say.
+        self.assertEqual(self.speak({"text": "Hello."}, origin="https://elsewhere.example")[0], 403)
+        self.assertEqual(self.speak(b"text=Hello.", kind="application/x-www-form-urlencoded")[0], 403)
+        for bad in ({"text": ""}, {"text": "  "}, {"text": 7}, {}, [], {"text": "a" * 1201}, b"{"):
+            self.assertEqual(self.speak(bad)[0], 400, bad)
+        self.assertEqual(mouth.said, ["The disk is nearly full."])
+
+    def test_a_mouth_that_is_loading_unwell_or_elsewhere_is_not_used(self):
+        import server
+        mouth = self.with_mouth(ready=False)
+        v = self.call("GET", "/mouth")[1]
+        self.assertEqual((v["available"], v["reason"]), (False, "the deck's voice is still loading"))
+        mouth.ready, mouth.status = True, 500
+        self.assertEqual(self.speak({"text": "Hello."})[0], 502)
+        mouth.status, mouth.body = 200, b"<html>not a recording</html>" * 4
+        self.assertEqual(self.speak({"text": "Hello."})[0], 400)
+        # The words of a reply go to this machine or the service beside the dashboard, nowhere else.
+        for url in ("https://127.0.0.1:1/speak", "http://tts.example.com/speak", "http://127.0.0.1:1/other",
+                    "http://user:pw@127.0.0.1:1/speak", "http://127.0.0.1:1/speak?to=x", "nonsense"):
+            server.TTS_URL = url
+            self.assertEqual(server.mouth_url(), "", url)
+            self.assertEqual(self.call("GET", "/mouth")[1]["available"], False)
+        server.TTS_URL = "http://mouth:8871/speak"
+        self.assertEqual(server.mouth_url(), "http://mouth:8871/speak")
 
     def test_a_deck_without_ears_says_so(self):
         status, v = self.call("GET", "/voice")

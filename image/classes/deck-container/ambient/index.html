@@ -233,6 +233,7 @@ function presence() {
   if (!S.link) return "offline";
   if (S.asks.size) return "asking";
   if (S.busy) return S.activity === "idle" ? "thinking" : S.activity;
+  if (S.saying) return "speaking";      // the reply is being read aloud
   return "listening";
 }
 function paint() {

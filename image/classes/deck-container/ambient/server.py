@@ -31,6 +31,8 @@ from this page itself, not from another site open in the same browser.
   PUT  /settings    change them ("session": "new" starts a conversation, an
                     id returns to that one, null to the deck's first)
   POST /transcribe  a WAV recording in, {"text": ...} out
+  GET  /mouth       whether the deck can speak right now
+  POST /speak       {"text": ...} in, a WAV recording out
 
 Env:
   AMBIENT_PORT         port to serve on (default 7750)
@@ -46,6 +48,10 @@ Env:
   HOLON_STT_NAME       what to call those ears on the page (e.g. "base.en")
   HOLON_STT_MODEL      "model" field sent with each request (default whisper-1;
                        whisper.cpp ignores it)
+  HOLON_TTS_URL        where text becomes speech: the deck's mouth (mouth/server.py),
+                       its /speak. Empty: the deck has no voice of its own, and the
+                       page may use the browser's.
+  HOLON_TTS_NAME       what to call that voice on the page (e.g. "en_US-lessac-medium")
   HOLON_SETTINGS_FILE  where settings live (default /var/lib/holon/settings.json)
   HOLON_THEME          the look a deck starts with, until someone chooses one
                        in the page (default yako; plain if this deck has no
@@ -82,6 +88,11 @@ STT_URL = os.environ.get("HOLON_STT_URL", "").strip()
 STT_NAME = os.environ.get("HOLON_STT_NAME", "").strip()
 STT_MODEL = os.environ.get("HOLON_STT_MODEL", "whisper-1").strip()
 STT_TIMEOUT = float(os.environ.get("HOLON_STT_TIMEOUT", "60"))
+TTS_URL = os.environ.get("HOLON_TTS_URL", "").strip()
+TTS_NAME = os.environ.get("HOLON_TTS_NAME", "").strip()
+# A few sentences at a time. A recording of them at 22 kHz is a few hundred KiB.
+MAX_SAY = 1200
+MAX_SPOKEN = 8 * 1024 * 1024
 ALLOWED_HOSTS = {"localhost", "127.0.0.1"} | {
     h.strip().lower() for h in os.environ.get("AMBIENT_HOSTS", "").split(",") if h.strip()}
 SESSION = "web:general"  # the harness's default conversation — shared with its own GUI
@@ -555,6 +566,57 @@ def transcribe(wav, tentative=False):
     return heard(ask_ears(wav, "json"))
 
 
+# ── mouth ──────────────────────────────────────────────────────────────
+
+def mouth_url():
+    """The deck's own speech service, or "". It is on this machine or beside the
+    dashboard in compose: the words of a reply are not sent anywhere else."""
+    try:
+        parts = urllib.parse.urlsplit(TTS_URL)
+        if (parts.scheme != "http" or parts.hostname not in {"mouth", "localhost", "127.0.0.1", "::1"}
+                or parts.username or parts.password or parts.query or parts.fragment or parts.path != "/speak"):
+            return ""
+        return f"http://{parts.netloc}/speak"
+    except ValueError:
+        return ""
+
+
+def mouth_status():
+    """Whether text can become speech right now, and in what voice."""
+    url = mouth_url()
+    if not url:
+        return {"available": False, "reason": "this deck has no voice installed"}
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(url[:-len("/speak")] + "/health", timeout=1.5) as resp:
+            state = json.loads(resp.read(4096).decode("utf-8", "replace"))
+        if isinstance(state, dict) and state.get("ready") is True:
+            return {"available": True, "name": TTS_NAME or str(state.get("voice") or "")[:60]}
+        return {"available": False, "name": TTS_NAME, "reason": "the deck's voice is still loading"
+                if isinstance(state, dict) and not state.get("error") else "the deck's voice could not load"}
+    except (OSError, ValueError):
+        return {"available": False, "name": TTS_NAME, "reason": "the deck's voice is not answering"}
+
+
+def say(text):
+    """A WAV recording of text, from the deck's mouth. Raises ValueError or OSError."""
+    url = mouth_url()
+    if not url or not isinstance(text, str) or not text.strip() or len(text) > MAX_SAY:
+        raise ValueError("nothing to say, or no voice")
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    req = urllib.request.Request(url, data=json.dumps({"text": text}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with opener.open(req, timeout=45) as resp:
+        audio = resp.read(MAX_SPOKEN + 1)
+    if len(audio) > MAX_SPOKEN or len(audio) < 44 or audio[:4] != b"RIFF" or audio[8:12] != b"WAVE":
+        raise ValueError("the voice answered, but not with a recording")
+    return audio
+
+
 def reflex_base():
     """A fixed on-device destination. The page cannot supply a URL or headers."""
     base = os.getenv("HOLON_REFLEX_URL", "").strip().rstrip("/")
@@ -806,6 +868,8 @@ class Handler(BaseHTTPRequestHandler):
             elif not voice["available"]:
                 voice["configured"] = bool(STT_URL)
             self._json(200, voice)
+        elif path == "/mouth":
+            self._json(200, mouth_status())
         elif path == "/settings":
             self._json(200, load_settings())
         elif path == "/studio":
@@ -886,6 +950,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, media_manifest(json.loads(raw)))
             except (ValueError, RecursionError):
                 return self._json(400, {"error": "Invalid media list"})
+        if self.path == "/speak":
+            if not self._from_this_page() or self.headers.get_content_type() != "application/json":
+                return self._json(403, {"error": "speech is asked for from the dashboard itself"})
+            raw = self._body(4 * MAX_SAY + 64)
+            if raw is None:
+                return
+            try:
+                audio = say(json.loads(raw.decode("utf-8")).get("text"))
+            except (ValueError, AttributeError):
+                return self._json(400 if mouth_url() else 503, {"error": "nothing to say, or this deck has no voice"})
+            except OSError:
+                return self._json(502, {"error": "the deck's voice is not answering"})
+            return self._send(200, "audio/wav", audio)
         if self.path.split("?", 1)[0] == "/reflex":
             if not self._from_this_page():
                 self._json(403, {"error": "Use the local dashboard."})
@@ -955,7 +1032,7 @@ class Handler(BaseHTTPRequestHandler):
             audio = urllib.parse.urlsplit(STT_URL).hostname or "off"
         except ValueError:
             audio = "unknown"
-        config = {"desktop": True, "youtube": True, "welcome": os.environ.get("HOLON_WELCOME", "1").strip() != "0", "audio": audio, "reflex": reflex_base(), "ws": f"ws://{host}:{PRE_PORT}/" + (f"?token={token}" if token else ""),
+        config = {"desktop": True, "youtube": True, "welcome": os.environ.get("HOLON_WELCOME", "1").strip() != "0", "mouth": bool(mouth_url()), "audio": audio, "reflex": reflex_base(), "ws": f"ws://{host}:{PRE_PORT}/" + (f"?token={token}" if token else ""),
                   "pre": {"page": pre + key, "connections": pre + "?open=connections&holonLook=" + theme + key},
                   "session": settings["session"], "settings": settings, "theme": theme,
                   "themes": [{"name": name, "label": label} for name, label in looks.items()]}
@@ -1006,6 +1083,21 @@ def serve(port, bind="0.0.0.0"):
     return ThreadingHTTPServer((bind, port), Handler)
 
 
+def check_mouth():
+    """Ask for one word the way the page asks for a reply. Used by the
+    installer, from inside this container: a recording back means the mouth
+    is up and its voice is loaded."""
+    if not mouth_url():
+        print("no speech service is configured", file=sys.stderr)
+        return 1
+    try:
+        say("Ready.")
+    except (OSError, ValueError) as e:
+        print(f"the mouth did not answer: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def check_ears():
     """Send half a second of silence the way the page sends speech. Used by
     the installer, from inside this container: an answer means the ears are
@@ -1035,6 +1127,8 @@ def check_ears():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--check-ears"]:
         sys.exit(check_ears())
+    if sys.argv[1:] == ["--check-mouth"]:
+        sys.exit(check_mouth())
     port = int(os.environ.get("AMBIENT_PORT", "7750"))
     # By default this binds every interface *inside the container*; compose
     # publishes it on the host's loopback only. On the host's own network

@@ -192,7 +192,7 @@ EOF
 holon install […]
 
 Builds or rebuilds the deck (the class installer). `holon install --help`
-lists its options: the mind's endpoint, voice, --desktop, --lan, --theme.
+lists its options: the mind's endpoint, voice, --mouth, --desktop, --lan, --theme.
 EOF
       ;;
     *) die "no such command: $1 (holon help lists them)" ;;
@@ -663,7 +663,7 @@ doctor() {
     exec python3 "$ROOT/deck/holon_deck.py" --doctor "$@"
   fi
 
-  local title="holon doctor" missing="" tool engine=0 up=0 pre=0 host voice
+  local title="holon doctor" missing="" tool engine=0 up=0 pre=0 host voice mouth
   if [[ $FIX -eq 1 ]]; then title="holon doctor --fix"; fi
   echo ""
   echo "  $title — the deck on this machine"
@@ -744,6 +744,19 @@ doctor() {
            "look:  cd $BUILD && docker compose ps"
     else
       row - ears "none: a deck you type to"
+    fi
+  fi
+
+  mouth="$(env_of MOUTH_NAME "")"
+  mouth="${mouth#\"}"; mouth="${mouth%\"}"
+  if [[ $up -eq 1 ]]; then
+    if curl -fsS -m 5 "$BASE/mouth" 2>/dev/null | grep -q '"available": *true'; then
+      row ok mouth "${mouth:-speaking}"
+    elif [[ -n "$mouth" ]]; then
+      warn mouth "this deck was built with a mouth ($mouth), and it does not answer" \
+           "look:  cd $BUILD && docker compose ps"
+    else
+      row - mouth "none: replies are read, not heard (install with --mouth for a voice)"
     fi
   fi
 

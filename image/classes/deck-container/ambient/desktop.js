@@ -411,6 +411,8 @@
     const synth = window.speechSynthesis;
     const local = synth?.getVoices().find(v => v.localService && v.lang.startsWith(navigator.language.slice(0,2)));
     const reply = [...log.querySelectorAll(".turn:not(.you)")].pop();
+    // The deck's own voice when it has one; this system's otherwise.
+    if (reply && window.holon.say && window.holon.say(replySource.get(reply) || reply.innerText)) { work.close(); return; }
     if (!local || !reply) { read.textContent = "Local voice or reply unavailable"; return; }
     const line = new SpeechSynthesisUtterance(reply.innerText.slice(0,1200));
     line.voice = local;
