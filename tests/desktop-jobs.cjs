@@ -80,6 +80,36 @@ test('cancel aborts slow work and disconnect cannot transfer authority', async (
   next.dispatch({type:'holon_start',id:job,mode:'guide',content:'duplicate'});
   assert.equal(next.events.at(-1).type,'error');
 });
+test('no clock ends a turn: only its end, Stop or its window going away', async t => {
+  // Found on a live deck: a shell command that ran for 20 seconds held PRE's
+  // event loop, the page's heartbeats waited unread, and the turn was revoked
+  // with its work done and no reply. Long work is what a turn is for.
+  const real = Date.now, base = real();
+  let jump = 0;
+  Date.now = () => base + (real() - base) * 1000 + jump;    // a second is a quarter of an hour
+  t.after(() => { Date.now = real; });
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  let finish;
+  const job = id(), c = connect({routeAndRespond:() => new Promise(resolve => { finish = resolve; })});
+  c.dispatch({type:'holon_start',id:job,mode:'pre',content:'check the feeds'});
+  await tick();
+  jump = 20000;                                              // the process was held, and no heartbeat was read
+  await sleep(2200);                                         // then more than half an hour with no word from the page
+  assert.deepEqual(c.events.filter(e => e.type === 'holon_receipt').map(e => e.state),['running']);
+  assert.equal(c.events.some(e => e.type === 'done' || e.type === 'error'),false);
+  c.dispatch({type:'holon_heartbeat',job});                  // a page that still sends them is not refused
+  finish(); await tick();
+  assert.deepEqual(c.events.slice(-2).map(e => e.state || e.type),['done','done'],'it ends as an ordinary turn');
+  // Stop still stops, and a window that goes away still takes its job with it.
+  for (const leave of [d => d.dispatch({type:'cancel',job:d.job}), d => d.socket.emit('close')]) {
+    const d = connect({routeAndRespond:({signal}) => new Promise(resolve => signal.addEventListener('abort',resolve))});
+    d.job = id();
+    d.dispatch({type:'holon_start',id:d.job,mode:'pre',content:'long work'});
+    await tick();
+    leave(d);
+    assert.equal(d.events.find(e => e.type === 'holon_receipt' && e.state !== 'running').state,'revoked');
+  }
+});
 test('approval is single-use and pending steps are denied on disconnect', async () => {
   const results = [], job = id();
   const c = connect({routeAndRespond:async ({onConfirmRequest,signal}) => {

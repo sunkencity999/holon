@@ -307,7 +307,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                         "holon_camera_result" -> run.photoRequest?.takeIf { it.id == m["id"].str() }?.answer(m["image"].str())
                         "cancel" -> run.abort.fire()
                         "confirm" -> run.decide(m["id"].str() ?: return,m["approved"].bool() == true)
-                        "holon_heartbeat" -> run.last = System.nanoTime()
+                        "holon_heartbeat" -> {}      // older pages send it; nothing counts it now
                         "steer" -> {
                             val content = m["content"].str()?.trim().orEmpty()
                             if (content.isNotBlank() && !run.abort.on && run.mode != "guide") run.steers.add(content)
@@ -345,14 +345,11 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     send("holon_camera_closed")
                 }
             }
-            private val started = System.nanoTime()
-            @Volatile var last = started
             private val lease = object: java.util.TimerTask() {
                 override fun run() {
-                    val now = System.nanoTime()
-                    if (!platform.unlocked() || now-started > 900_000_000_000L ||
-                        (mode!="guide" && !platform.supervised()) ||
-                        (scoped && now-last > 15_000_000_000L && !platform.nativeControl())) abort.fire()
+                    // No clock ends a turn: long work is the point of one. A locked phone and a
+                    // turn nobody can supervise still do; so does Stop.
+                    if (!platform.unlocked() || (mode!="guide" && !platform.supervised())) abort.fire()
                 }
             }
             private fun emit(target: String, event: JsonObject) {

@@ -80,7 +80,6 @@ function attach(ws, session, api) {
     active = null;
     running.delete(job.session);
     job.camera?.close();
-    clearInterval(job.timer);
     for (const answer of job.pending.values()) answer(false);
     // However the job ended, the desktop is no longer being operated. PRE says
     // so itself after an ordinary reply; a stopped or failed job says it here.
@@ -103,12 +102,13 @@ function attach(ws, session, api) {
         typeof msg.content !== 'string' || !msg.content.trim()) {
       return send({type:'error', message:'Job refused. Check the session and current job.'});
     }
-    const job = active = {id, session:sid, mode, pending:new Map(), controller:new AbortController(),
-      heartbeat:Date.now(), steers:[], started:Date.now()};
+    const job = active = {id, session:sid, mode, pending:new Map(), controller:new AbortController(), steers:[]};
     running.set(sid, job);
-    job.timer = setInterval(() => {
-      if (Date.now() - job.heartbeat > 15000 || Date.now() - job.started > 15*60000) revoke();
-    }, 1000);
+    // No clock ends a job. Long work is the point of a turn, and a deadline or
+    // a missed heartbeat used to cut it off with the work done and no reply (a
+    // shell command that held this process for 20 seconds was enough). A job
+    // ends when it is finished, when the person stops it, or when its window
+    // goes away. The page still sends heartbeats, for engines that count them.
     const signal = job.controller.signal;
     signal.holon = {mode, steers:job.steers, preview:msg.preview === true};
     const emit = event => {
@@ -175,7 +175,6 @@ function attach(ws, session, api) {
       return msg.type.startsWith('holon_');
     }
     if (msg.job !== active.id) return true;
-    if (msg.type === 'holon_heartbeat') active.heartbeat = Date.now();
     if (msg.type === 'holon_camera_result') active.camera?.answer(msg);
     if (msg.type === 'cancel') revoke();
     if (msg.type === 'confirm') active.pending.get(msg.id)?.(msg.approved);
