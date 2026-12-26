@@ -5,7 +5,10 @@ const dns=require('node:dns'),https=require('node:https');
 const siphon=()=>require('stealth-siphon');
 const domain=/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
 function pageURL(raw){
-  if(typeof raw!=='string'||raw.length>512||!/^https:\/\/[a-z0-9.-]+(?:\/[^?#\s\\]*)?$/i.test(raw))throw Error();
+  // A site's own feed may name any public HTTPS page. A feed's query string is
+  // part of its address (Squarespace sites serve rss only at ?format=rss), so
+  // a feed address may carry one; a page address may not.
+  if(typeof raw!=='string'||raw.length>512||!/^https:\/\/[a-z0-9.-]+(?:[/?][^?#\s\\]*)?(?:\?[^?#\s\\]*)?$/i.test(raw))throw Error();
   const u=new URL(raw);
   if(!domain.test(u.hostname)||/\.(?:local|internal|localhost|lan|home|arpa)$/i.test(u.hostname))throw Error();
   return u.href;
@@ -48,7 +51,11 @@ function allowed(text,url){
       applies=applies||['*','holon'].includes(value.toLowerCase());rules=false;
     }else if(['allow','disallow'].includes(key)){
       rules=true;
-      if(applies&&key==='disallow'&&value&&path.startsWith(decodeURIComponent(value.split('*')[0].replace(/\$$/,''))))return false;
+      // Robots rules are globs, not prefixes: '*' matches any run of characters.
+      if(applies&&key==='disallow'&&value){
+        const pattern=decodeURIComponent(value).replace(/[.+?^${}()|[\]\\]/g,'\\$&').replace(/\*/g,'.*');
+        if(new RegExp('^'+pattern+'$').test(path))return false;
+      }
     }
   }
   return true;

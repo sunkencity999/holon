@@ -68,7 +68,7 @@ function socialWorkspace(ui) {
     if(/^(?:rss|yt):/i.test(v))v=v.slice(0,v.indexOf(":")).toLowerCase()+v.slice(v.indexOf(":"));
     else v=v.toLowerCase();
     if(v==="hacker news"||v==="hackernews")v="hn";
-    if(!/^(?:hn|#[a-z0-9_]{1,50}|@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}|yt:UC[\w-]{22}|rss:https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,63}(?:\/[^?#\s\\]*)?)$/i.test(v)||v.length>560)
+    if(!/^(?:hn|#[a-z0-9_]{1,50}|@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}|yt:UC[\w-]{22}|rss:https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,63}(?:[^?#\s\\]*(?:\?[^?#\s\\]*)?)?)$/i.test(v)||v.length>560)
       throw Error("Use @handle.domain, a #tag, hn, yt: with a channel ID, or rss: with a feed’s HTTPS address.");
     return v;
   }
