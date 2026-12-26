@@ -198,7 +198,7 @@
   const front=frontPage({doc:()=>state,space,change,call,show,here,begin,page,btn,primary,row,heading,label,noteLine,panel,stamp,cut,
     choice,checked,field,uid,tile,notice,fillDraft,capture,lastReply,social,allowed:()=>allowed(),api});
   function releasePreview(){
-    if(api.closeMedia)api.closeMedia();
+    if(api.closeMedia)api.closeMedia(page);      // the front page's viewer; a video in the conversation is not this page's
     page.querySelectorAll("[data-preview]").forEach(node=>{
       if(node.pause)node.pause();
       URL.revokeObjectURL(node.dataset.preview);

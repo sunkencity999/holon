@@ -215,7 +215,7 @@
       }
       const back = () => { if (wide) resize(); else close(true); return true; };
       screen.oncancel = e => { e.preventDefault(); back(); };
-      active = {close,back};
+      active = {close,back,unit};
       unit.hidden = true;
       unit.after(screen);
       screen.setAttribute("open","");
@@ -345,7 +345,8 @@
     }
     return items.length ? monitor(items).unit : null;
   };
-  api.closeMedia = () => { if (active) active.close(); };
+  // Closes a player that is open inside one part of the page, and no other.
+  api.closeMedia = within => { if (active && within && within.contains(active.unit)) active.close(); };
   api.closers.unshift(()=>active ? active.back() : false);
   window.addEventListener("pagehide",off);
   document.addEventListener("visibilitychange",()=>{if (document.hidden) off();});
