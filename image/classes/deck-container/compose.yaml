@@ -92,6 +92,8 @@ services:
       HOLON_STT_NAME: "${VOICE_NAME:-}"
       # The look the dashboard wears until someone chooses one in the page.
       HOLON_THEME: "${HOLON_THEME:-yako}"
+      # A deck nobody has set up opens on its guide once. 0: never by itself (a kiosk).
+      HOLON_WELCOME: "${HOLON_WELCOME:-1}"
     command: ["python3", "/opt/ambient/server.py"]
 
   voice:

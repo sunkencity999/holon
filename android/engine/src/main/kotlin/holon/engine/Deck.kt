@@ -146,7 +146,7 @@ class Deck(private val engine: Engine) : Site {
         val nonce = nonce()
         fun mobile(name: String) = requireNotNull(Deck::class.java.classLoader?.getResourceAsStream("holon/mobile.$name")).bufferedReader().use { it.readText() }
         val html = fill(template, mapOf(
-            "/*HOLON_STUDIO_JS*/" to listOf("instruments.js","social.js","studio.js","media.js").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
+            "/*HOLON_STUDIO_JS*/" to listOf("instruments.js","social.js","front.js","studio.js","media.js").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
             "/*HOLON_STUDIO_CSS*/" to listOf("palettes.css","studio.css","media.css").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
             "/*HOLON_DESKTOP_JS*/" to mobile("js"), "/*HOLON_DESKTOP_CSS*/" to mobile("css"), "/*HOLON_CONFIG*/null" to config.forScript(), "/*HOLON_THEME_CSS*/" to css, "/*HOLON_THEME_JS*/" to script, "__NONCE__" to nonce))
         val frames = if (player) "https://www.youtube-nocookie.com/embed/" else "'none'"

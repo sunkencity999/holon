@@ -21,6 +21,13 @@ function handle(msg, session, send, api) {
         ()=>reply({error:'Public feed unavailable.'})).finally(()=>feeds--);
       return true;
     }
+    if (msg.action === 'page') {
+      if(feeds>=4)throw Error();
+      feeds++;
+      require('./holon-public.cjs').keep(msg.url,AbortSignal.timeout(8000)).then(page=>reply({page}),
+        ()=>reply({error:'That page could not be read. It may need a sign-in, scripts or a redirect.'})).finally(()=>feeds--);
+      return true;
+    }
     if (msg.action === 'heartbeat') {
       reply({heartbeat:require('./holon-heartbeat.cjs').handle(msg)});return true;
     }

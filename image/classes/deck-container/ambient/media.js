@@ -335,6 +335,17 @@
     deliver(b);
   };
   const off = () => { generation++; if (active) active.close(); };
+  // A viewer for links the deck itself chose to show outside the conversation
+  // (the front page). The same rules: a known shape, and nothing loads before a tap.
+  api.viewer = list => {
+    const items = [], seen = new Set();
+    for (const entry of (list || []).slice(0,12)) {
+      const item = source(entry.url, entry.label);
+      if (item && !seen.has(item.src)) { seen.add(item.src); items.push(item); }
+    }
+    return items.length ? monitor(items).unit : null;
+  };
+  api.closeMedia = () => { if (active) active.close(); };
   api.closers.unshift(()=>active ? active.back() : false);
   window.addEventListener("pagehide",off);
   document.addEventListener("visibilitychange",()=>{if (document.hidden) off();});

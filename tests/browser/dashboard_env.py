@@ -17,6 +17,9 @@ os.environ.update(AMBIENT_PRE_PORT=str(pre.port), AMBIENT_HARNESS=f"http://127.0
                   HOLON_TOKEN_FILE="/nonexistent", HOLON_IDENTITY_FILE="/nonexistent",
                   HOLON_STT_URL=ears.url, HOLON_STT_NAME="whisper.cpp · fake",
                   HOLON_SETTINGS_FILE=os.path.join(state, "settings.json"))
+# The first-run guide opens by itself on a deck nobody has set up. The checks that are not about it
+# run on a deck that was told not to; HOLON_DASH_WELCOME=1 gives the one that is.
+os.environ["HOLON_WELCOME"] = "1" if os.environ.get("HOLON_DASH_WELCOME") == "1" else "0"
 os.environ.pop("HOLON_THEME", None)             # a deck nobody dressed: it starts in the look it ships
 if os.environ.get("HOLON_DASH_THEME"):          # or the whole run in the look that was asked for
     os.environ["HOLON_THEME"] = os.environ["HOLON_DASH_THEME"]

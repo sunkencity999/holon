@@ -45,22 +45,77 @@ function socialWorkspace(ui) {
     }
     open({section:"Compose",post:seed});
   }
+  const known=/^https:\/\/(?:bsky\.app\/profile\/[a-z0-9.-]+\/post\/[\w-]+|mastodon\.social\/web\/statuses\/\d+|news\.ycombinator\.com\/item\?id=\d+|www\.youtube\.com\/watch\?v=[\w-]{11})$/i;
+  const LIMIT=8;
+  // A link this deck will show. The services it reads have one shape each. A
+  // site's own feed may name any public HTTPS page, and nothing else.
+  function safe(p){
+    if(!p||typeof p.url!=="string"||p.url.length>512)return false;
+    if(known.test(p.url))return true;
+    if(String(p.source).indexOf("rss:")!==0||/[\s<>"'`\\]/.test(p.url))return false;
+    try{
+      const u=new URL(p.url);
+      return u.protocol==="https:"&&!u.username&&!u.password&&!u.port&&/^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/.test(u.hostname);
+    }catch(e){return false;}
+  }
+  const video=p=>/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(p.url);
+  // What a person typed, as the name of a source. A pasted feed or channel address is understood.
+  function named(raw){
+    let v=raw.trim();
+    const channel=/^https:\/\/(?:www\.)?youtube\.com\/channel\/(UC[\w-]{22})\/?$/i.exec(v);
+    if(channel)v="yt:"+channel[1];
+    else if(/^https:\/\//i.test(v))v="rss:"+v;
+    if(/^(?:rss|yt):/i.test(v))v=v.slice(0,v.indexOf(":")).toLowerCase()+v.slice(v.indexOf(":"));
+    else v=v.toLowerCase();
+    if(v==="hacker news"||v==="hackernews")v="hn";
+    if(!/^(?:hn|#[a-z0-9_]{1,50}|@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}|yt:UC[\w-]{22}|rss:https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,63}(?:\/[^?#\s\\]*)?)$/i.test(v)||v.length>560)
+      throw Error("Use @handle.domain, a #tag, hn, yt: with a channel ID, or rss: with a feed’s HTTPS address.");
+    return v;
+  }
+  async function follow(value){
+    const list=sources();
+    if(list.includes(value))throw Error("Already following "+value+".");
+    if(list.length>=LIMIT)throw Error("A space follows up to "+LIMIT+" sources.");
+    await write(d=>{d.sources=list.concat(value);});
+  }
+  // The posts this space may show: a link this deck will show, once each.
+  function posts(){
+    const seen=new Set();
+    return (data().items||[]).filter(p=>safe(p)&&!seen.has(p.url)&&seen.add(p.url));
+  }
+  // One read of every source in this space. Returns the sources that did not
+  // answer, or null when the person has moved on. Only a person's own action,
+  // or the hourly refresh they switched on for Home, reaches this.
+  async function pull(token){
+    const list=sources(),items=data().items||[];
+    const results=[];
+    // The engine reads four at a time.
+    for(let i=0;i<list.length;i+=4){
+      results.push.apply(results,await Promise.all(list.slice(i,i+4).map(source=>call("feed",{source}).then(r=>{
+        if(!Array.isArray(r.posts))throw Error();
+        return r.posts.map(p=>Object.assign({},p,{source}));
+      }).catch(()=>null))));
+      if(!here(token))return null;
+    }
+    const failed=list.filter((v,i)=>!results[i]);
+    const next=items.filter(p=>failed.includes(p.source));
+    results.forEach(found=>{if(found)next.push(...found);});
+    next.sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0));
+    if(failed.length!==list.length)await write(d=>{d.items=next;d.fetched=Date.now();});
+    return here(token)?failed:null;
+  }
   function feed(token){
     const list=sources(),items=data().items||[];
     const controls=el("details","studio-card");
     controls.open=!list.length;
-    controls.append(el("summary","",list.length?"Sources · "+list.length+" of 4":"Choose your first source"));
-    controls.append(noteLine("Follow a Bluesky handle or a public Mastodon tag on mastodon.social. Only Refresh contacts these services. No sign-in or background polling."));
-    const key=field(controls,"Handle or tag","",0,128);
-    key.placeholder="@bsky.app or #opensource";key.autocapitalize="none";key.spellcheck=false;
+    controls.append(el("summary","",list.length?"Sources · "+list.length+" of "+LIMIT:"Choose your first source"));
+    controls.append(noteLine("Follow a Bluesky handle, a public Mastodon tag on mastodon.social, Hacker News (hn), a YouTube channel (yt: and its channel ID) or a site’s own feed (rss: and its HTTPS address). Nothing is read until you refresh, here or on Home. No sign-in."));
+    const key=field(controls,"Handle, tag, channel or feed","",0,560);
+    key.placeholder="@bsky.app, #opensource, hn or rss:https://…";key.autocapitalize="none";key.spellcheck=false;
     const picks=row();
-    ["@bsky.app","#opensource","#photography","#linux"].forEach(v=>picks.append(btn(v,()=>{key.value=v;key.focus();})));
+    ["@bsky.app","#opensource","#photography","#linux","hn"].forEach(v=>picks.append(btn(v,()=>{key.value=v;key.focus();})));
     controls.append(picks,row(primary("Add source",async()=>{
-      const value=key.value.trim().toLowerCase();
-      if(!/^(?:#[a-z0-9_]{1,50}|@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})$/.test(value))
-        throw Error("Use a full @handle.domain or a #tag with letters, numbers or underscores.");
-      if(list.includes(value)||list.length>=4)throw Error("Choose up to four distinct sources.");
-      await write(d=>{d.sources=list.concat(value);});
+      await follow(named(key.value));
       if(here(token))open();
     })));
     list.forEach(value=>controls.append(row(btn("Remove "+value,async()=>{
@@ -80,18 +135,9 @@ function socialWorkspace(ui) {
     }
     const refresh=primary("Refresh feed",async()=>{
       refresh.disabled=true;notice("Reading public posts…");
-      const results=await Promise.all(list.map(source=>call("feed",{source}).then(r=>{
-        if(!Array.isArray(r.posts))throw Error();
-        return r.posts.map(p=>Object.assign({},p,{source}));
-      }).catch(()=>null)));
-      if(!here(token))return;
+      const failed=await pull(token);
+      if(!failed)return;
       refresh.disabled=false;
-      const failed=list.filter((v,i)=>!results[i]);
-      const next=items.filter(p=>failed.includes(p.source));
-      results.forEach(posts=>{if(posts)next.push(...posts);});
-      next.sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0));
-      if(failed.length!==list.length)await write(d=>{d.items=next;d.fetched=Date.now();});
-      if(!here(token))return;
       open();
       if(failed.length)notice("Unavailable · "+failed.join(", ")+". Kept any previously loaded posts from those sources.",true);
     });
@@ -104,7 +150,7 @@ function socialWorkspace(ui) {
       stream.textContent="";
       const seen=new Set(),term=filter.value.trim().toLowerCase();
       items.forEach(p=>{
-        if(seen.has(p.url)||!/^https:\/\/(?:bsky\.app\/profile\/[a-z0-9.-]+\/post\/[\w-]+|mastodon\.social\/web\/statuses\/\d+)$/i.test(p.url)||
+        if(seen.has(p.url)||!safe(p)||
            ![p.by,p.text,p.source].join(" ").toLowerCase().includes(term))return;
         seen.add(p.url);
         const card=panel(p.by,p.text);
@@ -278,5 +324,5 @@ function socialWorkspace(ui) {
     else if(section==="Queue")outbox(token,item.id);
     else feed(token);
   }
-  return {render,compose};
+  return {render,compose,pull,posts,link,write,sources,queue,follow,video,LIMIT,fetched:()=>data().fetched||0,auto:()=>!!data().auto};
 }

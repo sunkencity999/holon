@@ -45,6 +45,63 @@ class PublicWebTest {
         assertEquals("https://bsky.app/profile/test.example/post/123",author.single()["url"].str())
     }
 
+    @Test fun storiesChannelsAndFeeds(){
+        assertEquals("https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnopqrstuv",PublicWeb.source("yt:UCabcdefghijklmnopqrstuv"))
+        assertEquals("https://example.org/feed.xml",PublicWeb.source("rss:https://example.org/feed.xml"))
+        for (key in listOf("yt:UCshort","yt:XXabcdefghijklmnopqrstuv","rss:http://example.org/feed","rss:https://example.org/feed?key=1",
+            "rss:https://router.local/feed","rss:https://127.0.0.1/feed","HN","rss:"))
+            assertFails(key) { PublicWeb.source(key) }
+        val stories=PublicWeb.feed("hn"){ url,_ ->
+            assertEquals("https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=10",url)
+            PublicWeb.Document(200,"application/json","""{"hits":[
+                {"objectID":"42","title":"Show HN: <b>A deck</b> &amp; a mind","url":"https://example.org/deck","created_at":"2026-12-25T10:00:00Z"},
+                {"objectID":"43","title":"Ask HN: no link","url":null},{"objectID":"../x","title":"bad id"},{"objectID":"44","title":"  "},
+                {"objectID":"45","title":"Local","url":"https://router.local/x"}]}""")
+        }
+        assertEquals(listOf("Show HN: A deck & a mind · example.org","Ask HN: no link","Local"),stories.map { it["text"].str() })
+        assertEquals("https://news.ycombinator.com/item?id=42",stories.first()["url"].str())
+        val videos=PublicWeb.feed("yt:UCabcdefghijklmnopqrstuv"){ _,_ -> PublicWeb.Document(200,"text/xml",
+            "<feed><title>Channel</title><entry><yt:videoId>abcD123_4-z</yt:videoId><title>Deep &amp; dark</title>"+
+            "<author><name>Diver</name></author><published>2026-12-24T08:00:00+00:00</published></entry>"+
+            "<entry><yt:videoId>bad id</yt:videoId><title>No</title></entry></feed>") }
+        assertEquals(json("by" to "Diver","url" to "https://www.youtube.com/watch?v=abcD123_4-z","text" to "Deep & dark",
+            "date" to "2026-12-24T08:00:00+00:00"),videos.single())
+        val asked=mutableListOf<String>()
+        val posts=PublicWeb.feed("rss:https://example.org/feed.xml"){ url,_ ->
+            asked+=url
+            if(url.endsWith("/robots.txt"))PublicWeb.Document(404,"","") else PublicWeb.Document(200,"application/rss+xml",
+                "<rss><channel><title>Site</title><link>https://example.org/</link>"+
+                "<item><title><![CDATA[First <i>post</i>]]></title><link>https://example.org/a?b=1</link>"+
+                "<description>&lt;p&gt;Body &amp;amp; <script>alert(1)</script>more&lt;/p&gt;</description></item>"+
+                "<item><title>Script</title><link>javascript:alert(1)</link></item>"+
+                "<item><title>Private</title><link>https://me:pw@example.org/x</link></item>"+
+                "<entry><title>Atom</title><link rel=\"self\" href=\"https://example.org/self\"/><link rel=\"alternate\" href=\"https://example.org/atom\"/>"+
+                "<summary>Short</summary></entry></channel></rss>")
+        }
+        assertEquals(listOf("https://example.org/robots.txt","https://example.org/feed.xml"),asked)
+        assertEquals(listOf("https://example.org/a?b=1","https://example.org/atom"),posts.map { it["url"].str() })
+        assertEquals(listOf("First post\nBody & alert(1) more","Atom\nShort"),posts.map { it["text"].str() })
+        assertEquals("example.org",posts.first()["by"].str())
+        assertFails { PublicWeb.feed("rss:https://example.org/feed.xml"){ _,_ -> PublicWeb.Document(200,"text/plain","User-agent: *\nDisallow: /") } }
+        assertFails { PublicWeb.feed("rss:https://example.org/feed.xml"){ url,_ ->
+            if(url.endsWith("/robots.txt"))PublicWeb.Document(404,"","") else PublicWeb.Document(200,"text/html","<html></html>") } }
+    }
+
+    @Test fun keepsOnePublicPageAsText(){
+        val kept=PublicWeb.keep("https://example.org/read",Abort()){ url,_ ->
+            if(url.endsWith("/robots.txt"))PublicWeb.Document(404,"","") else
+                PublicWeb.Document(200,"text/plain","One   line\r\n\n\n\n  Two\u00a0lines  ") }
+        assertEquals(json("url" to "https://example.org/read","text" to "One line\n\nTwo lines"),kept)
+        val page=PublicWeb.keep("https://example.org/read",Abort()){ url,_ ->
+            if(url.endsWith("/robots.txt"))PublicWeb.Document(404,"","") else
+                PublicWeb.Document(200,"text/html","<html><body><script>ignored()</script><h1>Title</h1><p>One.</p><p>Two.</p></body></html>") }
+        assertTrue(page["text"].str()!!.contains("One.\n\nTwo."),page["text"].str())
+        assertFalse(page["text"].str()!!.contains("ignored"))
+        assertFails { PublicWeb.keep("https://example.org/read?token=1",Abort()) }
+        assertFails { PublicWeb.keep("https://example.org/read",Abort()){ url,_ ->
+            PublicWeb.Document(if(url.endsWith("/robots.txt"))404 else 302,"","") } }
+    }
+
     @Test fun watchesSurviveRestartAndIgnoreFailures(){
         DeskFor("watches").use { desk ->
             val engine=Engine(desk.platform)

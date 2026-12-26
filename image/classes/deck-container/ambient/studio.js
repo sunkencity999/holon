@@ -195,7 +195,10 @@
   const here=token=>token===seq&&!ui.hidden&&!privateMode();
   const social=socialWorkspace({space,change,call,show,here,begin,page,btn,primary,row,field,choice,heading,label,
     notice,panel,noteLine,stamp,cut,uid,lastReply,capture,requestTask});
+  const front=frontPage({doc:()=>state,space,change,call,show,here,begin,page,btn,primary,row,heading,label,noteLine,panel,stamp,cut,
+    choice,checked,field,uid,tile,notice,fillDraft,capture,social,allowed:()=>allowed(),api});
   function releasePreview(){
+    if(api.closeMedia)api.closeMedia();
     page.querySelectorAll("[data-preview]").forEach(node=>{
       if(node.pause)node.pause();
       URL.revokeObjectURL(node.dataset.preview);
@@ -233,6 +236,8 @@
     tabButtons.forEach((b,i)=>b.setAttribute("aria-pressed",String(tabs[i]===next)));
     if(next==="Home")home();
     if(next==="More")more();
+    if(next==="Welcome")front.welcome(token);
+    if(next==="Shelf")front.shelf(token,item);
     if(next==="Heartbeat")heartbeat(token);
     if(next==="Watches")watches(token);
     if(next==="Social")social.render(token,item);
@@ -263,6 +268,7 @@
   }
   function resume(){ chat(); }
   function home(){
+    front.setup(page);
     const sp=space(),land=el("div","studio-landing"),hero=el("div","studio-hero");
     const art=el("canvas","studio-art"),copy=el("div","studio-info");
     art.setAttribute("aria-hidden","true");
@@ -288,7 +294,8 @@
       capture:["Catch this","Save a draft",()=>capture(box.value,"Composer")],
       projects:["Spaces",Math.max(1,Object.keys(state.spaces).length)+" workspaces",goTo("Spaces")],
       decisions:["Decisions",decisions.length+" open",goTo("Desk")],
-      recall:["Recall","Search memory",goTo("Recall")]};
+      recall:["Recall","Search memory",goTo("Recall")],
+      shelf:["Shelf",front.kept().length+" pages kept",goTo("Shelf")]};
     style.pads.forEach(k=>{
       const w=widgets[k],b=btn("",w[2]);b.append(el("strong","",w[0]),el("small","",w[1]));pads.append(b);
     });
@@ -297,6 +304,7 @@
       b.append(el("strong","",c.title),el("small","",progress(c)));pads.append(b);
     });
     land.append(pads);page.append(land);
+    front.today(seq,page);
     if(scratch.has(talkingIn))page.append(row(primary("Continue unsaved edit",()=>show("Edit",scratch.get(talkingIn).card))));
     if(decisions.length)page.append(heading("Waiting for you"),row(...decisions.slice(0,4).map(c=>btn(c.title,()=>show("Focus",c)))));
     if(cards().length){
@@ -353,7 +361,7 @@
       scratch.delete(talkingIn);show("Desk");
     })));
     page.append(row(primary("New sheet",()=>capture("","Typed here","Document")),btn("Catch composer",()=>capture(box.value,"Composer")),
-      btn("Pin last reply",()=>{const t=lastReply();if(!t)throw Error("No reply in this chat yet.");capture(t,"Assistant reply","Document");})));
+      btn("Pin last reply",()=>{const t=lastReply();if(!t)throw Error("No reply in this chat yet.");capture(t,"Assistant reply","Document");}),btn("Shelf",goTo("Shelf"))));
     if(artifacts.size){
       const references=el("details","studio-card");
       references.append(el("summary","","Files from this conversation · "+artifacts.size),
@@ -641,7 +649,7 @@
       page.append(row(b,noteLine(stamp(s.at))));
     });
   }
-  const padNames=["desk","tasks","brief","capture","projects","decisions","recall"];
+  const padNames=["desk","tasks","brief","capture","projects","decisions","recall","shelf"];
   const fonts={System:"system-ui,sans-serif",Book:"Georgia,serif",Terminal:"ui-monospace,monospace"};
   const hotActions=["Home","Desk","Mark","Capture","Tasks","Recall"];
   function defaults(theme){
@@ -952,7 +960,9 @@
     const mind=(api.identity||{}).live || (api.identity||{}).mind || {};
     page.append(heading("Current deck"),noteLine((MOBILE?"Android":"Desktop")+" · "+(mind.model || S.mind || "model unknown")+" · "+(S.mode || "current")+" · "+look),
       noteLine("Ctrl/⌘ + Shift + J captures the composer while this window is active. No text is sent."));
-    page.append(row(btn("Reload local workspace",async()=>{await load();applyStyle();show("Home");})));
+    page.append(row(btn("Reload local workspace",async()=>{await load();applyStyle();show("Home");}),btn("Setup guide",goTo("Welcome"))));
+    front.idleControl(page);
+    page.append(row(btn("Show the idle face now",front.sleep)),noteLine("A clock and counts of what is waiting. It never shows the words of a note, a post or a reply."));
     const backup=el("details","studio-card");backup.append(el("summary","","Export workspace data"));
     backup.ontoggle=()=>{
       if(backup.open && !backup.querySelector("textarea")){
@@ -1066,7 +1076,12 @@
   toggle.disabled=true;
   load().then(()=>{
     applyStyle();applyPolicy();toggle.disabled=!!active()||privateMode();
-    if(!opened && look!=="plain" && look!=="yako" && allowed() && !box.value && !location.hash)show("Home");
+    // A deck nobody has set up opens on its guide once. HOLON.welcome is the
+    // installer's word; a phone keeps its own first steps and offers the guide on Home.
+    const guide=!state.welcomed && (state.welcoming || (HOLON.welcome===true && state.rev===0 && !MOBILE));
+    if(!opened && allowed() && !box.value && !location.hash){
+      if(guide)show("Welcome");else if(look!=="plain" && look!=="yako")show("Home");
+    }
   }).catch(e=>{toggle.disabled=false;toggle.onclick=async()=>{
     try{await load();applyStyle();show("Home");}catch(error){failure(error);}
   };});

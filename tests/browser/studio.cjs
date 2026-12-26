@@ -340,6 +340,7 @@ const mobile=process.env.HOLON_ENGINE;
     assert.equal((await get()).styles.riso.font,'Book');
     assert.deepEqual(errors,[]);
     console.log('All looks at 320–1360px, origin, revisions, notes, versions, checkpoints, style rejection and space recovery passed');
+    await require('./front.cjs')(browser,base,mobile);
   }finally{
     if(mind)mind.close();
     if(browser)await browser.close();

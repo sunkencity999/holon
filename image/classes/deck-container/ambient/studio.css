@@ -182,3 +182,41 @@ body.studio-open #yk .yk-comm .yk-head {display:none}
 #studio .social-over {color:var(--ask)}
 #studio .social-preview :is(img,video) {display:block;max-width:100%;max-height:38vh;border-radius:.5rem}
 #studio input[type=file] {overflow:hidden}
+
+/* Front page, first-run guide and idle face. */
+#studio .front {border-bottom:1px solid var(--line);padding-bottom:1.1rem;margin-bottom:1.1rem;min-width:0}
+#studio .front-head h3 {margin:.2rem 0 .1rem;font-size:1.3em}
+#studio .front-status {color:var(--dim);margin:.2rem 0 .5rem}
+#studio .front-lead {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:.5rem}
+#studio .front-lead>.studio-row,#studio .front-lead>.studio-note {grid-column:1/-1;margin:0}
+#studio button.front-item {display:flex;flex-direction:column;align-items:flex-start;gap:.3rem;text-align:left;width:100%;
+  padding:.8rem .9rem;border-left:3px solid var(--accent);font:400 .95rem/1.45 var(--read-face,system-ui,sans-serif);white-space:normal}
+#studio button.front-item:hover {color:var(--ink)}
+#studio .front-read {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:0 1.1rem}
+#studio .front-read>:not(.front-post) {grid-column:1/-1}
+#studio .front-post p {max-height:9.5rem}
+#studio .front-post a {font-size:.9rem;padding:.4rem 0;margin-right:.4rem}
+#studio .front-read .studio-check {margin:0}
+#studio .front-setup,#studio .front-step {background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--accent);
+  border-radius:.3rem .65rem .65rem .3rem;padding:clamp(.8rem,3vw,1.3rem);margin:.9rem 0}
+#studio .front-step p {max-height:none}
+#studio .front-swatch {display:inline-block;width:.8rem;height:.8rem;border-radius:50%;border:2px solid var(--line);margin-right:.45rem;vertical-align:-.08rem}
+#idleface {position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.4rem;
+  background:var(--bg,#05060c);color:var(--ink,#e8e6e1);text-align:center;padding:1.5rem;cursor:none;user-select:none;
+  font-family:var(--read-face,system-ui,sans-serif);text-transform:none;letter-spacing:normal}
+#idleface[hidden] {display:none}
+#idleface .idle-ring {position:relative;width:min(34vmin,15rem);height:min(34vmin,15rem);margin-bottom:1.2rem;color:var(--accent,#d4a373)}
+#idleface .idle-ring i {position:absolute;inset:0;border-radius:50%;border:2px solid transparent;border-top-color:currentColor;
+  border-right-color:currentColor;opacity:.85;animation:idle-turn 28s linear infinite}
+#idleface .idle-ring i:nth-child(2) {inset:14%;border-width:1px;opacity:.55;animation-duration:19s;animation-direction:reverse}
+#idleface .idle-ring i:nth-child(3) {inset:31%;border:0;background:radial-gradient(circle,currentColor 0 18%,transparent 20%);
+  opacity:.9;animation:idle-breathe 6s ease-in-out infinite}
+#idleface .idle-clock {font:300 clamp(3rem,15vmin,8.5rem)/1 var(--read-face,system-ui,sans-serif);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+#idleface p {margin:0}
+#idleface .idle-date {color:var(--dim,#8a8f98);font-size:clamp(.95rem,2.6vmin,1.35rem)}
+#idleface .idle-line {margin-top:1.1rem;color:var(--accent,#d4a373);font-size:clamp(.95rem,2.6vmin,1.3rem);min-height:1.5em;overflow-wrap:anywhere}
+#idleface .idle-hint {position:absolute;bottom:1.2rem;left:0;right:0;color:var(--dim,#8a8f98);font:400 .78rem/1.4 system-ui,sans-serif;opacity:.7}
+@keyframes idle-turn {to {transform:rotate(360deg)}}
+@keyframes idle-breathe {50% {transform:scale(.82);opacity:.45}}
+@media(max-height:420px){#idleface .idle-ring {display:none}}#studio .front-watch {margin-bottom:.4rem}
+#studio .front-watch .crt {max-width:34rem}

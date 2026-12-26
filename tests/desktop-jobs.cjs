@@ -500,6 +500,54 @@ test('Public reads stay on fixed feed routes or explicit public pages',async()=>
   await assert.rejects(publicWeb.page(url,null,async u=>({code:u===url?302:404,body:''})));
   assert.equal(await publicWeb.page(url,null,async u=>({code:u===url?200:404,mime:'text/plain',body:'plain'})),'plain');
 });
+test('Stories, channels and feeds arrive as text with links a person may open',async()=>{
+  assert.equal(publicWeb.source('hn'),'https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=10');
+  assert.equal(publicWeb.source('yt:UCabcdefghijklmnopqrstuv'),'https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnopqrstuv');
+  assert.equal(publicWeb.source('rss:https://example.org/feed.xml'),'https://example.org/feed.xml');
+  for(const bad of ['yt:UCshort','yt:XXabcdefghijklmnopqrstuv','rss:http://example.org/feed','rss:https://example.org/feed?key=1',
+    'rss:https://router.local/feed','rss:https://127.0.0.1/feed','HN','rss:'])assert.throws(()=>publicWeb.source(bad),bad);
+  const stories=await publicWeb.feed('hn',async()=>({code:200,mime:'application/json',body:JSON.stringify({hits:[
+    {objectID:'42',title:'Show HN: <b>A deck</b> &amp; a mind',url:'https://example.org/deck',created_at:'2026-12-25T10:00:00Z'},
+    {objectID:'43',title:'Ask HN: no link',url:null},{objectID:'../x',title:'bad id'},{objectID:'44',title:'  '},
+    {objectID:'45',title:'Local',url:'https://router.local/x'}]})}));
+  assert.deepEqual(stories.map(s=>[s.url,s.text]),[
+    ['https://news.ycombinator.com/item?id=42','Show HN: A deck & a mind · example.org'],
+    ['https://news.ycombinator.com/item?id=43','Ask HN: no link'],
+    ['https://news.ycombinator.com/item?id=45','Local']]);
+  const videos=await publicWeb.feed('yt:UCabcdefghijklmnopqrstuv',async url=>{
+    assert.equal(url,'https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnopqrstuv');
+    return {code:200,mime:'text/xml',body:'<feed><title>Channel</title><entry><yt:videoId>abcD123_4-z</yt:videoId><title>Deep &amp; dark</title>'+
+      '<author><name>Diver</name></author><published>2026-12-24T08:00:00+00:00</published></entry>'+
+      '<entry><yt:videoId>bad id</yt:videoId><title>No</title></entry></feed>'};
+  });
+  assert.deepEqual(videos,[{by:'Diver',url:'https://www.youtube.com/watch?v=abcD123_4-z',text:'Deep & dark',date:'2026-12-24T08:00:00+00:00'}]);
+  const asked=[];
+  const feed=async url=>{
+    asked.push(url);
+    if(url.endsWith('/robots.txt'))return {code:404,body:''};
+    return {code:200,mime:'application/rss+xml',body:'<rss><channel><title>Site</title><link>https://example.org/</link>'+
+      '<item><title><![CDATA[First <i>post</i>]]></title><link>https://example.org/a?b=1</link>'+
+      '<description>&lt;p&gt;Body &amp;amp; <script>alert(1)</script>more&lt;/p&gt;</description><pubDate>Thu, 24 Dec 2026 08:00:00 GMT</pubDate></item>'+
+      '<item><title>Script</title><link>javascript:alert(1)</link></item>'+
+      '<item><title>Private</title><link>https://me:pw@example.org/x</link></item>'+
+      '<entry><title>Atom</title><link rel="self" href="https://example.org/self"/><link rel="alternate" href="https://example.org/atom"/>'+
+      '<summary>Short</summary><updated>2026-12-23T08:00:00Z</updated></entry></channel></rss>'};
+  };
+  const posts=await publicWeb.feed('rss:https://example.org/feed.xml',feed);
+  assert.deepEqual(asked,['https://example.org/robots.txt','https://example.org/feed.xml']);
+  assert.deepEqual(posts.map(p=>[p.by,p.url,p.text]),[
+    ['example.org','https://example.org/a?b=1','First post\nBody & alert(1) more'],
+    ['example.org','https://example.org/atom','Atom\nShort']]);
+  await assert.rejects(publicWeb.feed('rss:https://example.org/feed.xml',async url=>
+    url.endsWith('/robots.txt')?{code:200,body:'User-agent: *\nDisallow: /'}:assert.fail('read a feed its site closed')));
+  await assert.rejects(publicWeb.feed('rss:https://example.org/feed.xml',async url=>
+    url.endsWith('/robots.txt')?{code:404,body:''}:{code:200,mime:'text/html',body:'<html></html>'}));
+  const kept=await publicWeb.keep('https://example.org/read',null,async u=>u.endsWith('/robots.txt')?{code:404,body:''}:
+    {code:200,mime:'text/plain',body:'One   line\r\n\n\n\n  Two\u00a0lines  '});
+  assert.deepEqual(kept,{url:'https://example.org/read',text:'One line\n\nTwo lines'});
+  await assert.rejects(publicWeb.keep('https://example.org/read?token=1'));
+  await assert.rejects(publicWeb.keep('https://example.org/read',null,async u=>({code:u.endsWith('/robots.txt')?404:302,body:''})));
+});
 test('Heartbeat watches are quiet on baseline, deduplicated, topic-local and keep good reads across failures',async t=>{
   const dir=require('fs').mkdtempSync(require('path').join(require('os').tmpdir(),'holon-watch-'));
   t.after(()=>require('fs').rmSync(dir,{recursive:true,force:true}));

@@ -90,7 +90,7 @@ internal object PublicWeb {
         return true
     }
 
-    fun page(url:String,abort:Abort,read:(String,Abort)->Document=::get):String {
+    fun page(url:String,abort:Abort,readable:Boolean=false,read:(String,Abort)->Document=::get):String {
         val target=pageURL(url)
         val rules=read(URI(target).resolve("/robots.txt").toString(),abort)
         require(rules.code in listOf(404,410) || (rules.code==200 && allowed(rules.body,target)))
@@ -98,7 +98,49 @@ internal object PublicWeb {
         require(r.code==200)
         if(r.mime=="text/plain")return r.body
         require(r.mime=="text/html" && !Html.pending(r.body))
-        return Html.watchText(r.body)
+        return if(readable)Html.readable(r.body,target) else Html.watchText(r.body)
+    }
+
+    /** One page, kept to read without the network. The same reader as a page
+     * watch: public, static, no sign-in, nothing run. */
+    fun keep(url:String,abort:Abort,read:(String,Abort)->Document=::get):JsonObject {
+        val address=pageURL(url)
+        val text=page(address,abort,true,read).replace(Regex("[ \\t\\r\\u000b\\u000c\\u00a0]+")," ")
+            .replace(Regex(" ?\\n ?"),"\n").replace(Regex("\\n{3,}"),"\n\n").trim().take(48000)
+        require(text.isNotEmpty() && !text.contains('\uFFFD'))
+        return json("url" to address,"text" to text)
+    }
+
+    // A feed is read as text. Tags are dropped and entities are read, twice
+    // over: a description is usually HTML written inside XML.
+    internal fun plain(raw:String):String {
+        var s=Regex("(?s)<!\\[CDATA\\[(.*?)]]>").replace(raw) { it.groupValues[1] }
+        repeat(2) { s=Html.plain(s) }
+        return s
+    }
+    private fun tag(block:String,vararg names:String):String {
+        for(name in names){
+            val q=Regex.escape(name)
+            val m=Regex("(?is)<$q\\b[^>]*>(.*?)</$q\\s*>").find(block) ?: continue
+            val text=plain(m.groupValues[1])
+            if(text.isNotEmpty())return text
+        }
+        return ""
+    }
+    private fun blocks(xml:String):List<String> =
+        Regex("(?is)<(item|entry)\\b[^>]*>(.*?)</\\1\\s*>").findAll(xml).take(10).map { it.groupValues[2] }.toList()
+
+    /** An address a feed names, shown as a link a person may open: HTTPS and a public name. */
+    internal fun linked(raw:String?):String {
+        val value=plain(raw.orEmpty())
+        if(value.length>512 || !Regex("(?i)https://[^\\s<>\"'`\\\\]+").matches(value))return ""
+        try {
+            val u=URI(value)
+            val host=(u.host ?: return "").lowercase()
+            if(u.userInfo!=null || u.port!=-1 || !domain.matches(host) ||
+                host.substringAfterLast('.') in listOf("lan","home","internal","local","localhost","arpa"))return ""
+            return value
+        } catch(_:Exception) { return "" }
     }
 
     fun watch(input:JsonObject,list:List<JsonObject>):JsonObject {
@@ -122,6 +164,10 @@ internal object PublicWeb {
     }
 
     fun source(key:String):String {
+        require(key.length<=600)
+        if(key=="hn")return "https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=10"
+        if(key.matches(Regex("yt:UC[A-Za-z0-9_-]{22}")))return "https://www.youtube.com/feeds/videos.xml?channel_id="+key.drop(3)
+        if(key.startsWith("rss:"))return pageURL(key.drop(4))
         require(key.length<=128)
         if(key.matches(Regex("#[a-zA-Z0-9_]{1,50}")))return "https://mastodon.social/api/v1/timelines/tag/"+key.drop(1)+"?limit=10"
         require(key.startsWith("@") && domain.matches(key.drop(1)))
@@ -129,7 +175,55 @@ internal object PublicWeb {
     }
 
     fun feed(key:String,read:(String,Abort)->Document=::get):List<JsonObject> {
-        val r=read(source(key),Abort())
+        val address=source(key)
+        val abort=Abort()
+        if(key=="hn"){
+            val r=read(address,abort)
+            require(r.code==200 && r.mime=="application/json")
+            val stories=mutableListOf<JsonObject>()
+            for(h in requireNotNull(parseJson(r.body)["hits"].arr()).take(10)){
+                val id=h["objectID"].text() ?: continue
+                val title=plain(h["title"].str().orEmpty())
+                if(!id.matches(Regex("[0-9]{1,12}")) || title.isEmpty())continue
+                val site=linked(h["url"].str())
+                stories+=json("by" to "Hacker News","url" to "https://news.ycombinator.com/item?id=$id",
+                    "text" to (title+(if(site.isEmpty())"" else " · "+URI(site).host)).take(900),
+                    "date" to h["created_at"].str().orEmpty().take(40))
+            }
+            return stories
+        }
+        if(key.startsWith("yt:") || key.startsWith("rss:")){
+            val video=key.startsWith("yt:")
+            if(!video){
+                val rules=read(URI(address).resolve("/robots.txt").toString(),abort)
+                require(rules.code in listOf(404,410) || (rules.code==200 && allowed(rules.body,address)))
+            }
+            val r=read(address,abort)
+            require(r.code==200 && Regex("xml|rss|atom").containsMatchIn(r.mime))
+            val host=URI(address).host.orEmpty()
+            val found=mutableListOf<JsonObject>()
+            for(block in blocks(r.body)){
+                val title=tag(block,"title")
+                val date=tag(block,"pubDate","published","updated","dc:date").take(40)
+                if(video){
+                    val id=tag(block,"yt:videoId")
+                    if(id.matches(Regex("[A-Za-z0-9_-]{11}")) && title.isNotEmpty())
+                        found+=json("by" to tag(block,"name").ifEmpty { "YouTube" }.take(128),
+                            "url" to "https://www.youtube.com/watch?v=$id","text" to title.take(900),"date" to date)
+                    continue
+                }
+                val links=Regex("(?i)<link\\b([^>]*)>").findAll(block).map { it.groupValues[1] }.toList()
+                val atom=links.firstOrNull { Regex("\\bhref\\s*=").containsMatchIn(it) &&
+                    (!Regex("\\brel\\s*=").containsMatchIn(it) || Regex("\\brel\\s*=\\s*[\"']alternate[\"']").containsMatchIn(it)) }
+                val url=linked(if(atom!=null)Regex("\\bhref\\s*=\\s*[\"']([^\"']+)[\"']").find(atom)?.groupValues?.get(1) else tag(block,"link"))
+                val body=tag(block,"description","summary","content","content:encoded")
+                if(url.isNotEmpty() && title.isNotEmpty())
+                    found+=json("by" to host,"url" to url,
+                        "text" to (title+(if(body.isNotEmpty() && body!=title)"\n"+body else "")).take(900),"date" to date)
+            }
+            return found
+        }
+        val r=read(address,abort)
         require(r.code==200 && r.mime=="application/json")
         val data=parseJson(r.body)
         val blue=key.startsWith("@")

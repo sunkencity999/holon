@@ -229,11 +229,15 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     val request = m["request"].str()?.takeIf { it.matches(Regex("[a-f0-9]{32}")) } ?: return
                     val result = try {
                         require(platform.unlocked() && client.session == m["session"].str())
-                        if (m["action"].str() == "feed") {
+                        if (m["action"].str() == "feed" || m["action"].str() == "page") {
+                            val keep = m["action"].str() == "page"
                             require(feeds.tryAcquire())
                             thread(isDaemon=true, name="holon-feed") {
-                                val response=try { json("posts" to PublicWeb.feed(m["source"].str().orEmpty())) }
-                                    catch (_: Exception) { json("error" to "Public feed unavailable.") }
+                                val response=try {
+                                    if (keep) json("page" to PublicWeb.keep(m["url"].str().orEmpty(),Abort()))
+                                    else json("posts" to PublicWeb.feed(m["source"].str().orEmpty()))
+                                }
+                                    catch (_: Exception) { json("error" to if (keep) "That page could not be read. It may need a sign-in, scripts or a redirect." else "Public feed unavailable.") }
                                     finally { feeds.release() }
                                 if (platform.unlocked() && client.session==m["session"].str() && client in clients)
                                     client.ws.send(response.with("type" to "studio_result","request" to request).compact())

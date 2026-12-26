@@ -87,15 +87,93 @@ function summary(list){
   return list.map(({text,...w})=>({...w,ready:text!==undefined,matched:!!text}));
 }
 
+// A feed is read as text. Tags are dropped and the few entities a feed uses
+// are read, twice over: a description is usually HTML written inside XML.
+const named={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' '};
+function plain(raw){
+  let s=String(raw||'').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,'$1');
+  for(let i=0;i<2;i++)s=s.replace(/<[^>]*>/g,' ').replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,6});/gi,(all,n)=>{
+    try{
+      if(n[0]==='#')return String.fromCodePoint(/^#x/i.test(n)?parseInt(n.slice(2),16):Number(n.slice(1)));
+    }catch{return all;}
+    return named[n.toLowerCase()]??all;
+  });
+  return s.replace(/\s+/g,' ').trim();
+}
+function tag(block,names){
+  for(const name of names){
+    const m=new RegExp('<'+name+'\\b[^>]*>([\\s\\S]*?)</'+name+'\\s*>','i').exec(block);
+    if(m&&plain(m[1]))return plain(m[1]);
+  }
+  return '';
+}
+function blocks(xml){
+  const out=[],re=/<(item|entry)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi;
+  let m;
+  while(out.length<10&&(m=re.exec(xml)))out.push(m[2]);
+  return out;
+}
+// An address a feed names is shown as a link a person may open. HTTPS, a
+// public name, and nothing a browser would read as a login or a script.
+function linked(raw){
+  const value=plain(raw);
+  if(value.length>512||!/^https:\/\/[^\s<>"'`\\]+$/i.test(value))return '';
+  try{
+    const u=new URL(value);
+    if(u.username||u.password||u.port||!domain.test(u.hostname)||/\.(?:local|internal|localhost|lan|home|arpa)$/i.test(u.hostname))return '';
+    return u.href;
+  }catch{return '';}
+}
 function source(key){
-  if(typeof key!=='string'||key.length>128)throw Error();
+  if(typeof key!=='string'||key.length>600)throw Error();
+  if(key==='hn')return 'https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=10';
+  if(/^yt:UC[\w-]{22}$/.test(key))return 'https://www.youtube.com/feeds/videos.xml?channel_id='+key.slice(3);
+  if(key.startsWith('rss:'))return pageURL(key.slice(4));
+  if(key.length>128)throw Error();
   if(/^#[a-z0-9_]{1,50}$/i.test(key))return 'https://mastodon.social/api/v1/timelines/tag/'+key.slice(1)+'?limit=10';
   if(key.startsWith('@')&&domain.test(key.slice(1)))
     return 'https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?filter=posts_no_replies&limit=10&actor='+key.slice(1);
   throw Error();
 }
 async function feed(key,get=read){
-  const r=await get(source(key));
+  const address=source(key);
+  if(key==='hn'){
+    const r=await get(address);
+    if(r.code!==200||r.mime!=='application/json')throw Error();
+    const hits=JSON.parse(r.body).hits;
+    if(!Array.isArray(hits))throw Error();
+    return hits.slice(0,10).filter(h=>/^\d{1,12}$/.test(String(h?.objectID))&&typeof h.title==='string'&&h.title.trim()).map(h=>{
+      const site=linked(h.url);
+      return {by:'Hacker News',url:'https://news.ycombinator.com/item?id='+h.objectID,
+        text:(plain(h.title)+(site?' · '+new URL(site).hostname:'')).slice(0,900),date:String(h.created_at||'').slice(0,40)};
+    });
+  }
+  if(key.startsWith('yt:')||key.startsWith('rss:')){
+    const video=key.startsWith('yt:');
+    if(!video){
+      const robots=await get(new URL('/robots.txt',address).href);
+      if(![404,410].includes(robots.code)&&(robots.code!==200||!allowed(robots.body,address)))throw Error();
+    }
+    const r=await get(address);
+    if(r.code!==200||!/xml|rss|atom/.test(r.mime||''))throw Error();
+    const host=new URL(address).hostname,posts=[];
+    for(const block of blocks(r.body)){
+      const title=tag(block,['title']),date=tag(block,['pubDate','published','updated','dc:date']).slice(0,40);
+      if(video){
+        const id=tag(block,['yt:videoId']);
+        if(/^[\w-]{11}$/.test(id)&&title)posts.push({by:(tag(block,['name'])||'YouTube').slice(0,128),
+          url:'https://www.youtube.com/watch?v='+id,text:title.slice(0,900),date});
+        continue;
+      }
+      const links=[...block.matchAll(/<link\b([^>]*)>/gi)].map(m=>m[1]);
+      const atom=links.find(a=>/\bhref\s*=/.test(a)&&(!/\brel\s*=/.test(a)||/\brel\s*=\s*["']alternate["']/.test(a)));
+      const url=linked(atom?(/\bhref\s*=\s*["']([^"']+)["']/.exec(atom)||[])[1]:tag(block,['link']));
+      const body=tag(block,['description','summary','content','content:encoded']);
+      if(url&&title)posts.push({by:host,url,text:(title+(body&&body!==title?'\n'+body:'')).slice(0,900),date});
+    }
+    return posts;
+  }
+  const r=await get(address);
   if(r.code!==200||r.mime!=='application/json')throw Error();
   const data=JSON.parse(r.body),blue=key.startsWith('@');
   const entries=blue?data.feed:data;
@@ -114,4 +192,12 @@ async function feed(key,get=read){
   }
   return posts.map(p=>({...p,date:String(p.date||'').slice(0,40)}));
 }
-module.exports={pageURL,allowed,page,watch,compare,summary,feed,source};
+// One page, kept to read without the network. The same reader as a page
+// watch: public, static, no sign-in, nothing run.
+async function keep(url,signal,get=read){
+  const address=pageURL(url);
+  const text=(await page(address,signal,get)).replace(/[ \t\r\f\v\u00a0]+/g,' ').replace(/ ?\n ?/g,'\n').replace(/\n{3,}/g,'\n\n').trim().slice(0,48000);
+  if(!text||text.includes('\uFFFD'))throw Error();
+  return {url:address,text};
+}
+module.exports={pageURL,allowed,page,watch,compare,summary,feed,source,keep,plain};
