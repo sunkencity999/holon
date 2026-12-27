@@ -102,18 +102,40 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
     const door = adb("forward", "tcp:0", "localabstract:webview_devtools_remote_" + pid).trim();
     undo.push(() => adb("forward", "--remove", "tcp:" + door));
     undo.push(() => quiet("rm -f /sdcard/holon-check-ui.xml"));
-    let p = null;
-    for (let i = 0; i < 60 && !p; i++) {
-      try {
-        browser = browser || await puppeteer.connect({ browserURL: "http://127.0.0.1:" + door, defaultViewport: null, protocolTimeout: 60000 });
-        p = (await browser.pages()).find((x) => /^http:\/\/127\.0\.0\.1:\d+\//.test(x.url())) || null;
-      } catch { /* the window is not up yet */ }
-      if (!p) await sleep(500);
-    }
-    if (!p) { check("the app's window shows the deck's page", false); throw new Error("no page"); }
-    const base = new URL(p.url()).origin;
+    // Cold boot can replace a WebView between target discovery and first
+    // evaluation. Do not hold on to an obsolete debugger connection. Only
+    // retry attachment, before the test has submitted any user action.
     const errors = [];
-    p.on("pageerror", (e) => errors.push(String(e.message || e)));
+    let p = null, last = "no target";
+    const started = Date.now();
+    const ready = () => !!document.body && !!document.body.dataset.presence && !!window.holon && !!window.holon.state;
+    while (!p && Date.now() - started < 60000) {
+      try {
+        if (!browser || !browser.connected) {
+          browser = await puppeteer.connect({ browserURL: "http://127.0.0.1:" + door, defaultViewport: null, protocolTimeout: 60000 });
+        }
+        const pages = await browser.pages();
+        const candidate = pages.find(x => !x.isClosed() && /^http:\/\/127\.0\.0\.1:\d+\//.test(x.url()));
+        if (candidate) {
+          candidate.on("pageerror", e => errors.push(String(e.message || e)));
+          await candidate.waitForFunction(ready, {timeout:10000, polling:150});
+          await candidate.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))));
+          if (await candidate.evaluate(ready)) p = candidate;
+        } else last = "no deck target among " + pages.length + " pages";
+      } catch (e) {
+        last = String(e.message || e).split("\n")[0].slice(0,180);
+      }
+      if (!p) {
+        if (browser) await Promise.resolve().then(() => browser.disconnect()).catch(() => {});
+        browser = null;
+        await sleep(500);
+      }
+    }
+    if (!p) {
+      check("the app's window shows the deck's page", false, {last, sameProcess: quiet("pidof " + PKG) === pid, inFront: front() === PKG});
+      throw new Error("no ready page");
+    }
+    const base = new URL(p.url()).origin;
 
     const where = (sel) => p.evaluate((s) => {
       const n = document.querySelector(s);
@@ -228,7 +250,7 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
       return mind.results[mind.results.length - 1];
     };
 
-    await wait(() => !!document.body.dataset.presence && !!window.holon && !!window.holon.state, 20000);
+    await wait(ready, 20000);
 
     // ── what it is, and who may speak to it ──
     const id = await p.evaluate(async () => (await fetch("/identity")).json());
