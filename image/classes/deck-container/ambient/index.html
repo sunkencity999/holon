@@ -203,6 +203,7 @@
     </div>
     <div class="row"><span class="what">ears</span><span id="ears"></span></div>
     <div class="row" id="lookrow" hidden><span class="what">look</span><span id="looks"></span></div>
+    <p id="looknote" class="note" hidden></p>
     <div class="row" id="prerow" hidden><span class="what">PRE</span><a id="doorconn" target="_blank" rel="noopener noreferrer">connections</a><a id="doorpre" target="_blank" rel="noopener noreferrer">memory, schedule and the rest</a></div>
     <p id="prenote" class="note" hidden>the accounts and services this deck may use, and the model it thinks with, are kept in PRE's own page. These open it.</p>
     <div class="row"><span class="what"></span><button id="setdone" type="button">done</button></div>
@@ -217,7 +218,8 @@ const log = $("log"), box = $("box"), go = $("go"), mic = $("mic");
 const CONFIRM_TTL = 60000;  // the harness denies an unanswered request after 60s
 
 // ── state ──────────────────────────────────────────────────────────────
-const S = { link: false, busy: false, activity: "idle", asks: new Map(), mind: "", tier: "" };
+// self: the deck's own hands are working this page, by the person's leave for this turn (a deck with hands says so).
+const S = { link: false, busy: false, activity: "idle", asks: new Map(), mind: "", tier: "", self: false };
 let ws = null, cur = null;
 // The conversation this page is in. The deck keeps it (its settings), so a
 // reload, a reconnect and the next window are all in the same one.
@@ -258,7 +260,7 @@ function paint() {
 const tell = (name, detail) => document.dispatchEvent(new CustomEvent("holon:" + name, { detail }));
 window.holon = {
   state: () => ({ presence: presence(), link: S.link, busy: S.busy, activity: S.activity, mind: S.mind,
-                  tier: S.tier, voiceLoop: S.voiceLoop, talk: S.voiceLoop === "hearing" ? "recording" : V.state, held: V.held, ears: V.ears, settings: V.set, grabbing: !!V.grab,
+                  tier: S.tier, self: S.self, voiceLoop: S.voiceLoop, talk: S.voiceLoop === "hearing" ? "recording" : V.state, held: V.held, ears: V.ears, settings: V.set, grabbing: !!V.grab,
                   system: SYSTEM, touch: TOUCH, session: talkingIn }),
   identity: null,
   refresh: () => { identify(); hearCheck(); },
@@ -537,7 +539,7 @@ function endTurn() {
   if (cameraReview) cameraReview.finish("",false);
   settle();
   for (const id of [...S.asks.keys()]) closeAsk(id, "no longer pending");
-  S.busy = false; S.activity = "idle"; if (MOBILE) S.job = null;
+  S.busy = false; S.activity = "idle"; S.self = false; if (MOBILE) S.job = null;
 }
 function identify() {
   fetch("/identity").then((r) => r.json()).then((id) => {
@@ -585,6 +587,8 @@ function onEvent(m) {
   switch (m.type) {
     case "holon_camera": reviewCamera(m); break;
     case "holon_camera_closed": if (cameraReview && cameraReview.id === m.id) cameraReview.finish("",false); break;
+    // The person let the deck's hands onto this page for the turn: what a turn keeps shut (Home, the look) opens to them.
+    case "holon_self": S.self = m.on === true && S.busy; break;
     case "token": S.activity = "speaking"; speak(m.content || ""); break;
     case "thinking": if (S.busy) S.activity = "thinking"; break;
     case "route":   // broadcast to every client; only ours matters
@@ -1428,7 +1432,8 @@ if ((HOLON.themes || []).length > 1) {
         await save({ theme:t.name });
         if (V.set.theme === t.name) location.replace(location.pathname);
       }
-      for (const radio of $("looks").querySelectorAll("input")) radio.checked = radio.value === HOLON.theme;
+      // (A look chosen in the middle of a turn is kept and worn when the turn ends: until then it is the one marked.)
+      for (const radio of $("looks").querySelectorAll("input")) radio.checked = radio.value === (window.holon.lookWaiting || HOLON.theme);
     });
     label.append(r, " " + t.label);
     $("looks").appendChild(label);

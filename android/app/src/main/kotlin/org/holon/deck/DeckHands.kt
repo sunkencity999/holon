@@ -207,7 +207,8 @@ class DeckHands : AccessibilityService() {
         if (n.isSelected) flags = flags or UiNode.SELECTED
         if (!n.isEnabled) flags = flags or UiNode.DISABLED
         if (n.isPassword) flags = flags or UiNode.PASSWORD
-        return UiNode(role(n), label, value, hint, flags, Box(r.left, r.top, r.right, r.bottom), kids, n)
+        val id = try { n.viewIdResourceName.orEmpty() } catch (e: Exception) { "" }
+        return UiNode(role(n), label, value, hint, flags, Box(r.left, r.top, r.right, r.bottom), kids, n, id)
     }
 
     // ── acting ──

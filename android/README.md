@@ -166,10 +166,32 @@ press. It can also only *point* (`point`): a ring and a line of words on what yo
 asked about, to show you where something is without touching it. **Your touch wins**:
 the moment you touch the screen yourself while it works, it takes its hands off and
 says so; it goes on when you speak to it again. It reads the screen only during a turn
-you started, and what it reads goes to the mind you wired and nowhere else. It never
-operates its own window (it cannot approve its own questions), and it does not read
-pictures: an app that draws its screen as one image (a game, a map, some players)
-gives it little to go on.
+you started, and what it reads goes to the mind you wired and nowhere else. It does
+not read pictures: an app that draws its screen as one image (a game, a map, some
+players) gives it little to go on.
+
+**Working its own page.** Asked to change something of its own (what becomes of
+spoken words, the look, a switch in Home) the deck can use its hands on its own
+window as it does on another app: it looks, opens the settings panel or Home, and
+presses the control by its name.
+
+- The first such step in a turn is put to you: *this lets the deck work its own page
+  with its hands for this turn: its settings and its Home panels*. One yes covers
+  that turn and no longer.
+- What stays yours whatever you answer: the conversation and every question in it
+  (it cannot answer for you), the box you speak in, and every way to the connections
+  page, where the mind, the keys, the tools and what it asks first are set. These are
+  refused without your being asked, and it points at them instead.
+- It presses by name, never by a point on the page, and not at all while a question
+  is waiting for you or in a Step job.
+- A Home button that clears something kept, hands a sheet off the phone or starts
+  something that then runs on its own is asked about again each time.
+- A turn keeps Home shut; after your yes it opens to the deck's hands. A look chosen
+  this way is saved at once and worn when the turn ends, because wearing it loads the
+  page again.
+- A web view too old to say which part of the page a thing is in gets none of this:
+  there its hands stay off its own page, and `deck set` still changes its name, its
+  pace, its look and the talk key.
 
 **What is asked first**, under the usual setting (*risky*):
 
@@ -181,6 +203,7 @@ gives it little to go on.
   search;
 - every step, looking included, in a banking, payment, password or authenticator app;
 - answering a notification, pressing its button, clearing all of them;
+- the first step on the deck's own page in a turn (*Working its own page*, above);
 - reading the clipboard, opening an address, setting an alarm or a timer.
 
 The question comes to wherever you are: on the deck's page while you look at it, on a
@@ -216,7 +239,9 @@ tool):
   it is, in one direction only: it can make itself more careful, never less. *Yours
   alone*, on the connections page: which mind, the keys, the tools you switched off,
   what Android allows it. Asked to change one of those it says where you do it, and
-  you are not shown a question about a change it would not make.
+  you are not shown a question about a change it would not make. (With its hands
+  switched on it can also work the settings panel and Home on its own page: see
+  *Working its own page*.)
 - `tools`: each tool it has; for one it cannot use, the reason: switched off by you,
   not possible on this device (and what would make it so), or left out because the
   model's window is small.

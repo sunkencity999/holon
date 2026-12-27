@@ -21,8 +21,10 @@ import java.util.concurrent.ConcurrentHashMap
 //   The person's own touch wins: once they touch the screen, the deck's hands
 //   are off it until they speak again.
 //
-//   The deck does not operate itself: its own window, and the card that asks
-//   for approval, are never pressed by its hands.
+//   The deck works on itself only by the person's leave, and never answers
+//   for them: with a yes for the turn its hands may work its own settings and
+//   its Home panels. The conversation, the box the person speaks in, the card
+//   that asks for approval and the way to the connections are never pressed.
 
 class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     val x: Int get() = (left + right) / 2
@@ -43,6 +45,7 @@ class UiNode(
     val box: Box = Box.NONE,
     val children: List<UiNode> = emptyList(),
     val handle: Any? = null,            // the device's own reference to it, for acting on it
+    val id: String = "",                // the name the app's own code gave it, where the device tells it (a page's element id)
 ) {
     fun has(flag: Int): Boolean = flags and flag != 0
     val pressable: Boolean get() = has(CLICK) || has(CHECKABLE)
@@ -306,6 +309,79 @@ object Care {
     }
 }
 
+// ── the deck's own page ───────────────────────────────────────────────
+
+/**
+ * What of the deck's own page its hands may work: its settings and its Home
+ * panels, and the two buttons that open them. A thing is placed by the names
+ * the page's own code gave its parts (element ids), which the web view tells.
+ * Where it tells none, nothing of the page is the hands' to press. What a
+ * conversation holds cannot give itself such a name: a part is placed by what
+ * it is inside, and everything a mind or a web page wrote is inside the log.
+ */
+object Own {
+    private const val PANEL = "settings"
+    private val SURFACES = setOf(PANEL, "studio")
+    private val OPENERS = setOf("talkset", "studioToggle")
+    /** The ways to the connections page: the mind, the keys, the tools, what the deck asks first. */
+    private val DOORS = setOf("door", "doorconn", "doorpre", "doormem")
+    /** Where the person speaks to the deck. */
+    private val SPEECH = setOf("f", "box", "go", "mic")
+    /** What the conversation holds, the card that asks for approval among it. */
+    private val TALK = setOf("log")
+
+    class Plan(val open: Set<UiNode>, val doors: Set<UiNode>, val speech: Set<UiNode>, val named: Boolean, val panel: Set<UiNode> = emptySet())
+
+    fun plan(screen: UiScreen): Plan {
+        val open = HashSet<UiNode>(); val doors = HashSet<UiNode>(); val speech = HashSet<UiNode>(); val panel = HashSet<UiNode>()
+        var named = false
+        fun walk(n: UiNode, state: Int, settings: Boolean = false) {
+            if (n.id.isNotEmpty()) named = true
+            // What is inside the conversation stays the conversation's, whatever it calls itself.
+            val now = when {
+                state == 3 || n.id in TALK -> 3
+                state == 1 || n.id in DOORS -> 1
+                state == 2 || n.id in SPEECH -> 2
+                state == 4 || n.id in SURFACES || n.id in OPENERS -> 4
+                else -> 0
+            }
+            val inPanel = now == 4 && (settings || n.id == PANEL)
+            when (now) { 1 -> doors.add(n); 2 -> speech.add(n); 4 -> open.add(n) }
+            if (inPanel) panel.add(n)
+            for (c in n.children) walk(c, now, inPanel)
+        }
+        for (n in screen.nodes) walk(n, 0)
+        return Plan(open, doors, speech, named, panel)
+    }
+
+    /** Why the deck's hands may not work this thing; null when they may. */
+    fun closed(item: Outline.Item, plan: Plan): String? = when {
+        item.node in plan.open -> null
+        item.node in plan.doors -> "that leads to the connections: the mind, the keys, the tools and what the deck asks first, which are the person's own to change. " +
+            "Show them where it is instead (action point), or say what to change there"
+        item.node in plan.speech -> "that is where the person speaks to the deck, and the deck's hands do not use it"
+        !plan.named -> "this device does not say which part of the deck's page a thing is in, so the deck's hands stay off its own page here. " +
+            "Some settings can be changed with the deck tool instead (action set)"
+        else -> "on its own page the deck's hands work only in its settings (the SETTINGS panel) and its Home panels. " +
+            "The conversation, and any question in it, is the person's"
+    }
+
+    const val ASK = "this lets the deck work its own page with its hands for this turn: its settings and its Home panels"
+
+    /** Home buttons that clear what is kept, hand something off this phone, or start what then runs on its own. */
+    private val WEIGHTY = Regex("(?i)\\b(clear|removal|offer|hand off|restore default|start background|start watching|enable|request a suggestion|i published)\\b")
+
+    /**
+     * A choice in the deck's own settings panel (a radio, a switch): the turn's yes was for exactly this, and a word in
+     * its name ("send what I said") sends nothing. It is not asked about a second time.
+     */
+    fun choice(item: Outline.Item, plan: Plan): Boolean = item.node in plan.panel && item.node.has(UiNode.CHECKABLE)
+
+    /** Why pressing this on the deck's own page is asked about each time, the turn's yes notwithstanding; null when it need not be. */
+    fun pressing(item: Outline.Item): String? =
+        if (WEIGHTY.containsMatchIn(item.label)) "this presses \"${item.label.take(60)}\" on the deck's own page" else null
+}
+
 // ── the tool ──────────────────────────────────────────────────────────
 
 private val screenActions = listOf("see", "open", "tap", "long_press", "type", "scroll", "swipe", "press", "wait", "read", "point", "run")
@@ -330,7 +406,7 @@ internal fun screenInputIssue(args: JsonObject): String? {
 
 fun screenTool(hands: Hands): Tool {
     /** One conversation's view of the screen: [last] is the newest look, [shown] the place the mind was last shown. */
-    class Eyes { val refs = Refs(); var last: Outline? = null; var shown = ""; var letInto = "" }
+    class Eyes { val refs = Refs(); var last: Outline? = null; var shown = ""; var letInto = ""; var letSelf = "" }
     val eyes = ConcurrentHashMap<String, Eyes>()
     val acting = setOf("open", "tap", "long_press", "type", "scroll", "swipe", "press", "run")
 
@@ -343,7 +419,8 @@ fun screenTool(hands: Hands): Tool {
         "press: one of the device's own buttons. wait: some seconds, or until text appears. read: all the words on screen. " +
         "point: show the person where something is (a ring on their screen, with text beside it) without pressing it. " +
         "run: several steps in a row (steps), stopping at the first that fails. " +
-        "After a step the answer says what changed. Look (see) before the first step; numbers come from the last look.",
+        "After a step the answer says what changed. Look (see) before the first step; numbers come from the last look. " +
+        "The deck's own window can be worked too, in its settings and Home panels only, by name or number, once the person allows it for the turn.",
         json("type" to "object", "required" to listOf("action"), "properties" to json(
             "action" to oneOf("""Required. To inspect the screen send {"action":"see"}.""", *screenActions.toTypedArray()),
             "on" to text("the thing: its number from the last look, like [12], or its name, like \"Send\" or \"button:Send\""),
@@ -390,10 +467,44 @@ fun screenTool(hands: Hands): Tool {
          */
         private fun look(mine: Eyes, abort: Abort): Outline {
             var tries = 0
+            var hollow = 0
             while (true) {
-                try { return Outline.of(hands.look(), mine.refs).also { mine.last = it } }
+                try {
+                    val screen = hands.look()
+                    // A page tells its parts a moment after it is first asked for them: the deck's own, seen empty, is looked at again.
+                    if (screen.own && screen.nodes.none { says(it) } && hollow++ < HOLLOW_TRIES && !abort.on && abort.sleep(SETTLE_EACH)) continue
+                    return Outline.of(screen, mine.refs).also { mine.last = it }
+                }
                 catch (e: Refused) { if (++tries >= UNREADABLE_TRIES || abort.on || !abort.sleep(SETTLE_EACH)) throw e }
             }
+        }
+
+        private fun says(n: UiNode): Boolean = n.label.isNotBlank() || n.value.isNotBlank() || n.children.any { says(it) }
+
+        /** The field a type step means: the one named, else the one with the keyboard, else the only one. */
+        private fun fieldFor(args: JsonObject, mine: Eyes, outline: Outline): Outline.Item = find(args, mine)
+            ?: outline.items.firstOrNull { it.node.editable && it.node.has(UiNode.FOCUSED) }
+            ?: outline.items.singleOrNull { it.node.editable }
+            ?: throw Refused("nothing has the keyboard. Name the field to type into (on), or tap it first")
+
+        /** The list a scroll step means: the one named, else the one around what is named, else the largest. On the deck's own page, only among what its hands may work. */
+        private fun listFor(named: Outline.Item?, outline: Outline, plan: Own.Plan?): Outline.Item? {
+            val lists = outline.items.filter { it.node.has(UiNode.SCROLL) && (plan == null || it.node in plan.open) }
+            return named?.takeIf { it.node.has(UiNode.SCROLL) && (plan == null || it.node in plan.open) }
+                ?: named?.let { n -> lists.filter { it.node.box.holds(n.node.box.x, n.node.box.y) }.minByOrNull { it.node.box.area } }
+                ?: lists.maxByOrNull { it.node.box.area }
+        }
+
+        /** On the deck's own page: is what this step names the hands' to work? Throws [Refused] with why not. */
+        private fun ownTarget(action: String, args: JsonObject, eyes: Eyes, outline: Outline, plan: Own.Plan) {
+            val item = when (action) {
+                "tap", "long_press" -> find(args, eyes) ?: throw Refused("on its own page the deck presses a thing by its name or number (on), not by a point")
+                "type" -> fieldFor(args, eyes, outline)
+                "scroll" -> find(args, eyes)
+                else -> throw Refused("on its own page the deck's hands press, type and scroll, by name; they make no strokes there")
+            }
+            item?.let { Own.closed(it, plan)?.let { why -> throw Refused(why) } }
+            if (action == "scroll" && listFor(item, outline, plan) == null) throw Refused("nothing in the deck's settings or its Home panels scrolls just now")
         }
 
         /** An outline as the mind is given it: from here on, this is the place it has seen. */
@@ -473,6 +584,7 @@ fun screenTool(hands: Hands): Tool {
 
             // Where the deck is, before anything is done there: a fresh look, every time.
             var before: Outline? = null
+            var plan: Own.Plan? = null           // set when it is the deck's own page that is worked
             if (action != "open" && action != "wait") {
                 before = look(mine, ctx.abort)
                 val screen = before.screen
@@ -485,8 +597,6 @@ fun screenTool(hands: Hands): Tool {
                     if (ctx.scope != before.place) throw Refused("The selected window has changed. Start a new job.")
                     if (does && (previous == null || !matches(previous,before))) throw Refused("The target changed. Inspect again.")
                 }
-                if (does && action != "press" && screen.own)
-                    throw Refused("the deck's own window is in front, and the deck does not operate itself. Open the app you mean first (action open)")
                 // An app that guards something is asked about once a turn, looking included.
                 if (Care.guarded(screen) && mine.letInto != ctx.turn + "|" + screen.pkg) {
                     if (!ctx.confirm("this lets the deck read and operate ${screen.app}, an app that guards something")) throw Refused("the person did not let the deck into ${screen.app}. Do not try another way in")
@@ -496,6 +606,26 @@ fun screenTool(hands: Hands): Tool {
                 // (the person went elsewhere, a dialog came up), nothing is pressed: it is shown again instead.
                 if (action != "see" && action != "read" && !chained && !args["on"].text().isNullOrBlank() && mine.shown != before.place)
                     throw Refused("the screen is not where it was when you last looked, so nothing was done. This is what it shows now:\n" + told(before, mine))
+                // Its own page: only what is the hands' to work there, only by the person's leave for this turn, and never while they are being asked something.
+                if (does && action != "press" && screen.own) {
+                    if (ctx.asking()) throw Refused("a question is waiting for the person's answer, and the deck's hands stay off its own page until they have given it")
+                    plan = Own.plan(screen)
+                    ownTarget(action, args, mine, before, plan)
+                    if (mine.letSelf != ctx.turn) {
+                        if (!ctx.confirm(Own.ASK)) throw Refused("the person did not let the deck work its own page, so nothing was pressed. " +
+                            "Do not try another way: tell them where the setting is instead (action point shows it)")
+                        mine.letSelf = ctx.turn
+                        // The page is told, and opens what it keeps shut during a turn; then it is looked at afresh.
+                        ctx.tell(json("type" to "holon_self", "on" to true))
+                        val now = settled(mine, ctx.abort)
+                        if (!now.screen.own || now.place != before.place)
+                            throw Refused("the screen is not where it was when the person answered, so nothing was pressed. This is what it shows now:\n" + told(now, mine))
+                        mine.shown = now.place
+                        before = now
+                        plan = Own.plan(now.screen)
+                        ownTarget(action, args, mine, now, plan)
+                    }
+                }
             }
 
             fun recheck() {
@@ -505,7 +635,8 @@ fun screenTool(hands: Hands): Tool {
                 hold(action,ctx)
             }
             when (action) {
-                "see" -> return told(before!!, mine) + (if (before.screen.own) "\n(This is the deck's own window. Open an app to operate it.)" else "")
+                "see" -> return told(before!!, mine) + (if (before.screen.own) "\n(This is the deck's own window. With the person's yes its hands may work its settings and its Home panels here; " +
+                    "the conversation and the connections are the person's. To work another app, open it.)" else "")
                 "read" -> {
                     val words = before!!.words()
                     mine.shown = before.place
@@ -560,7 +691,8 @@ fun screenTool(hands: Hands): Tool {
                     val item = named ?: before!!.at(x!!, y!!)
                     if (item != null) {
                         if (item.node.has(UiNode.DISABLED)) throw Refused("\"${item.label}\" is disabled just now and cannot be pressed")
-                        (Care.pressing(item, before!!) ?: if (ctx.step) "Press ${item.label.take(100)} in ${before.screen.app} once?" else null)?.let { why -> if (!ctx.confirm(why)) throw Refused("the person did not approve pressing \"${item.label}\", so it was not pressed. Do not try it another way") }
+                        val chosen = plan?.let { Own.choice(item, it) } == true
+                        ((if (chosen) null else Care.pressing(item, before!!) ?: plan?.let { Own.pressing(item) }) ?: if (ctx.step) "Press ${item.label.take(100)} in ${before!!.screen.app} once?" else null)?.let { why -> if (!ctx.confirm(why)) throw Refused("the person did not approve pressing \"${item.label}\", so it was not pressed. Do not try it another way") }
                         hold(action, ctx)
                         show(item.node.box, ctx)
                     }
@@ -576,10 +708,7 @@ fun screenTool(hands: Hands): Tool {
                 "type" -> {
                     val words = args["text"].str() ?: throw Refused("type needs the text to type (text)")
                     val enter = args["enter"].bool() == true
-                    val item = find(args, mine)
-                        ?: before!!.items.firstOrNull { it.node.editable && it.node.has(UiNode.FOCUSED) }
-                        ?: before!!.items.singleOrNull { it.node.editable }
-                        ?: throw Refused("nothing has the keyboard. Name the field to type into (on), or tap it first")
+                    val item = fieldFor(args, mine, before!!)
                     if (!item.node.editable) throw Refused("\"${item.label}\" is not something that can be typed into")
                     if (item.node.has(UiNode.PASSWORD)) throw Refused("Enter credentials yourself.")
                     if (ctx.step && enter) throw Refused("Use a separate reviewed action to submit.")
@@ -601,11 +730,8 @@ fun screenTool(hands: Hands): Tool {
                 "scroll" -> {
                     val direction = args["direction"].str() ?: "down"
                     if (direction !in setOf("down", "up", "left", "right")) throw Refused("direction is down, up, left or right")
-                    val named = find(args, mine)
-                    val lists = before!!.items.filter { it.node.has(UiNode.SCROLL) }
-                    val target = named?.takeIf { it.node.has(UiNode.SCROLL) }
-                        ?: named?.let { n -> lists.filter { it.node.box.holds(n.node.box.x, n.node.box.y) }.minByOrNull { it.node.box.area } }
-                        ?: lists.maxByOrNull { it.node.box.area }
+                    val target = listFor(find(args, mine), before!!, plan)
+                    if (plan != null && target == null) throw Refused("nothing in the deck's settings or its Home panels scrolls just now")
                     val forward = direction == "down" || direction == "right"
                     if (ctx.step && !ctx.confirm("Scroll $direction in ${before.screen.app}?")) throw Refused("Scroll denied.")
                     recheck()
@@ -640,6 +766,7 @@ fun screenTool(hands: Hands): Tool {
 private const val SETTLE_FIRST = 350L
 private const val SETTLE_EACH = 300L
 private const val UNREADABLE_TRIES = 14          // about four seconds: an old phone starting an app
+private const val HOLLOW_TRIES = 8               // about two and a half: a page telling its parts for the first time
 
 // ── what has arrived: the device's notifications ──────────────────────
 

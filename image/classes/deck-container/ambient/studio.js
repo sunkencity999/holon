@@ -17,6 +17,9 @@
   const page = el("div","studio-pad"), info = el("div","studio-notice");
   ui.id = "studio"; ui.hidden = true;
   ui.setAttribute("aria-label","Holon workspace"); nav.setAttribute("aria-label","Workspace views");
+  // The pane is told to a screen reader as a part of the page whether or not it scrolls: a web view that tells it
+  // only while it scrolls loses what a shorter view holds.
+  pane.setAttribute("role","group");
   info.setAttribute("role","status"); pane.append(page);ui.append(nav,info,pane);
   log.before(ui);
   let state, view = "", seq = 0, saving = false, changing = false, dirty = false;
@@ -28,7 +31,8 @@
   const clone = x => JSON.parse(JSON.stringify(x));
   const stamp = t => new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
   const cut = (text,n) => text.length>n ? text.slice(0,n-1)+"…" : text;
-  const active = () => S.busy || S.voiceLoop || V.state !== "idle" || V.held || S.asks.size || changing;
+  // A turn keeps this workspace shut, except to the deck's own hands once the person has let them onto the page (S.self).
+  const active = () => (S.busy && !S.self) || S.voiceLoop || V.state !== "idle" || V.held || S.asks.size || changing;
   const privateMode = () => !!api.privateGuide;
   const space = (doc,id) => (doc || state).spaces[id || talkingIn] || {};
   const cards = () => space().cards || [];
@@ -106,7 +110,7 @@
   tabButtons.forEach(b=>nav.append(b));
   const oldDraftKey=()=>"holon.reopen."+talkingIn;
   function fillDraft(text) {
-    if(!text || privateMode() || active())throw Error("Return to an idle conversation first.");
+    if(!text || privateMode() || S.busy || active())throw Error("Return to an idle conversation first.");
     if(box.value.trim())throw Error("The composer already has a draft. Save it or clear it first.");
     box.value=text;box.dispatchEvent(new Event("input"));chat();box.focus();
   }
@@ -134,6 +138,12 @@
       await save({theme});
       if (V.set.theme === theme && !S.busy && before===talkingIn && text===box.value && V.state==="idle"){
         location.replace(location.pathname);
+      }else if (V.set.theme === theme && S.self && before===talkingIn){
+        // Chosen by the deck's own hands in the middle of a turn. Loading the page again would end the turn: the look is worn when it ends.
+        api.lookWaiting=theme;
+        const waits=$("looknote");
+        if(waits){waits.textContent="saved: this look is worn when the turn ends";waits.hidden=false;}
+        notice("Saved. The new look is worn when this turn ends.");
       }else{
         try {sessionStorage.removeItem(oldDraftKey());} catch(e){}
         failure(Error("The page was kept open. Check the theme in settings."));
@@ -595,9 +605,12 @@
         results.append(block);
       });
     };
-    page.append(row(primary("Search locally",search),btn("Manage memory",()=>{
+    // It leads to the connections, and is named as a way there: on a phone the deck's own hands leave such a door to the person.
+    const memory=btn("Manage memory",()=>{
       const link=$(MOBILE?"doorconn":"doorpre");if(link && link.href)link.click();else throw Error("Open Connections from settings.");
-    })),results,local);
+    });
+    memory.id="doormem";
+    page.append(row(primary("Search locally",search),memory),results,local);
   }
   function applyPolicy(){
     if(privateMode()||!state||S.busy)return;
@@ -609,7 +622,7 @@
     }
   }
   async function switchTo(id){
-    if(active()||privateMode()||box.value||dirty)throw Error("Save the composer and finish work before switching spaces.");
+    if(S.busy||active()||privateMode()||box.value||dirty)throw Error("Save the composer and finish work before switching spaces.");
     if(id===talkingIn){show("Home");return;}
     changing=true;
     const old=talkingIn;
@@ -1027,7 +1040,7 @@
           }),btn("Clear inbox",async()=>{await change((s,doc)=>{delete doc.inbox;});notice("Desktop inbox cleared.");})));
     }
   }
-  const allowed=()=>!active()&&!privateMode()&&!V.grab && $("settings").hidden &&
+  const allowed=()=>!S.busy&&!active()&&!privateMode()&&!V.grab && $("settings").hidden &&
     (!$("work") || !$("work").open) && (!$("mobile-work") || $("mobile-work").hidden);
   api.closers.push(()=>{if(ui.hidden)return false;chat();return true;});
   document.addEventListener("keydown",e=>{
@@ -1053,13 +1066,24 @@
   document.addEventListener("holon:paint",()=>{
     toggle.disabled=!!active() || privateMode();
     ping();
-    if(!ui.hidden && (S.busy||S.voiceLoop||S.asks.size||privateMode()))chat();
+    if(!ui.hidden && ((S.busy&&!S.self)||S.voiceLoop||S.asks.size||privateMode()))chat();
+    // A turn that ended with the link (no "done" came): the look it chose is saved, and is worn the next time the page loads.
+    if(api.lookWaiting && !S.busy && !S.link){api.lookWaiting=null;const waits=$("looknote");if(waits)waits.hidden=true;}
     if(!legacy && !MOBILE && presence()==="listening")$("state").textContent="Ready · mic closed";
   });
   document.addEventListener("holon:event",e=>{
     const m=e.detail;
     if(m.type==="studio_result"){
       const done=requests.get(m.request);if(done)done(m);return;
+    }
+    // A look the deck's own hands chose during the turn: worn now that the turn is over, where nothing unsaved would be lost.
+    if((m.type==="done"||m.type==="error") && api.lookWaiting){
+      const theme=api.lookWaiting;api.lookWaiting=null;
+      const waits=$("looknote");if(waits)waits.hidden=true;
+      if(V.set.theme===theme && theme!==look)setTimeout(()=>{
+        if(!S.busy && !S.asks.size && V.state==="idle" && !box.value && !dirty && !scratch.size && !saving && !changing)location.replace(location.pathname);
+        else failure(Error("The new look is saved. It is worn the next time this page loads."));
+      },600);
     }
     if(privateMode())return;
     if(m.type==="tool_result" && !m.failed && m.status!=="skipped"){

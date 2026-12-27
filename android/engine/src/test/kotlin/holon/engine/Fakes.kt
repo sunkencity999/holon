@@ -192,8 +192,8 @@ fun rawStatus(port: Int, request: String): Int = Socket("127.0.0.1", port).use {
 
 // ── a stand-in screen, and stand-in notifications ──
 
-fun node(role: String, label: String = "", vararg children: UiNode, value: String = "", hint: String = "", flags: Int = 0, box: Box = Box.NONE) =
-    UiNode(role, label, value, hint, flags, box, children.toList(), handle = label)
+fun node(role: String, label: String = "", vararg children: UiNode, value: String = "", hint: String = "", flags: Int = 0, box: Box = Box.NONE, id: String = "") =
+    UiNode(role, label, value, hint, flags, box, children.toList(), handle = label, id = id)
 
 /** A screen the test draws, and a record of everything the deck's hands did to it. */
 class FakeHands(@Volatile var screen: UiScreen) : Hands {

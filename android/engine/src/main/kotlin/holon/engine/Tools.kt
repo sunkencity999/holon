@@ -36,10 +36,12 @@ abstract class Tool(val name: String, val description: String, val parameters: J
  * What a step is given. [confirm] asks the person about something the step only
  * learns part-way through (which button a number names); true when it may go on.
  * [turn] names the turn the step belongs to; [paceMs] is how long the deck shows
- * where it is about to act before it does.
+ * where it is about to act before it does. [asking] says whether the person is
+ * being asked something just now; [tell] gives the deck's own page something to
+ * know (an event, as the harness sends them).
  */
 class ToolContext @JvmOverloads constructor(val abort: Abort, val session: String, val confirm: (String) -> Boolean = { true }, val turn: String = "", val paceMs: Long = 0,
-    val step: Boolean = false, val allowed: () -> Boolean = { true }) {
+    val step: Boolean = false, val allowed: () -> Boolean = { true }, val asking: () -> Boolean = { false }, val tell: (JsonObject) -> Unit = { }) {
     var scope: String? = null
     internal var camera: (() -> String)? = null
     fun check() {

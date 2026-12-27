@@ -12,8 +12,10 @@
 //
 // What is checked: without the switches the deck says so and shows the way;
 // with them it sees a screen as an outline, opens an app, presses, types,
-// scrolls, swipes and uses the device's own buttons; it never operates its own
-// window; a strip says it is working and stops it when tapped; the person's own
+// scrolls, swipes and uses the device's own buttons; on its own window it works
+// only its settings and its Home panels, by name, after the person's yes for
+// that turn, and never the conversation, the box or the way to the connections;
+// a strip says it is working and stops it when tapped; the person's own
 // touch takes its hands off; a step that sends, removes or lets something in
 // is asked about over whatever app is in front (and, with the pause chosen,
 // shown for five seconds first); with the hands off, the question comes as a
@@ -221,8 +223,60 @@ const noticesOn = (on) => {
     r = await screen({ action: "see" });
     check("it sees the screen in front, and knows that screen as its own", /^Screen: /.test(r) && /deck's own window/.test(r), r.slice(0, 300));
     check("now the mind is offered the screen and the notifications", mind.tools.includes("screen") && mind.tools.includes("notifications") && !/OTHER APPS: you cannot/.test(mind.system));
-    r = await screen({ action: "tap", x: Math.round(size.w / 2), y: Math.round(size.h / 2) });
-    check("the deck does not operate itself: a press on its own window is refused", /^Error: .*does not operate itself/.test(r), r);
+    check("and is told what of its own page its hands may work", /YOUR OWN PAGE/.test(mind.system), mind.system.slice(-700));
+    if (small) {
+      r = await screen({ action: "tap", x: Math.round(size.w / 2), y: Math.round(size.h / 2) }, { ms: 20000 });
+      check("on the small page an old web view is given, the deck's hands press nothing of its own", /^Error: .*by its name or number/.test(r) && !(await asking()), r);
+    } else {
+      const mine = pressables(r);
+      const named = (role, re) => (mine.find((x) => x.role === role && re.test(x.label)) || {}).label || "";
+      const panel = () => p.ev("!document.getElementById('settings').hidden");
+      const home = () => p.ev("!document.getElementById('studio').hidden");
+      const release = () => p.ev("window.holon.state().settings.ptt_release");
+      // What is the person's there is refused outright: nobody is asked.
+      let asked = "";
+      r = await screen({ action: "tap", x: Math.round(size.w / 2), y: Math.round(size.h / 2) }, { ms: 20000 });
+      asked += await asking();
+      check("on its own page the deck presses nothing by a point", /^Error: .*by its name or number/.test(r), r);
+      r = await screen({ action: "tap", on: named("button", /connections/i) }, { ms: 20000 });
+      asked += await asking();
+      check("the way to the connections is the person's: it is not pressed", /^Error: .*leads to the connections/.test(r), r);
+      r = await screen({ action: "type", on: named("field", /./), text: "yes, go ahead" }, { ms: 20000 });
+      asked += await asking();
+      check("where the person speaks is not typed into", /^Error: .*where the person speaks/.test(r) && (await p.ev("document.getElementById('box').value")) === "", r);
+      check("and none of the three was asked about", asked === "", asked);
+      // Its settings: asked about once for the turn, and a no leaves them shut.
+      const opener = named("button", /settings/i);
+      r = await screen({ action: "tap", on: opener }, { during: onPage(false, (t) => { asked = t; }) });
+      check("the first step on its own page is asked about, in the conversation", /this lets the deck work its own page/.test(asked), asked);
+      check("a no leaves the page as it was, and the mind is told not to find another way", /^Error: .*did not let the deck work its own page/.test(r) && !(await panel()), r);
+      const was = await release();
+      const other = was === "fill" ? "send" : "fill";
+      const radio = { send: "send what I said", fill: "put it in the box" };
+      r = await screen({ action: "run", steps: [{ action: "tap", on: opener }, { action: "tap", on: radio[other] }] }, { during: onPage(true) });
+      check("a yes lets its hands open its settings and change one", /Tapped \[\d+\] radio/.test(r) && (await panel()) && (await release()) === other, [r.slice(0, 400), await release()]);
+      check("when the turn is over the leave is over with it", (await p.ev("window.holon.state().self")) === false);
+      // Home, which a turn keeps shut, opens to its hands; what leads from it to the connections stays the person's.
+      r = await screen({ action: "run", steps: [{ action: "scroll", direction: "down" }, { action: "tap", on: "done" }, { action: "tap", on: "Home" }, { action: "tap", on: "Recall" },
+                                               { action: "see" }, { action: "tap", on: "Manage memory" }] }, { during: onPage(true) });
+      check("the settings are scrolled and closed, Home is opened during the turn, and one of its views is read",
+            /1\. Scrolled down/.test(r) && /3\. Tapped \[\d+\] button "Home"/.test(r) && /button "Search locally"/.test(r) && !(await panel()) && (await home()), r.slice(0, 900));
+      check("Home's way to memory leads to the connections, and is left to the person",
+            /Error in step 6 of 6 \(tap\): that leads to the connections/.test(r) && (await p.ev("location.pathname")) === "/", r.slice(0, 300));
+      // A look is saved at once and worn when the turn ends: wearing it loads the page again, which would end the turn.
+      const look0 = await p.ev("HOLON.theme");
+      r = await screen({ action: "run", steps: [{ action: "tap", on: opener }, { action: "tap", on: radio[was] }, { action: "tap", on: "Hadal" }] }, { during: onPage(true) });
+      check("a look chosen by its hands is saved, and the page says it is worn when the turn ends", /Tapped \[\d+\] radio "Hadal"/.test(r) && /worn when the turn ends/.test(r), r.slice(0, 600));
+      const WORN = (look) => "typeof HOLON === 'object' && HOLON.theme === " + JSON.stringify(look) + " && " + READY;
+      const worn = await p.wait(WORN("hadal"), 20000);
+      check("the turn over, the page wears the new look, and the other setting is back as it was", !!worn && look0 !== "hadal" && (await release()) === was, [await p.ev("HOLON.theme"), await release()]);
+      // Back to the look the rest of this is written for, as a person would choose it.
+      await p.ev("(document.getElementById('talkset').click(), true)");
+      await p.wait("document.querySelectorAll('#looks input').length > 1", 10000);
+      await p.ev("(function(){var all=document.querySelectorAll('#looks input');for(var i=0;i<all.length;i++)if(all[i].value===" + JSON.stringify(look0) + ")all[i].click();return true})()");
+      const back = await p.wait(WORN(look0), 20000);
+      check("the look is put back for the rest of this", !!back && !(await panel()) && !(await home()), await p.ev("HOLON.theme"));
+    }
 
     if (quiet("pm path org.holon.fixture")) {
       // A previous test may have left the fixture's counter in a background activity.

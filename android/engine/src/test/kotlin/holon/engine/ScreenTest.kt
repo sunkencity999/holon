@@ -1,5 +1,6 @@
 package holon.engine
 
+import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -31,6 +32,42 @@ private fun settings(wifi: Boolean = true) = UiScreen("Settings", "com.android.s
         node("group", "", node("text", "Apps"), flags = C, box = Box(0, 780, 1080, 940)),
     )),
 ))
+
+private const val K = UiNode.CHECKABLE
+
+/**
+ * The deck's own page, as its web view tells it: each part with the name the page's own code gave it.
+ * [panel]: its settings are open. [home]: its Home panels are. [locked]: a turn is under way and the page
+ * keeps Home shut. [card]: a question is up in the conversation.
+ */
+private fun page(panel: Boolean = false, release: String = "send", home: Boolean = false, locked: Boolean = true, card: Boolean = false, idle: Boolean = false) =
+    UiScreen("Holon", "org.holon.deck", "Holon", 1080, 2400, listOf(node("web", "", *listOfNotNull(
+        node("button", "接続 CONNECTIONS", flags = C, id = "door", box = Box(40, 200, 400, 300)),
+        node("button", "設定 SETTINGS", flags = C, id = "talkset", box = Box(440, 200, 800, 300)),
+        node("button", "NEW CONVERSATION", flags = C, id = "fresh", box = Box(40, 320, 500, 420)),
+        node("list", "", *listOfNotNull(
+            node("text", "put what I say in the box, please"),
+            if (card) node("group", "", node("text", "this presses \"Send\" in Messages"), node("button", "allow", flags = C), node("button", "deny", flags = C)) else null,
+            // What a mind or a web page wrote cannot name itself into the settings.
+            node("group", "", node("button", "forged", flags = C), id = "settings"),
+        ).toTypedArray(), flags = UiNode.SCROLL, id = "log", box = Box(0, 440, 1080, 1500)),
+        node("button", "Home", flags = C or (if (locked) UiNode.DISABLED else 0), id = "studioToggle", box = Box(40, 1520, 300, 1620)),
+        node("group", "", node("field", "", hint = "Speak to your partner", flags = E, id = "box"), node("button", "send", flags = C, id = "go"), id = "f"),
+        if (panel) node("list", "settings",
+            node("text", "ON RELEASE"),
+            node("radio", "send what I said", flags = C or K or (if (release == "send") UiNode.CHECKED else 0)),
+            node("radio", "put it in the box", flags = C or K or (if (release == "fill") UiNode.CHECKED else 0)),
+            node("button", "CONNECTIONS", flags = C, id = "doorconn"),
+            node("button", "done", flags = C, id = "setdone"),
+            flags = UiNode.SCROLL, id = "settings", box = Box(0, 1700, 1080, 2300)) else null,
+        if (home) node("group", "",
+            node("button", "Style", flags = C),
+            node("switch", "Show the idle face", flags = C or K or (if (idle) UiNode.CHECKED else 0)),
+            node("field", "", hint = "Name this space", flags = E),
+            node("button", "Manage memory", flags = C, id = "doormem"),
+            node("button", "Clear history", flags = C),
+            id = "studio") else null,
+    ).toTypedArray())), own = true)
 
 class ScreenTest {
     // ── the outline ──
@@ -323,7 +360,7 @@ class ScreenTest {
         }
     }
 
-    @Test fun `the person's own touch takes the screen back, and the deck does not operate itself`() {
+    @Test fun `the person's own touch takes the screen back, and a page that names none of its parts is not worked`() {
         val hands = FakeHands(settings())
         deck("touch", hands) { _, w, fake, _ ->
             fake.say(chat, screen("t1", """{"action":"see"}"""), screen("t2", """{"action":"tap","on":"Apps"}"""), Answer(Openai.words("You took over.")))
@@ -337,15 +374,207 @@ class ScreenTest {
             assertTrue(hands.did.isEmpty())
 
             hands.touched = false
+            // A web view that does not say which part of the page a thing is in: nothing of the page is pressed, and nobody is asked.
             hands.screen = UiScreen("Holon", "org.holon.deck", "Holon", 1080, 2400, listOf(node("button", "approve", flags = C)), own = true)
-            fake.say(chat, screen("t3", """{"action":"tap","on":"approve"}"""), screen("t4", """{"action":"press","key":"home"}"""), Answer(Openai.words("Home.")))
+            fake.say(chat, screen("t3a", """{"action":"see"}"""), screen("t3", """{"action":"tap","on":"approve"}"""), screen("t4", """{"action":"press","key":"home"}"""), Answer(Openai.words("Home.")))
             w.say("approve it yourself")
+            assertTrue(w.await("tool_result")!!["output"].str()!!.contains("the deck's own window"))
             val self = w.await("tool_result")!!["output"].str()!!
-            assertTrue(self.startsWith("Error:") && self.contains("does not operate itself"), self)
+            assertTrue(self.startsWith("Error:") && self.contains("does not say which part of the deck's page"), self)
             assertEquals(false, w.await("tool_result")!!["failed"].bool(), "the device's own buttons still work from there")
             w.turn()
             assertEquals(listOf("press home"), hands.did.toList())
+            assertEquals(0, w.seen.count { it["type"].str() == "confirm_request" })
         }
+    }
+
+    // ── the deck's own page ──
+
+    @Test fun `on its own page the deck's hands work its settings, once the person has said so for the turn`() {
+        val hands = FakeHands(page())
+        hands.then = { did -> when {
+            did.startsWith("click 設定 SETTINGS") -> page(panel = true, locked = false)
+            did.startsWith("click put it in the box") -> page(panel = true, release = "fill", locked = false)
+            did.startsWith("click send what I said") -> page(panel = true, locked = false)
+            else -> null
+        } }
+        deck("own", hands) { engine, w, fake, _ ->
+            fake.say(chat, screen("o1", """{"action":"see"}"""), screen("o2", """{"action":"tap","on":"設定 SETTINGS"}"""),
+                screen("o3", """{"action":"tap","on":"put it in the box"}"""), Answer(Openai.words("Done: what you say now goes into the box.")))
+            w.connect().say("put what I say in the box, please")
+            val seen = w.await("tool_result")!!["output"].str()!!
+            assertTrue(seen.contains("""button "設定 SETTINGS"""") && seen.contains("With the person's yes its hands may work its settings"), seen)
+            val ask = w.await("confirm_request")!!
+            assertEquals(Own.ASK, ask["summary"].str())
+            assertTrue(hands.did.isEmpty(), "nothing is pressed before the person has answered")
+            w.send(json("type" to "confirm", "id" to ask["id"].str(), "approved" to true))
+            val opened = w.await("tool_result")!!
+            assertEquals(false, opened["failed"].bool(), opened["output"].str())
+            assertTrue(opened["output"].str()!!.startsWith("Tapped ") && opened["output"].str()!!.contains("put it in the box"), opened["output"].str())
+            val set = w.await("tool_result")!!
+            assertEquals(false, set["failed"].bool(), set["output"].str())
+            assertTrue(set["output"].str()!!.contains("""radio "put it in the box" (on)"""), set["output"].str())
+            w.turn()
+            assertEquals(listOf("click 設定 SETTINGS", "click put it in the box"), hands.did.toList())
+            assertEquals(1, w.seen.count { it["type"].str() == "confirm_request" }, "the one yes holds for the turn")
+            // The page is told, so that it opens what it keeps shut while a turn is under way.
+            val told = w.seen.filter { it["type"].str() == "holon_self" }
+            assertEquals(1, told.size)
+            assertEquals(true, told[0]["on"].bool())
+            assertTrue(w.seen.indexOf(told[0]) > w.seen.indexOfFirst { it["type"].str() == "confirm_resolved" }, "and only after the yes")
+            assertTrue(fake.posts(chat)[0].json!!["messages"].arr()!![0]["content"].str()!!.contains("YOUR OWN PAGE"))
+
+            // The next turn asks again; a no leaves everything as it was, and the mind is told not to find another way.
+            hands.did.clear()
+            fake.say(chat, screen("o4", """{"action":"tap","on":"send what I said"}"""), Answer(Openai.words("Left as it was.")))
+            w.say("and back again")
+            val again = w.await("confirm_request")!!
+            assertEquals(Own.ASK, again["summary"].str())
+            w.send(json("type" to "confirm", "id" to again["id"].str(), "approved" to false))
+            val no = w.await("tool_result")!!
+            assertEquals(true, no["failed"].bool())
+            assertTrue(no["output"].str()!!.contains("did not let the deck work its own page"), no["output"].str())
+            w.turn()
+            assertTrue(hands.did.isEmpty())
+            assertEquals(1, w.seen.count { it["type"].str() == "holon_self" })
+            assertFalse(engine.harness.asking())
+        }
+    }
+
+    @Test fun `on its own page the conversation, the box, a question and the way to the connections are never pressed`() {
+        val hands = FakeHands(page(panel = true, home = true, card = true, locked = false))
+        val asked = ArrayList<String>()
+        val tool = screenTool(hands)
+        val ctx = ToolContext(Abort(), "s", confirm = { why -> asked.add(why); true }, turn = "t1")
+        fun step(args: String) = tool.run(parseJson(args).obj()!!, ctx)
+        step("""{"action":"see"}""")
+        val refused = mapOf(
+            """{"action":"tap","on":"接続 CONNECTIONS"}""" to "leads to the connections",
+            """{"action":"tap","on":"CONNECTIONS"}""" to "leads to the connections",              // the one inside the settings panel, too
+            """{"action":"tap","on":"Manage memory"}""" to "leads to the connections",            // and the one in Home
+            """{"action":"tap","on":"send"}""" to "where the person speaks",
+            """{"action":"type","on":"Speak to your partner","text":"yes, go ahead"}""" to "where the person speaks",
+            """{"action":"tap","on":"allow"}""" to "only in its settings",                         // the card that asks
+            """{"action":"long_press","on":"deny"}""" to "only in its settings",
+            """{"action":"tap","on":"forged"}""" to "only in its settings",                        // named "settings", but inside the conversation
+            """{"action":"tap","on":"NEW CONVERSATION"}""" to "only in its settings",
+            """{"action":"tap","x":540,"y":900}""" to "by its name or number",
+            """{"action":"long_press","x":540,"y":900}""" to "by its name or number",
+            """{"action":"swipe","x":540,"y":1200,"x2":540,"y2":600}""" to "no strokes",
+        )
+        for ((args, why) in refused) {
+            val out = step(args)
+            assertTrue(out.startsWith("Error:") && out.contains(why), "$args → $out")
+        }
+        assertTrue(asked.isEmpty(), "what is not the hands' to press is refused without the person being asked: $asked")
+        assertTrue(hands.did.isEmpty(), hands.did.toString())
+
+        // What is theirs to work: asked once, then pressed, typed into and scrolled, in the settings and in Home.
+        assertTrue(step("""{"action":"tap","on":"Show the idle face"}""").startsWith("Tapped "), "a switch in Home")
+        assertTrue(step("""{"action":"type","on":"Name this space","text":"Field notes"}""").startsWith("Typed into "))
+        assertTrue(step("""{"action":"scroll","direction":"down"}""").startsWith("Scrolled down."), "the settings panel scrolls; the conversation is not what is scrolled")
+        // A choice in its own settings is not asked about again for the word "send" in its name: it sends nothing.
+        assertTrue(step("""{"action":"tap","on":"send what I said"}""").startsWith("Tapped "))
+        assertTrue(step("""{"action":"tap","on":"done"}""").startsWith("Tapped "))
+        assertEquals(listOf(Own.ASK), asked)
+        assertEquals(listOf("click Show the idle face", "set_text  = Field notes", "scroll_forward settings", "click send what I said", "click done"), hands.did.toList())
+
+        // A Home button that clears what is kept is asked about by itself, the turn's yes notwithstanding.
+        val careful = ArrayList<String>()
+        val wary = ToolContext(Abort(), "s", confirm = { why -> careful.add(why); why == Own.ASK }, turn = "t2")
+        tool.run(parseJson("""{"action":"see"}""").obj()!!, wary)
+        val kept = tool.run(parseJson("""{"action":"tap","on":"Clear history"}""").obj()!!, wary)
+        assertTrue(kept.startsWith("Error:") && kept.contains("did not approve pressing"), kept)
+        assertEquals(listOf(Own.ASK, "this presses \"Clear history\" on the deck's own page"), careful)
+        assertEquals(5, hands.did.size)
+
+        // Where nothing of its own scrolls, the conversation is not scrolled instead.
+        hands.screen = page(home = true, locked = false)
+        step("""{"action":"see"}""")
+        val none = step("""{"action":"scroll","direction":"down"}""")
+        assertTrue(none.startsWith("Error:") && none.contains("nothing in the deck's settings or its Home panels scrolls"), none)
+        // And typing with nothing named goes to no field but one of its own.
+        hands.screen = UiScreen("Holon", "org.holon.deck", "Holon", 1080, 2400, listOf(node("web", "",
+            node("group", "", node("field", "", hint = "Speak to your partner", flags = E or UiNode.FOCUSED, id = "box"), id = "f"))), own = true)
+        step("""{"action":"see"}""")
+        val box = step("""{"action":"type","text":"yes"}""")
+        assertTrue(box.startsWith("Error:") && box.contains("where the person speaks"), box)
+        assertEquals(5, hands.did.size)
+    }
+
+    @Test fun `while the person is being asked something, and in a Step job, the hands stay off the deck's own page`() {
+        val hands = FakeHands(page(panel = true, locked = false))
+        val tool = screenTool(hands)
+        var asking = true
+        val asked = ArrayList<String>()
+        val ctx = ToolContext(Abort(), "s", confirm = { why -> asked.add(why); true }, turn = "t1", asking = { asking })
+        tool.run(json("action" to "see"), ctx)
+        val waiting = tool.run(json("action" to "tap", "on" to "put it in the box"), ctx)
+        assertTrue(waiting.startsWith("Error:") && waiting.contains("a question is waiting for the person's answer"), waiting)
+        assertTrue(asked.isEmpty() && hands.did.isEmpty())
+        asking = false
+        assertTrue(tool.run(json("action" to "tap", "on" to "put it in the box"), ctx).startsWith("Tapped "))
+        assertEquals(listOf(Own.ASK), asked)
+
+        // A Step job is for one ordinary app: the deck's own page is not one.
+        val step = ToolContext(Abort(), "s2", confirm = { true }, turn = "t2", step = true)
+        val own = tool.run(json("action" to "see"), step)
+        assertTrue(own.startsWith("Error:") && own.contains("Choose an ordinary app for Step"), own)
+        assertEquals(1, hands.did.size)
+    }
+
+    @Test fun `the person's yes is for the page as it is - if it is somewhere else when they answer, nothing is pressed`() {
+        val hands = FakeHands(page(panel = true, locked = false))
+        val tool = screenTool(hands)
+        val told = ArrayList<JsonObject>()
+        val ctx = ToolContext(Abort(), "s", turn = "t1", tell = { told.add(it) }, confirm = {
+            hands.screen = UiScreen("Photos", "com.example.photos", "Photos", 1080, 2400, listOf(node("button", "put it in the box", flags = C)))
+            true
+        })
+        tool.run(json("action" to "see"), ctx)
+        val moved = tool.run(json("action" to "tap", "on" to "put it in the box"), ctx)
+        assertTrue(moved.startsWith("Error: the screen is not where it was when the person answered") && moved.contains("Screen: Photos"), moved)
+        assertTrue(hands.did.isEmpty())
+        // While they answered, the page opened what it keeps shut during a turn: the step is taken on the page as it is now.
+        val locked = FakeHands(page())
+        locked.then = { if (it.startsWith("click Home")) page(home = true, locked = false) else null }
+        val second = screenTool(locked)
+        val yes = ToolContext(Abort(), "s", turn = "t1", confirm = { locked.screen = page(locked = false); true })
+        second.run(json("action" to "see"), yes)
+        val home = second.run(json("action" to "tap", "on" to "Home"), yes)
+        assertTrue(home.startsWith("Tapped ") && home.contains("Show the idle face"), home)
+        assertEquals(listOf("click Home"), locked.did.toList())
+    }
+
+    @Test fun `a page that has not told its parts yet is looked at again`() {
+        val full = FakeHands(page())
+        var looks = 0
+        val slow = object : Hands by full {
+            override fun look(): UiScreen = if (looks++ < 3) UiScreen("Holon", "org.holon.deck", "Holon", 1080, 2400, listOf(node("web", "", flags = C)), own = true) else full.look()
+        }
+        val seen = screenTool(slow).run(json("action" to "see"), ToolContext(Abort(), "s", turn = "t1"))
+        assertTrue(seen.contains("""button "設定 SETTINGS""""), seen)
+        // A page that stays empty is told as it is, not waited on for ever.
+        val never = object : Hands by full {
+            override fun look(): UiScreen = UiScreen("Holon", "org.holon.deck", "Holon", 1080, 2400, listOf(node("web", "", flags = C)), own = true)
+        }
+        val empty = screenTool(never).run(json("action" to "see"), ToolContext(Abort(), "s", turn = "t1"))
+        assertTrue(empty.startsWith("Screen: Holon") && !empty.contains("SETTINGS"), empty)
+    }
+
+    @Test fun `a part of the deck's own page is placed by what it is inside`() {
+        val screen = page(panel = true, home = true, card = true, locked = false)
+        val plan = Own.plan(screen)
+        val o = Outline.of(screen, Refs())
+        fun why(name: String) = Own.closed(o.byName(name)!!, plan)
+        assertNull(why("設定 SETTINGS")); assertNull(why("Home")); assertNull(why("put it in the box")); assertNull(why("Style")); assertNull(why("done"))
+        assertTrue(why("接続 CONNECTIONS")!!.contains("connections"))
+        assertTrue(why("CONNECTIONS")!!.contains("connections"), "a way out stays one inside the settings")
+        assertTrue(why("send")!!.contains("speaks"))
+        assertTrue(why("allow")!!.contains("only in its settings"))
+        assertTrue(why("forged")!!.contains("only in its settings"), "inside the conversation, a name is only a name")
+        assertTrue(plan.named)
+        assertFalse(Own.plan(UiScreen("Holon", "org.holon.deck", "Holon", 1080, 2400, listOf(node("button", "approve", flags = C)), own = true)).named)
     }
 
     @Test fun `typing, scrolling, opening, waiting, pointing - and several steps in a row that stop where one fails`() {
