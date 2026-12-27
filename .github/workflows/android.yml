@@ -147,10 +147,10 @@ jobs:
             target: google_apis
             arch: x86_64
             suite: device
-            # Match the device profile used for local WebView tests. Keep
-            # GLES and use the current SwiftShader mode on the modern guest.
+            # Keep GLES enabled. Direct SwiftShader can take down the entire
+            # hosted guest at WebView startup. Route GLES through ANGLE.
             profile: pixel_6
-            gpu: swiftshader
+            gpu: swangle
             extra_options: -memory 3072 -feature -Vulkan
     steps:
       - uses: actions/checkout@v4
@@ -187,7 +187,7 @@ jobs:
           emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim ${{ matrix.extra_options }}
           disable-animations: true
           script: |
-            node tests/android/${{ matrix.suite }}.js android/dist/*debug.apk || { adb shell dumpsys activity exit-info org.holon.deck | head -50; adb logcat -d -b crash -t 100; adb logcat -d -s ActivityManager:E AndroidRuntime:E chromium:E | tail -35; exit 1; }
+            node tests/android/${{ matrix.suite }}.js android/dist/*debug.apk || { adb devices; timeout 10s adb shell dumpsys activity exit-info org.holon.deck | head -50; timeout 10s adb logcat -d -b crash -t 100; timeout 10s adb logcat -d -s ActivityManager:E AndroidRuntime:E chromium:E | tail -35; exit 1; }
             if [ "${{ matrix.api }}" = 36 ]; then node tests/android/work.js; fi
             if [ "${{ matrix.api }}" = 36 ]; then adb install android/fixture/build/outputs/apk/debug/fixture-debug.apk && node tests/android/hands.js; fi
             if [ -f new.apk ]; then node tests/android/upgrade.js old.apk new.apk; fi
@@ -195,5 +195,5 @@ jobs:
         if: failure()
         run: |
           free -h
-          adb devices
+          command -v adb >/dev/null && adb devices || true
           sudo dmesg | grep -Ei 'out of memory|killed process|qemu.*segfault' | tail -20 || true
