@@ -35,8 +35,8 @@ class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     companion object { val NONE = Box(0, 0, 0, 0) }
 }
 
-/** One thing on the screen, as the device describes it. */
-class UiNode(
+/** One thing on the screen, as the device describes it. (Java callers may leave out the later fields, as Kotlin ones do.) */
+class UiNode @JvmOverloads constructor(
     val role: String,                   // button, field, text, image, switch, checkbox, radio, slider, list, tab, link, web, group
     val label: String = "",             // what it says, or is described as
     val value: String = "",             // what a field holds; where a slider stands
