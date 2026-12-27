@@ -44,13 +44,27 @@ async function fetchFeed(source,signal){
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
+// How long the reading's answer may be, the model's thinking included. The
+// person's own limit for this connection governs, higher or lower. Without
+// one it is an eighth of the model's window, between 4,096 and 16,384: a
+// model that thinks before it answers spends some thousands of tokens first,
+// and a fixed 4,096 left such a model nothing to answer with.
+function budget(provider,usual){
+  const own=parseInt(provider&&provider.max_tokens,10);
+  if(own>0)return own;
+  const size=parseInt(provider&&(provider.context_window||provider.context_size),10)||
+    (provider&&provider.type==='ollama'?parseInt(usual,10):0)||0;
+  return Math.min(16384,Math.max(4096,Math.floor(size/8)));
+}
 async function infer(input,signal){
   const model=require('./src/ollama'),provider=model.getActiveProvider();
+  let usual=0;
+  try{usual=require('./src/constants').MODEL_CTX;}catch{}
   // Some Qwen servers exhaust the entire answer budget before emitting JSON.
   // Constrain only this request. Never re-send a rejected reading automatically.
   const responseFormat=provider.type==='openai' && /qwen/i.test(provider.model) ? format : undefined;
   const r=await model.streamChat({messages:[{role:'system',content:instructions.join('\n')},{role:'user',content:input}],
-    tools:[],think:false,responseFormat,maxTokens:4096,signal,onToken:()=>{}});
+    tools:[],think:false,responseFormat,maxTokens:budget(provider,usual),signal,onToken:()=>{}});
   if(r.truncated)throw Error('limit');
   return r.response;
 }
@@ -135,4 +149,4 @@ function summary(s){
   return {threads,at:s.at,status:s.status,reason:s.reason,count:s.journal?.length||0,watch:s.watch?.length||0,
     feeds:Object.keys(feeds).length,available:s.available?.length||0,items:(s.journal||[]).slice(-12).reverse()};
 }
-module.exports={scan,summary,records,fetchFeed};
+module.exports={scan,summary,records,fetchFeed,budget};

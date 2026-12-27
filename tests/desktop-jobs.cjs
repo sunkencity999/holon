@@ -491,6 +491,23 @@ test('host recommendations distinguish capacity, pressure and an absent computer
   }
 });
 
+test('the reading may answer as long as the person set, or a share of the model window',()=>{
+  const {budget}=curiosity;
+  assert.equal(budget({type:'openai',context_window:262144}),16384);
+  assert.equal(budget({type:'openai',context_window:65536}),8192);
+  assert.equal(budget({type:'openai',context_window:8192}),4096);
+  assert.equal(budget({type:'openai'}),4096);
+  assert.equal(budget({type:'openai'},131072),4096);
+  assert.equal(budget({type:'ollama'},131072),16384);
+  assert.equal(budget({type:'ollama'}),4096);
+  assert.equal(budget({type:'llamacpp',context_size:32768}),4096);
+  assert.equal(budget({type:'llamacpp',context_size:131072}),16384);
+  assert.equal(budget({type:'anthropic',max_tokens:48000,context_window:1000000}),48000);
+  assert.equal(budget({type:'openai',max_tokens:512,context_window:262144}),512);
+  assert.equal(budget({type:'openai',max_tokens:'0',context_window:'262144'}),16384);
+  assert.equal(budget(null),4096);
+});
+
 test('standing questions compare quiet baselines, retain history and validate exact, source-bound quotes',async()=>{
   let day=0, prompts=0, previous, request;
   const run=async(notes,reply)=>{

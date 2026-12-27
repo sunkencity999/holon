@@ -33,8 +33,18 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
     private val briefs = Briefs(platform) { input, abort ->
         draft("You are Holon. Produce a text draft from this request only. No actions or tools are available.",input,abort)
     }
+    /**
+     * How long the daily reading's answer may be, the model's thinking included. The person's own limit for this
+     * mind ("longest answer", on the connections page) governs, higher or lower. Where they set none it is an eighth
+     * of the model's window, between READING_LEAST and READING_MOST: a model that thinks before it answers spends
+     * some thousands of tokens first, and a fixed 4096 left such a model nothing to answer with.
+     */
+    internal fun readingBudget(): Int =
+        config.mind.maxTokens ?: (mind(false).context / 8).coerceIn(READING_LEAST, READING_MOST)
+
+    /** [whole]: an answer cut off at the limit is no answer, and is refused as "limit" rather than returned in part. */
     internal fun draft(system: String, input: String, abort: Abort, budget: Int = 1536,
-                       format: JsonObject? = null): String {
+                       format: JsonObject? = null, whole: Boolean = budget > 1536): String {
         val current = config.mind
         val cfg = MindConfig(current.type, current.baseUrl, current.model, current.apiVersion,
             current.context, minOf(current.maxTokens ?: budget, budget))
@@ -44,7 +54,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                 override fun text(piece: String) {}
                 override fun thinking(piece: String) {}
             }, abort, base, responseFormat = format?.takeIf { cfg.model.contains("qwen", ignoreCase = true) })
-        if (budget>1536 && result.stop=="length") throw Refused("limit")
+        if (whole && result.stop=="length") throw Refused("limit")
         return result.text
     }
     val harness = Harness()
@@ -644,6 +654,8 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
         const val MAX_RESULT = 16_000
         const val CONFIRM_TTL_MS = 60_000L      // the page's own count: an unanswered request is a no
         const val PAUSE_MS = 5_000L             // "pause": how long a step is shown before it goes ahead
+        const val READING_LEAST = 4096          // the daily reading's answer, thinking included, where the person set no limit:
+        const val READING_MOST = 16_384         // an eighth of the model's window, no less than the first and no more than the second
     }
 }
 

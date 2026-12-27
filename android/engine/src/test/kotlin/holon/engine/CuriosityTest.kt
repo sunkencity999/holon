@@ -29,6 +29,49 @@ class CuriosityTest {
         }
     }
 
+    @Test fun theReadingAnswersAsLongAsThePersonSetOrAShareOfTheWindow() {
+        DeskFor("budget").use { desk ->
+            FakeServer().use { fake ->
+                val engine=Engine(desk.platform)
+                try {
+                    val path="/v1/chat/completions"
+                    val answer="""{"items":[],"watch":[]}"""
+                    fun wired(context:Int?,most:Int?) { engine.config.mind=MindConfig("openai",fake.url+"/v1","other",context=context,maxTokens=most); engine.forgetMind() }
+                    fun read():String = engine.draft(Curiosity.prompt,"{}",Abort(),engine.readingBudget(),Curiosity.format,whole=true)
+                    // Nothing set: an eighth of the window, within its two bounds. A model that thinks first is left room to answer.
+                    wired(262144,null); assertEquals(Engine.READING_MOST,engine.readingBudget())
+                    wired(65536,null); assertEquals(8192,engine.readingBudget())
+                    wired(8192,null); assertEquals(Engine.READING_LEAST,engine.readingBudget())
+                    wired(null,null); assertEquals(Engine.READING_LEAST,engine.readingBudget())
+                    // The person's own limit governs, above what a reading asks for unbidden and below it, and is what the mind is sent.
+                    for(set in listOf(48000,512)){
+                        wired(262144,set)
+                        assertEquals(set,engine.readingBudget())
+                        fake.say(path,Answer(Openai.words(answer)))
+                        assertEquals(answer,read())
+                        assertEquals(set,fake.posts(path).last().json!!["max_tokens"].int())
+                    }
+                    wired(262144,null)
+                    fake.say(path,Answer(Openai.words(answer)))
+                    assertEquals(answer,read())
+                    assertEquals(Engine.READING_MOST,fake.posts(path).last().json!!["max_tokens"].int())
+                    // An answer cut off at the limit is no reading, however small the limit: it is told as the limit, not as a bad answer.
+                    val cut=listOf("data: "+json("choices" to listOf(json("delta" to json("content" to "{\"items\":[")))).compact(),
+                        "data: "+json("choices" to listOf(json("delta" to json(),"finish_reason" to "length"))).compact(),"data: [DONE]")
+                    for(set in listOf<Int?>(512,null)){
+                        wired(262144,set)
+                        fake.say(path,Answer(cut))
+                        assertEquals("limit",assertFailsWith<Refused> { read() }.message)
+                    }
+                    // A short draft is still short, and is given back as far as it got.
+                    fake.say(path,Answer(cut))
+                    assertEquals("{\"items\":[",engine.draft("Short draft","Example",Abort()))
+                    assertEquals(1536,fake.posts(path).last().json!!["max_tokens"].int())
+                } finally { engine.stop() }
+            }
+        }
+    }
+
     @Test fun evidenceAndContinuity() {
         var time=1L
         var response=""
