@@ -339,7 +339,7 @@ class Deck(private val engine: Engine) : Site {
                 json("name" to it.name, "label" to it.label, "why" to it.why, "granted" to it.granted, "how" to it.how, "steps" to (it.steps.ifEmpty { Skip }))
             },
             "session" to settings["session"],
-            "sessions" to engine.sessions.list().take(60).map {
+            "sessions" to engine.sessions.list(60).map {
                 json("id" to it.id, "title" to it.title, "updated" to it.updated, "messages" to it.messages, "busy" to engine.harness.busy(it.id))
             },
             "memory" to engine.memory.all().map { json("name" to it.name, "about" to it.description, "type" to it.type) },

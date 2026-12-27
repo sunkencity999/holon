@@ -272,7 +272,8 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                 "switch_session" -> {
                     val id = m["sessionId"].str()?.takeIf { Sessions.valid(it) } ?: return
                     client.session = id
-                    val shown = sessions.read(id).mapNotNull {
+                    val limit = if (m["displayLimit"].int() == 40) 40 else Int.MAX_VALUE
+                    val shown = sessions.latest(id, limit) {
                         when {
                             it.role == "tool" && it.name == "present_media" && !it.failed ->
                                 parseJson(it.content)["urls"].arr()?.let { urls ->

@@ -19,6 +19,7 @@ on:
       - "docs/android-review/**"
       - "tests/browser/phone.js"
       - "tests/browser/studio.cjs"
+      - "tests/browser/performance.cjs"
       - "tests/browser/front.cjs"
       - "tests/browser/media.cjs"
       - "tests/browser/fake-mind.js"
@@ -110,6 +111,7 @@ jobs:
           node --test tests/android/peer.cjs
           export HOLON_CHROME="$(which google-chrome)"
           node tests/browser/studio.cjs
+          node tests/browser/performance.cjs
           HOLON_ENGINE="$PWD/android/engine/build/install/holon-engine/bin/holon-engine" node tests/browser/studio.cjs
           node docs/android-review/probe.cjs --gate
           java -cp 'android/engine/build/install/holon-engine/lib/*' docs/android-review/DispatchProbe.java --gate

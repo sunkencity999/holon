@@ -14,7 +14,7 @@
 
 body[data-theme="yako"] {
   --yk-bg: #05060c; --yk-deep: #080a14; --yk-panel: #0a0d1a; --yk-line: #1c2647;
-  --yk-ink: #d9e4ff; --yk-dim: #6c7aa8; --yk-faint: #38436b;
+  --yk-ink: #d9e4ff; --yk-dim: #9aaad2; --yk-faint: #788ab3;
   --yk-cy: #36e6ff; --yk-mg: #ff3d8b; --yk-am: #ffb02e; --yk-gr: #5dff9e;
   --yk-vi: #b48cff; --yk-rd: #ff4438;
   --yk-p: var(--yk-dim);            /* the colour of the present state; set by yako.js */
@@ -124,7 +124,7 @@ body[data-theme="yako"] .yk-core::before {    /* a floor of light running to a h
 body[data-theme="yako"] .yk-stage {
   position: relative; z-index: 1; flex: 1 1 auto; min-height: 12rem; display: grid; place-items: center;
 }
-body[data-theme="yako"] #yk-ring { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; display: block; }
+body[data-theme="yako"] .yk-plate,body[data-theme="yako"] #yk-ring { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; display: block; }
 body[data-theme="yako"] .yk-readout {
   position: relative; z-index: 2; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: .55rem;
 }
@@ -270,7 +270,7 @@ body[data-theme="yako"] .turn.you {
   border-left: 0; padding-left: 1.25em; text-indent: -1.25em;      /* the mark hangs; the words line up */
 }
 body[data-theme="yako"] .turn.you::before { content: "▶ "; color: var(--yk-mg); }
-body[data-theme="yako"] .turn.old { opacity: .5; }
+body[data-theme="yako"] .turn.old { opacity: .86; }
 body[data-theme="yako"] .turn strong { color: #fff; }
 body[data-theme="yako"] .turn code { background: rgba(54, 230, 255, .08); color: var(--yk-cy); border-radius: 0; }
 body[data-theme="yako"] .turn pre { background: var(--yk-deep); border: 1px solid var(--yk-line); border-left: 2px solid var(--yk-vi); border-radius: 0; }

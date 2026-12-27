@@ -166,7 +166,7 @@ class Self(private val engine: Engine) {
         if (missing.isNotEmpty()) append("- not possible here: ").append(missing.joinToString("; ")).append('\n')
         if (small.isNotEmpty()) append("- left out because your window is small: ").append(small.joinToString(", ")).append('\n')
 
-        append("\nWHAT YOU KEEP\n- ").append(count(engine.sessions.list().size, "conversation", "conversations")).append(" (this one is ").append(session).append("), ")
+        append("\nWHAT YOU KEEP\n- ").append(count(engine.sessions.recent().size, "conversation", "conversations")).append(" (this one is ").append(session).append("), ")
         append(count(engine.memory.all().size, "memory", "memories")).append(", ")
         append(count(engine.workspace.root.walkTopDown().count { it.isFile }, "file", "files")).append(" in your folder\n")
         append("- on this device only, in the app's own storage: connections.json (your settings), deck-settings.json (the page's), sessions/, memory/, workspace/. ")

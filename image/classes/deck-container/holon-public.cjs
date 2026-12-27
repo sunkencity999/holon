@@ -5,10 +5,7 @@ const dns=require('node:dns'),https=require('node:https');
 const siphon=()=>require('stealth-siphon');
 const domain=/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
 function pageURL(raw){
-  // A site's own feed may name any public HTTPS page. A feed's query string is
-  // part of its address (Squarespace sites serve rss only at ?format=rss), so
-  // a feed address may carry one; a page address may not.
-  if(typeof raw!=='string'||raw.length>512||!/^https:\/\/[a-z0-9.-]+(?:[/?][^?#\s\\]*)?(?:\?[^?#\s\\]*)?$/i.test(raw))throw Error();
+  if(typeof raw!=='string'||raw.length>512||!/^https:\/\/[a-z0-9.-]+(?:\/[^?#\s\\]*)?$/i.test(raw))throw Error();
   const u=new URL(raw);
   if(!domain.test(u.hostname)||/\.(?:local|internal|localhost|lan|home|arpa)$/i.test(u.hostname))throw Error();
   return u.href;
@@ -135,7 +132,13 @@ function source(key){
   if(typeof key!=='string'||key.length>600)throw Error();
   if(key==='hn')return 'https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=10';
   if(/^yt:UC[\w-]{22}$/.test(key))return 'https://www.youtube.com/feeds/videos.xml?channel_id='+key.slice(3);
-  if(key.startsWith('rss:'))return pageURL(key.slice(4));
+  if(key.startsWith('rss:')){
+    // Allow public feed selectors without accepting tokens or private query links.
+    const url=key.slice(4),split=url.indexOf('?'),suffix=split<0?'':url.slice(split);
+    if(url.length>512)throw Error();
+    if(suffix&&!/^\?(?:format=(?:rss|atom|xml)|feed=(?:rss2?|atom))$/i.test(suffix))throw Error();
+    return pageURL(url.slice(0,url.length-suffix.length))+suffix;
+  }
   if(key.length>128)throw Error();
   if(/^#[a-z0-9_]{1,50}$/i.test(key))return 'https://mastodon.social/api/v1/timelines/tag/'+key.slice(1)+'?limit=10';
   if(key.startsWith('@')&&domain.test(key.slice(1)))

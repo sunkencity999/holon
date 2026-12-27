@@ -101,7 +101,18 @@
     wrap.append(input,document.createTextNode(title));parent.append(wrap);return input;
   }
   function begin(title,sub) { page.append(label(name()),el("h2","",title));if(sub)page.append(noteLine(sub)); }
-  const toggle=btn("Home",()=>ui.hidden ? show("Home") : chat());
+  // A transient read failure must leave a working Home *and* a way back
+  // to Chat. Keep the same toggle handler when retrying the initial load.
+  let loading=true;
+  const toggle=btn("Home",async()=>{
+    if(!ui.hidden){chat();return;}
+    if(!state){
+      loading=toggle.disabled=true;
+      try{await load();applyStyle();applyPolicy();}
+      finally{loading=false;toggle.disabled=!!active()||privateMode();}
+    }
+    show("Home");
+  });
   toggle.id="studioToggle";toggle.setAttribute("aria-controls","studio");
   const bar=$(MOBILE?"mobile-tools":"desk");
   bar.insertBefore(toggle,MOBILE?bar.querySelector("#mobile-stop"):bar.firstChild);
@@ -193,7 +204,10 @@
     return new Promise((resolve,reject)=>{
       if(!ws || ws.readyState!==1 || privateMode())return reject(Error("Reconnect to the deck first."));
       const request=uid(),session=talkingIn;
-      const timer=setTimeout(()=>{requests.delete(request);reject(Error("No receipt. Refresh before retrying."));},9000);
+      // A shelf page or RSS source can need two independent 6.5 s reads
+      // (robots policy and content). Keep the short deadline for local work.
+      const wait=action==="page"||action==="feed"?16000:9000;
+      const timer=setTimeout(()=>{requests.delete(request);reject(Error("No receipt. Refresh before retrying."));},wait);
       requests.set(request,m=>{
         clearTimeout(timer);requests.delete(request);
         if(session!==talkingIn || m.error)reject(Error(m.error || "Conversation changed."));
@@ -208,6 +222,7 @@
   const front=frontPage({doc:()=>state,space,change,call,show,here,begin,page,btn,primary,row,heading,label,noteLine,panel,stamp,cut,
     choice,checked,field,uid,tile,notice,fillDraft,capture,lastReply,social,allowed:()=>allowed(),api});
   function releasePreview(){
+    front.leave();
     if(api.closeMedia)api.closeMedia(page);      // the front page's viewer; a video in the conversation is not this page's
     page.querySelectorAll("[data-preview]").forEach(node=>{
       if(node.pause)node.pause();
@@ -215,12 +230,15 @@
       node.removeAttribute("src");node.removeAttribute("data-preview");
     });
   }
+  let readingPlace=null;
   function chat() {
     releasePreview();
     if(!ui.hidden && dirty) rememberEditor();
     ui.hidden=true;body.classList.remove("studio-open");seq++;
     toggle.textContent="Home";toggle.setAttribute("aria-expanded","false");dirty=false;
-    log.scrollTop=log.scrollHeight;
+    log.scrollTop=readingPlace && readingPlace.session===talkingIn && !S.busy && !S.asks.size ?
+      readingPlace.y : log.scrollHeight;
+    readingPlace=null;
     if(!TOUCH && !S.busy)box.focus();
   }
   function rememberEditor(){
@@ -237,7 +255,10 @@
     }
     if(!ui.hidden && dirty)rememberEditor();
     dirty=false;currentEdit=null;
-    if (ui.hidden) tell("leaveChat",{});
+    if(ui.hidden){
+      readingPlace=log.clientHeight && !nearBottom() ? {session:talkingIn,y:log.scrollTop} : null;
+      tell("leaveChat",{});
+    }
     opened=true;view=next;
     ui.hidden=false;body.classList.add("studio-open");
     toggle.textContent="Chat";toggle.setAttribute("aria-expanded","true");
@@ -277,8 +298,25 @@
     const last=turns[turns.length-1];return last && replySource.get(last);
   }
   function resume(){ chat(); }
+  // Fixed line art only. The source of a widget is the validated local style.
+  function glyph(key){
+    const paths={
+      desk:"M3 4h18v16H3zM3 10h18M10 10v10",
+      tasks:"M9 6h12M9 13h12M9 20h12M2 5l2 2 3-4M2 12l2 2 3-4M2 19l2 2 3-4",
+      brief:"M2 13h5l3-9 4 16 3-9 2 2h3",
+      capture:"M4 17v4h4L21 8l-4-4zM14 7l4 4",
+      projects:"M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5",
+      decisions:"M12 21v-6M12 15L5 8V3M2 6l3-3 3 3M12 15l7-7V3M16 6l3-3 3 3",
+      recall:"M16 16l5 5M18 10A8 8 0 1 1 2 10a8 8 0 1 1 16 0",
+      shelf:"M3 4h4v16H3zM9 4h4v16H9zM15 5l4-1 3 15-4 1z"
+    };
+    const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+    const shape=document.createElementNS(svg.namespaceURI,"path");
+    svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");
+    shape.setAttribute("d",paths[key]);svg.appendChild(shape);
+    return svg;
+  }
   function home(){
-    front.setup(page);
     const sp=space(),land=el("div","studio-landing"),hero=el("div","studio-hero");
     const art=el("canvas","studio-art"),copy=el("div","studio-info");
     art.setAttribute("aria-hidden","true");
@@ -302,18 +340,19 @@
       tasks:["Tasks",jobs().length+" requests",goTo("Tasks")],
       brief:["What changed?",sp.seen?"Since "+stamp(sp.seen):"Review activity",goTo("Briefing")],
       capture:["Catch this","Save a draft",()=>capture(box.value,"Composer")],
-      projects:["Spaces",Math.max(1,Object.keys(state.spaces).length)+" workspaces",goTo("Spaces")],
+      projects:["Spaces",Math.max(1,Object.keys(state.spaces).length)+(Object.keys(state.spaces).length>1?" workspaces":" workspace"),goTo("Spaces")],
       decisions:["Decisions",decisions.length+" open",goTo("Desk")],
       recall:["Recall","Search memory",goTo("Recall")],
       shelf:["Shelf",front.kept().length+" pages kept",goTo("Shelf")]};
     style.pads.forEach(k=>{
-      const w=widgets[k],b=btn("",w[2]);b.append(el("strong","",w[0]),el("small","",w[1]));pads.append(b);
+      const w=widgets[k],b=btn("",w[2]);b.append(glyph(k),el("strong","",w[0]),el("small","",w[1]));pads.append(b);
     });
     cards().filter(c=>c.pin && c.kind==="Checklist").forEach(c=>{
       const b=btn("",()=>show("Focus",c));
       b.append(el("strong","",c.title),el("small","",progress(c)));pads.append(b);
     });
     land.append(pads);page.append(land);
+    front.setup(page);
     front.today(seq,page);
     if(scratch.has(talkingIn))page.append(row(primary("Continue unsaved edit",()=>show("Edit",scratch.get(talkingIn).card))));
     if(decisions.length)page.append(heading("Waiting for you"),row(...decisions.slice(0,4).map(c=>btn(c.title,()=>show("Focus",c)))));
@@ -332,7 +371,11 @@
       api.illustrate(canvas,look,stage);
     }
   }
-  window.addEventListener("resize",illustrate);
+  let resizeFrame=0;
+  window.addEventListener("resize",()=>{
+    if(resizeFrame || ui.hidden)return;
+    resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;illustrate();});
+  });
   function mark(){
     const old=space().mark, session=talkingIn;
     begin("Hold my place","Checkpoint this conversation and the next step. Only include drafts you want saved locally.");
@@ -1057,6 +1100,9 @@
   $("talkset").addEventListener("click",()=>{if(!ui.hidden)chat();});
   $("fresh").addEventListener("click",()=>{if(!ui.hidden)chat();});
   function activity(text){history.push(stamp(Date.now())+" · "+text);history=history.slice(-40);}
+  document.addEventListener("holon:disconnect",()=>{
+    requests.forEach(done=>done({error:"Link lost. Check the result after reconnecting."}));
+  });
   document.addEventListener("holon:session",()=>{
     staged=null;history=[];artifacts.clear();chat();if(state){applyPolicy();applyStyle();}
   });
@@ -1064,7 +1110,7 @@
     if(!ui.hidden)chat();if(!privateMode())activity("Started");
   });
   document.addEventListener("holon:paint",()=>{
-    toggle.disabled=!!active() || privateMode();
+    toggle.disabled=loading || !!active() || privateMode();
     ping();
     if(!ui.hidden && ((S.busy&&!S.self)||S.voiceLoop||S.asks.size||privateMode()))chat();
     // A turn that ended with the link (no "done" came): the look it chose is saved, and is worn the next time the page loads.
@@ -1100,14 +1146,12 @@
   api.canSubmit=text=>!changing && !saving && original(text);
   toggle.disabled=true;
   load().then(()=>{
-    applyStyle();applyPolicy();toggle.disabled=!!active()||privateMode();
+    loading=false;applyStyle();applyPolicy();toggle.disabled=!!active()||privateMode();
     // A deck nobody has set up opens on its guide once. HOLON.welcome is the
     // installer's word; a phone keeps its own first steps and offers the guide on Home.
     const guide=!state.welcomed && (state.welcoming || (HOLON.welcome===true && state.rev===0 && !MOBILE));
     if(!opened && allowed() && !box.value && !location.hash){
       if(guide)show("Welcome");else if(look!=="plain" && look!=="yako")show("Home");
     }
-  }).catch(e=>{toggle.disabled=false;toggle.onclick=async()=>{
-    try{await load();applyStyle();show("Home");}catch(error){failure(error);}
-  };});
+  }).catch(()=>{loading=false;toggle.disabled=!!active()||privateMode();});
 })();

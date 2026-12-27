@@ -48,6 +48,12 @@ class PublicWebTest {
     @Test fun storiesChannelsAndFeeds(){
         assertEquals("https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnopqrstuv",PublicWeb.source("yt:UCabcdefghijklmnopqrstuv"))
         assertEquals("https://example.org/feed.xml",PublicWeb.source("rss:https://example.org/feed.xml"))
+        for(suffix in listOf("?format=rss","?feed=rss2","?format=atom")){
+            val url="https://example.org/news"+suffix
+            assertEquals(url,PublicWeb.source("rss:"+url))
+            assertFails { PublicWeb.pageURL(url) }
+            assertFails { PublicWeb.source("rss:"+url+"&token=a") }
+        }
         for (key in listOf("yt:UCshort","yt:XXabcdefghijklmnopqrstuv","rss:http://example.org/feed","rss:https://example.org/feed?key=1",
             "rss:https://router.local/feed","rss:https://127.0.0.1/feed","HN","rss:"))
             assertFails(key) { PublicWeb.source(key) }

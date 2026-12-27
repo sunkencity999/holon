@@ -65,8 +65,53 @@ class Sessions(dir: File) {
     @Synchronized
     fun read(id: String): List<Msg> {
         if (!valid(id)) return emptyList()
-        val text = Files.readText(file(id)) ?: return emptyList()
-        return text.lineSequence().filter { it.isNotBlank() }.mapNotNull { parseJson(it).obj()?.let(Msg::from) }.toList()
+        return lines(file(id)) { it.toList() }
+    }
+
+    private fun <T> lines(f: File, collect: (Sequence<Msg>) -> T): T {
+        val reader = try { f.bufferedReader() } catch (_: java.io.IOException) { return collect(emptySequence()) }
+        return reader.useLines { lines ->
+            collect(lines.mapNotNull { parseJson(it).obj()?.let(Msg::from) })
+        }
+    }
+
+    /** Read the last matching records, without decoding earlier turns.
+     * Find delimiters in bytes so block edges cannot split UTF-8 characters.
+     * Large records spanning blocks are assembled just once. A partial write
+     * or a malformed line is skipped just as it is during full replay. */
+    @Synchronized
+    internal fun <T : Any> latest(id: String, limit: Int, select: (Msg) -> T?): List<T> {
+        if (!exists(id) || limit <= 0) return emptyList()
+        val results = ArrayList<T>()
+        java.io.RandomAccessFile(file(id), "r").use { stream ->
+            val block = ByteArray(16384)
+            var end = stream.length()
+            var cursor = end
+            while (cursor > 0 && results.size < limit) {
+                val size = minOf(block.size.toLong(), cursor).toInt()
+                cursor -= size
+                stream.seek(cursor)
+                stream.readFully(block, 0, size)
+                for (i in size - 1 downTo 0) {
+                    val boundary = block[i] == 10.toByte()
+                    if (!boundary && (cursor != 0L || i != 0)) continue
+                    val offset = if (boundary) i + 1 else 0
+                    val start = cursor + offset
+                    val length = end - start
+                    end = cursor + i
+                    if (length !in 1..Int.MAX_VALUE.toLong()) continue
+                    val line = if (offset + length <= size) String(block, offset, length.toInt(), Charsets.UTF_8)
+                    else {
+                        stream.seek(start)
+                        String(ByteArray(length.toInt()).also { stream.readFully(it) }, Charsets.UTF_8)
+                    }
+                    parseJson(line).obj()?.let(Msg::from)?.let(select)?.let(results::add)
+                    if (results.size == limit) break
+                }
+            }
+        }
+        results.reverse()
+        return results
     }
 
     @Synchronized
@@ -92,19 +137,29 @@ class Sessions(dir: File) {
     @Synchronized
     fun delete(id: String): Boolean = valid(id) && file(id).delete()
 
+    // Heartbeat and inspection only need names and timestamps. Rank files
+    // before decoding summaries so the settings sheet pays for at most 60.
     @Synchronized
-    fun list(): List<SessionInfo> = (dir.listFiles() ?: emptyArray())
+    internal fun recent(): List<Pair<String, Long>> = (dir.listFiles() ?: emptyArray())
         .filter { it.isFile && it.name.endsWith(".jsonl") }
         .mapNotNull { f ->
             val id = f.name.removeSuffix(".jsonl").replaceFirst("--", ":")
-            if (!valid(id)) return@mapNotNull null
-            val messages = read(id)
-            val first = messages.firstOrNull { it.role == "user" && it.content.isNotBlank() }?.content ?: ""
-            SessionInfo(id, first.replace(Regex("\\s+"), " ").trim().take(80), f.lastModified(),
-                messages.count { it.role == "user" || (it.role == "assistant" && it.content.isNotBlank()) })
+            if (valid(id)) id to f.lastModified() else null
         }
-        // Two written in the same instant: the one named later (its name carries the time) is the newer.
-        .sortedWith(compareByDescending<SessionInfo> { it.updated }.thenByDescending { it.id })
+        .sortedWith(compareByDescending<Pair<String, Long>> { it.second }.thenByDescending { it.first })
+
+    @Synchronized
+    fun list(limit: Int = Int.MAX_VALUE): List<SessionInfo> = recent().take(limit).map { (id, updated) ->
+        lines(file(id)) { messages ->
+            var first = ""
+            var count = 0
+            for (msg in messages) {
+                if (msg.role == "user" && first.isEmpty() && msg.content.isNotBlank()) first = msg.content
+                if (msg.role == "user" || (msg.role == "assistant" && msg.content.isNotBlank())) count++
+            }
+            SessionInfo(id, first.replace(Regex("\\s+"), " ").trim().take(80), updated, count)
+        }
+    }
 
     companion object {
         /** A conversation is the harness's to name: "project:channel", as PRE's own page makes them. */

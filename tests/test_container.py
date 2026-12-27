@@ -1031,7 +1031,7 @@ class Compose(unittest.TestCase):
     """The compose files as the installer combines them: each combination must
     parse, and each must mean what the installer thinks it means."""
 
-    def render(self, files, profiles="ambient,voice,mind", env=None):
+    def render(self, files, profiles="ambient,voice,mouth,mind", env=None):
         full = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/"),
                 "COMPOSE_FILE": ":".join(os.path.join(CLASS, f) for f in files),
                 "COMPOSE_PROFILES": profiles}

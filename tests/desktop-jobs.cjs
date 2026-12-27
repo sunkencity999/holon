@@ -630,6 +630,12 @@ test('Stories, channels and feeds arrive as text with links a person may open',a
   assert.equal(publicWeb.source('hn'),'https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=10');
   assert.equal(publicWeb.source('yt:UCabcdefghijklmnopqrstuv'),'https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnopqrstuv');
   assert.equal(publicWeb.source('rss:https://example.org/feed.xml'),'https://example.org/feed.xml');
+  for(const suffix of ['?format=rss','?feed=rss2','?format=atom']){
+    const url='https://example.org/news'+suffix;
+    assert.equal(publicWeb.source('rss:'+url),url);
+    assert.throws(()=>publicWeb.pageURL(url));
+    assert.throws(()=>publicWeb.source('rss:'+url+'&token=a'));
+  }
   for(const bad of ['yt:UCshort','yt:XXabcdefghijklmnopqrstuv','rss:http://example.org/feed','rss:https://example.org/feed?key=1',
     'rss:https://router.local/feed','rss:https://127.0.0.1/feed','HN','rss:'])assert.throws(()=>publicWeb.source(bad),bad);
   const stories=await publicWeb.feed('hn',async()=>({code:200,mime:'application/json',body:JSON.stringify({hits:[
@@ -706,4 +712,16 @@ test('Heartbeat watches are quiet on baseline, deduplicated, topic-local and kee
   assert.deepEqual(h.handle({}).watches,[]);assert.equal(h.handle({}).unread,false);
   h.handle(watch);await tick();h.handle({op:'disable'});
   assert.deepEqual(heartbeat.create(options).handle({}).watches,[]);
+});
+
+test('dashboard history bounds visible rows without trimming the PRE session',()=>{
+  const {displayHistory}=require('../image/classes/deck-container/holon-jobs.cjs');
+  const full=Array.from({length:80},(_,i)=>({role:'assistant',content:String(i),raw:'private'}));
+  full.push({role:'display',display:'media',urls:['https://example.org/a.png']});
+  full.push(...Array(200).fill({role:'tool',content:'large private response'}));
+  const rows=displayHistory(full);
+  assert.equal(rows.length,40);
+  assert.deepEqual(rows[0],{role:'assistant',content:'41'});
+  assert.deepEqual(rows.at(-1),full[80]);
+  assert.equal(full.length,281);
 });

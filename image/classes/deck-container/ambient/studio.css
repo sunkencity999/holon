@@ -225,3 +225,76 @@ body.studio-open #yk .yk-comm .yk-head {display:none}
 #studio .front-around {margin:.8rem 0 0}
 #studio .front-around:empty {display:none}
 #studio .front-now {margin:.2rem 0 .4rem}
+
+/* One illustrated workspace, then the controls to pick up the work. */
+#studio .studio-pads svg {width:1.26rem;height:1.26rem;flex:none;fill:none;stroke:currentColor;stroke-width:1.65;
+  color:var(--accent);stroke-linejoin:round;stroke-linecap:round}
+#studio .studio-pads {gap:.65rem;margin-bottom:1.25rem}
+#studio .studio-pads button {gap:.22rem;border-radius:.7rem;position:relative}
+#studio .studio-pads svg {margin-bottom:.25rem}
+#studio .studio-pads strong {font-weight:650;letter-spacing:-.022em}
+#studio .studio-pads small {line-height:1.38}
+#studio .front-setup {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.12rem 1rem;
+  background:none;padding:.9rem 1.15rem}
+#studio .front-setup p {color:var(--dim);font-size:.9em;margin:0;max-height:none}
+#studio .front-setup .studio-row {grid-column:2;grid-row:1/3;margin:0}
+#studio .front-head {margin:1.5rem 0 1.1rem}
+#studio .front-head h3 {font-size:1.42em;letter-spacing:-.03em}
+#studio .front-post {display:flex;flex-direction:column;align-items:flex-start}
+#studio .front-post .studio-row {margin-top:auto}
+#studio button.primary:focus-visible {outline-color:var(--bg);outline-offset:-4px}
+body.living .turn {line-height:1.64}
+body.living .turn.old {opacity:.91}
+body.living #box {border-radius:.8rem;padding:.78rem .95rem}
+body.living #go,body.living #mic {border-radius:.8rem}
+body.living #box:focus-visible {outline:none;box-shadow:0 0 0 3px #7caaa933}
+body.living #desk button:disabled {opacity:.67}
+body.living #studio .studio-info .studio-row {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:1.2rem}
+body.living #studio .studio-info .studio-row button {padding-inline:.45rem;height:100%}
+.wear-hadal #studio,.wear-orrery #studio {background:radial-gradient(ellipse at 44% 14%,#78ecd009,transparent 67%),var(--bg)}
+.wear-hadal #studio .studio-hero,.wear-orrery #studio .studio-hero {position:relative;overflow:hidden;gap:1.2rem;
+  border:1px solid var(--line);border-radius:1rem;box-shadow:inset 0 1px #ffffff0d,0 14px 42px #0002}
+.wear-hadal #studio .studio-hero {background:linear-gradient(120deg,#03131f,#0a2936 54%,#071d26)}
+.wear-orrery #studio .studio-hero {background:linear-gradient(120deg,#211c3d,#18152b 54%,var(--panel))}
+.wear-hadal #studio .studio-info,.wear-orrery #studio .studio-info {padding:1.55rem 1.6rem 1.55rem .35rem}
+.wear-hadal #studio .studio-info h2,.wear-orrery #studio .studio-info h2 {font-size:2.55em;letter-spacing:-.05em}
+.wear-hadal #studio .studio-art,.wear-orrery #studio .studio-art {height:100%;max-height:23rem;min-height:16rem;object-fit:cover}
+.wear-hadal #studio .studio-art {-webkit-mask-image:linear-gradient(90deg,#000 81%,transparent);mask-image:linear-gradient(90deg,#000 81%,transparent)}
+.wear-hadal #studio .studio-pads button,.wear-orrery #studio .studio-pads button,
+#yk .yk-g>div {background-image:linear-gradient(125deg,#ffffff07,transparent 58%,#0001);box-shadow:inset 0 1px #ffffff0c,0 6px 14px #0001}
+.wear-hadal #studio button.primary,.wear-orrery #studio button.primary {box-shadow:inset 0 2px #ffffff5c,inset 0 -2px #0002,0 3px 12px #0002}
+.wear-hadal #studio .studio-nav button[aria-pressed=true],.wear-orrery #studio .studio-nav button[aria-pressed=true] {background:linear-gradient(0deg,#ffffff09,transparent)}
+#studio .focus .studio-info {padding:1.15rem}
+#studio .focus .studio-info .studio-row,.wear-ghost #studio .studio-info .studio-row {display:flex}
+#studio .focus .studio-pads svg,.wear-ghost #studio .studio-pads svg {display:none}
+@media(min-width:760px){
+  body.living:not(.wear-relay) #studio .studio-pads svg {position:absolute;right:1rem;top:1rem}
+  body.living:not(.wear-relay) #studio .studio-pads button {padding-right:3rem}
+}
+@media(max-width:760px){
+  #studio .front-setup {display:block;padding:.85rem}
+  #studio .front-setup .studio-row {margin-top:.65rem}
+  #studio .studio-pads {gap:.36rem;margin-bottom:.85rem}
+}
+#yk #studio .front-setup {display:block;padding:.75rem}
+#yk #studio .front-setup .studio-row {margin-top:.5rem}
+#yk #studio .studio-pads button {padding:.55rem .37rem}
+#yk #studio .studio-pads strong {font-size:.88rem}
+@media(max-width:680px){
+  .wear-hadal #studio .studio-hero,.wear-orrery #studio .studio-hero {gap:0;margin-bottom:.75rem}
+  .wear-hadal #studio .studio-info,.wear-orrery #studio .studio-info {padding:.2rem 1rem 1rem}
+  .wear-hadal #studio .studio-info h2,.wear-orrery #studio .studio-info h2 {font-size:1.95em;margin:.35rem 0 .45rem}
+  .wear-hadal #studio .studio-art,.wear-orrery #studio .studio-art {height:clamp(7.5rem,21vh,12rem);min-height:0}
+  .wear-hadal #studio .studio-art {-webkit-mask-image:linear-gradient(#000 73%,transparent);mask-image:linear-gradient(#000 73%,transparent)}
+  body.living #studio .studio-info .studio-row {margin-top:.8rem}
+  #studio .studio-pads button {justify-content:flex-start}
+}
+@media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+  #studio .studio-pads button,#studio button.primary {transition:transform .16s ease-out,box-shadow .16s,border-color .16s}
+  #studio .studio-pads button:enabled:hover {transform:perspective(500px) translateY(-2px) rotateX(3deg);box-shadow:0 .5rem 1.2rem #0002}
+  #studio button.primary:enabled:hover {transform:translateY(-1px)}
+  #studio button.primary:enabled:active,#studio .studio-pads button:enabled:active {transform:translateY(1px)}
+}
+@media(prefers-reduced-motion:reduce){
+  #idleface .idle-ring i,#studio *,body.living #presence *,#yk * {animation:none!important;transition:none!important}
+}

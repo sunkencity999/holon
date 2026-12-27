@@ -167,7 +167,14 @@ internal object PublicWeb {
         require(key.length<=600)
         if(key=="hn")return "https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=10"
         if(key.matches(Regex("yt:UC[A-Za-z0-9_-]{22}")))return "https://www.youtube.com/feeds/videos.xml?channel_id="+key.drop(3)
-        if(key.startsWith("rss:"))return pageURL(key.drop(4))
+        if(key.startsWith("rss:")){
+            val url=key.drop(4)
+            require(url.length<=512)
+            val base=url.substringBefore('?')
+            val suffix=url.removePrefix(base)
+            require(suffix.isEmpty() || Regex("""(?i)\?(?:format=(?:rss|atom|xml)|feed=(?:rss2?|atom))""").matches(suffix))
+            return pageURL(base)+suffix
+        }
         require(key.length<=128)
         if(key.matches(Regex("#[a-zA-Z0-9_]{1,50}")))return "https://mastodon.social/api/v1/timelines/tag/"+key.drop(1)+"?limit=10"
         require(key.startsWith("@") && domain.matches(key.drop(1)))

@@ -144,10 +144,11 @@ class Heartbeat(
         engine.memory.all().sortedByDescending { it.file.lastModified() }.take(10).forEach {
             lines += "Memory: "+clean(it.name+" "+it.body).take(240)
         }
-        for (s in engine.sessions.list().filter { it.updated>=at-window }.take(5)) {
+        for ((id,_) in engine.sessions.recent().filter { it.second>=at-window }.take(5)) {
             lines += "Recent conversation:"
-            engine.sessions.read(s.id).filter { it.role in listOf("user","assistant") && it.calls.isEmpty() &&
-                it.content.isNotBlank() && it.ts>=at-window }.takeLast(6).forEach {
+            engine.sessions.latest(id,6) { msg -> msg.takeIf {
+                (it.role=="user" || it.role=="assistant") && it.calls.isEmpty() && it.content.isNotBlank() && it.ts>=at-window
+            } }.forEach {
                 lines += it.role+": "+clean(it.content).take(240)
             }
         }

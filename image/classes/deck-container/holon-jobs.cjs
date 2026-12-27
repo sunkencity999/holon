@@ -186,3 +186,18 @@ function attach(ws, session, api) {
   };
 }
 module.exports = {attach,cameraTool,mediaTool};
+
+// The ambient dashboard displays at most 40 chat or media rows. Don't
+// serialize raw provider blocks, tool payloads or older turns to this client.
+module.exports.displayHistory = function displayHistory(messages) {
+  const out = [];
+  for (let i=messages.length-1; i>=0 && out.length<40; --i) {
+    const m = messages[i];
+    if (!m) continue;
+    if (m.role === 'display' && m.display === 'media' && Array.isArray(m.urls))
+      out.push({role:'display',display:'media',urls:m.urls});
+    else if ((m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+      out.push({role:m.role,content:m.content});
+  }
+  return out.reverse();
+};

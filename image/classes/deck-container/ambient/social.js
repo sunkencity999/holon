@@ -68,8 +68,8 @@ function socialWorkspace(ui) {
     if(/^(?:rss|yt):/i.test(v))v=v.slice(0,v.indexOf(":")).toLowerCase()+v.slice(v.indexOf(":"));
     else v=v.toLowerCase();
     if(v==="hacker news"||v==="hackernews")v="hn";
-    if(!/^(?:hn|#[a-z0-9_]{1,50}|@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}|yt:UC[\w-]{22}|rss:https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,63}(?:[^?#\s\\]*(?:\?[^?#\s\\]*)?)?)$/i.test(v)||v.length>560)
-      throw Error("Use @handle.domain, a #tag, hn, yt: with a channel ID, or rss: with a feed’s HTTPS address.");
+    if(!/^(?:hn|#[a-z0-9_]{1,50}|@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}|yt:UC[\w-]{22}|rss:https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,63}(?:\/[^?#\s\\]*)?(?:\?(?:format=(?:rss|atom|xml)|feed=(?:rss2?|atom)))?)$/i.test(v)||v.length>560||(v.startsWith("rss:")&&v.length>516))
+      throw Error("Use @handle.domain, a #tag, hn, yt: with a channel ID, or an HTTPS feed. Only public format and feed selectors are supported.");
     return v;
   }
   async function follow(value){
@@ -86,7 +86,16 @@ function socialWorkspace(ui) {
   // One read of every source in this space. Returns the sources that did not
   // answer, or null when the person has moved on. Only a person's own action,
   // or the hourly refresh they switched on for Home, reaches this.
-  async function pull(token){
+  let pendingRead=null;
+  function pull(token){
+    if(pendingRead && pendingRead.token===token)return pendingRead.result;
+    const result=readSources(token);
+    pendingRead={token,result};
+    const clear=()=>{if(pendingRead&&pendingRead.result===result)pendingRead=null;};
+    result.then(clear,clear);
+    return result;
+  }
+  async function readSources(token){
     const list=sources(),items=data().items||[];
     const results=[];
     // The engine reads four at a time.
@@ -101,7 +110,11 @@ function socialWorkspace(ui) {
     const next=items.filter(p=>failed.includes(p.source));
     results.forEach(found=>{if(found)next.push(...found);});
     next.sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0));
-    if(failed.length!==list.length)await write(d=>{d.items=next;d.fetched=Date.now();});
+    if(!here(token)||JSON.stringify(list)!==JSON.stringify(sources()))return null;
+    await write(d=>{
+      d.attempted=Date.now();
+      if(failed.length!==list.length){d.items=next;d.fetched=d.attempted;}
+    });
     return here(token)?failed:null;
   }
   function feed(token){
@@ -135,9 +148,9 @@ function socialWorkspace(ui) {
     }
     const refresh=primary("Refresh feed",async()=>{
       refresh.disabled=true;notice("Reading public posts…");
-      const failed=await pull(token);
+      let failed;
+      try{failed=await pull(token);}finally{refresh.disabled=false;}
       if(!failed)return;
-      refresh.disabled=false;
       open();
       if(failed.length)notice("Unavailable · "+failed.join(", ")+". Kept any previously loaded posts from those sources.",true);
     });
@@ -324,5 +337,5 @@ function socialWorkspace(ui) {
     else if(section==="Queue")outbox(token,item.id);
     else feed(token);
   }
-  return {render,compose,pull,posts,link,write,sources,queue,follow,video,LIMIT,fetched:()=>data().fetched||0,auto:()=>!!data().auto};
+  return {render,compose,pull,posts,link,write,sources,queue,follow,video,LIMIT,attempted:()=>data().attempted||data().fetched||0,fetched:()=>data().fetched||0,auto:()=>!!data().auto};
 }

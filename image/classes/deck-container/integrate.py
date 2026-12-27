@@ -75,7 +75,9 @@ for (const o of ALLOWED_WS_ORIGINS) {"""),
     turnDone: () => require('./src/desktop').turnDone()
   });"""),
         ("    if (msg.type === 'switch_session') {", """    if (!msg || typeof msg.type !== 'string' || holonJob(msg)) return;
-    if (msg.type === 'switch_session') {""")],
+    if (msg.type === 'switch_session') {"""),
+        ("type: 'session_history', messages: history, sessionId",
+         "type: 'session_history', messages: msg.displayLimit === 40 ? require('./holon-jobs.cjs').displayHistory(history) : history, sessionId")],
     # Stage the deck's identity only in the integrated copy. The PRE checkout
     # remains a general-purpose engine for other applications.
     "src/context.js": [

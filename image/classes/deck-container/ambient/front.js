@@ -51,6 +51,8 @@ function frontPage(ui) {
       review:social.queue().filter(p=>p.state==="Review").length};
   }
 
+  let reconnect=null;
+  document.addEventListener("holon:linked",()=>{if(reconnect)reconnect();});
   function today(token,slot){
     const wrap=el("section","front"),head=el("div","front-head"),status=el("p","front-status","Checking the deck…");
     const lead=el("div","front-lead"),near=el("div","front-around"),read=el("div","front-read"),foot=el("div","front-foot");
@@ -133,7 +135,8 @@ function frontPage(ui) {
       const fetched=social.fetched();
       const refresh=btn("Refresh",async()=>{
         refresh.disabled=true;refresh.textContent="Reading…";
-        const failed=await social.pull(token);
+        let failed;
+        try{failed=await social.pull(token);}finally{refresh.disabled=false;refresh.textContent="Refresh";}
         if(!live())return;
         feed();
         if(failed&&failed.length)notice("Unavailable · "+failed.join(", ")+". Earlier posts from those sources were kept.",true);
@@ -156,18 +159,22 @@ function frontPage(ui) {
         noteLine("Puts these lines in the composer. Nothing is sent until you send it."));
     }
     feed();
-    call("heartbeat",{op:"status"}).then(m=>{if(live())deck(m.heartbeat);},()=>{
+    reconnect=()=>{
       if(!live())return;
-      status.textContent=S.link?"The deck did not answer about Heartbeat. Saved work is below.":"Offline · showing what this deck already holds.";
-    });
-    if(social.auto()&&social.sources().length&&S.link&&Date.now()-social.fetched()>=HOUR)
-      social.pull(token).then(failed=>{if(failed&&live())feed();},()=>{});
+      if(!S.link){status.textContent="Offline · showing what this deck already holds.";return;}
+      call("heartbeat",{op:"status"}).then(m=>{if(live())deck(m.heartbeat);},()=>{
+        if(live())status.textContent="The deck did not answer about Heartbeat. Saved work is below.";
+      });
+      if(social.auto()&&social.sources().length&&Date.now()-social.attempted()>=HOUR)
+        social.pull(token).then(failed=>{if(failed&&live())feed();},()=>{});
+    };
+    reconnect();
   }
 
   // Shown on Home until the guide was finished or put away.
   function setup(slot){
     if(!doc()||doc().welcomed)return;
-    const card=panel("Set up this deck","Choose a look, a morning review and something to read. It takes about two minutes, and every step can be skipped.");
+    const card=panel("Set up this deck","Pick a look, a morning review and a few feeds. Skip any step.");
     card.classList.add("front-setup");
     card.append(row(primary(doc().welcoming?"Continue setup":"Start setup",()=>show("Welcome")),btn("Not now",async()=>{await finish();show("Home");})));
     slot.append(card);
@@ -492,5 +499,5 @@ function frontPage(ui) {
       e=>{after.value=String(idleAfter());notice(e.message,true);});
     return after;
   }
-  return {today,setup,welcome,shelf,kept,idleControl,voiceControl,sleep:()=>sleep(true)};
+  return {leave:()=>{reconnect=null;},today,setup,welcome,shelf,kept,idleControl,voiceControl,sleep:()=>sleep(true)};
 }

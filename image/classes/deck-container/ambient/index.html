@@ -53,7 +53,7 @@
   .turn.streaming::after { content: "▍"; color: var(--accent); animation: breath 1s steps(1) infinite; }
   .turn.you { color: var(--dim); font-family: ui-sans-serif, system-ui, sans-serif; font-size: .92rem;
               align-self: flex-end; text-align: right; max-width: 85%; white-space: pre-wrap; }
-  .turn.old { opacity: .55; }
+  .turn.old { opacity: .86; }
   .turn p + p, .turn ul, .turn ol, .turn pre, .turn blockquote { margin-top: .7rem; }
   .turn ul, .turn ol { padding-left: 1.4rem; }
   .turn h2, .turn h3, .turn h4, .turn h5 { font-size: 1.02rem; margin-top: 1rem; letter-spacing: .01em; }
@@ -272,7 +272,8 @@ window.holon = {
 };
 
 // ── rendering ──────────────────────────────────────────────────────────
-function nearBottom() { return log.scrollHeight - log.scrollTop - log.clientHeight < 80; }
+let restoringHistory = false;
+function nearBottom() { return !restoringHistory && log.scrollHeight - log.scrollTop - log.clientHeight < 80; }
 function add(node) {
   const stick = nearBottom();
   log.appendChild(node);
@@ -335,12 +336,27 @@ function markdown(src) {
 }
 
 const replySource = new WeakMap();
-function speak(text) {          // a streamed piece of the mind's reply
-  if (!cur) cur = { el: add(el("div", "turn streaming")), raw: "" };
-  const stick = nearBottom();
+// Keep every event for voice and receipts. Layout and paint only the
+// new text once per frame, independently of the provider's chunk size.
+function speak(text) {
+  if (!cur) {
+    const node = document.createTextNode("");
+    const reply = add(el("div", "turn streaming"));
+    reply.appendChild(node);
+    cur = { el: reply, node, raw: "", pending: "", frame: 0 };
+  }
   cur.raw += text;
-  cur.el.textContent = cur.raw;
-  if (stick) log.scrollTop = log.scrollHeight;
+  cur.pending += text;
+  if (cur.frame) return;
+  const part = cur;
+  part.frame = requestAnimationFrame(() => {
+    if (cur !== part) return;
+    part.frame = 0;
+    const stick = nearBottom();
+    part.node.appendData(part.pending);
+    part.pending = "";
+    if (stick) log.scrollTop = log.scrollHeight;
+  });
 }
 function renderReply(reply, text, history) {
   reply.innerHTML = markdown(text);
@@ -348,9 +364,10 @@ function renderReply(reply, text, history) {
 }
 function settle() {             // the current stretch of reply is complete
   if (!cur) return;
+  if (cur.frame) cancelAnimationFrame(cur.frame);
+  const stick = nearBottom();
   cur.el.classList.remove("streaming");
   if (!window.holon.privateGuide) replySource.set(cur.el, cur.raw);
-  const stick = nearBottom();
   renderReply(cur.el, cur.raw);
   if (stick) log.scrollTop = log.scrollHeight;
   cur = null;
@@ -541,49 +558,56 @@ function endTurn() {
   for (const id of [...S.asks.keys()]) closeAsk(id, "no longer pending");
   S.busy = false; S.activity = "idle"; S.self = false; if (MOBILE) S.job = null;
 }
+let identityRead;
 function identify() {
-  fetch("/identity").then((r) => r.json()).then((id) => {
+  if (identityRead) return identityRead;
+  return identityRead = fetch("/identity").then((r) => r.json()).then((id) => {
     const mind = id.mind || {};
     S.mind = (id.live && id.live.model) || mind.model || "";
     window.holon.identity = id; tell("identity", id);
     // A deck that carries its own harness (the Android app) starts with no mind: say what to do first.
     S.unwired = !id.mind && !!(HOLON && HOLON.pre && HOLON.pre.here === true);
     if (S.unwired) document.body.setAttribute("data-unwired", ""); else document.body.removeAttribute("data-unwired");
-    paintTalk();
     if (mind.url && mind.reachable === false && !identify.warned) {
       identify.warned = true;
       meta("the harness could not reach its mind at " + mind.url + " when it started", "warn");
     }
     paint();
-  }).catch(() => {});
+  }).catch(() => {}).then(() => { identityRead = null; });
 }
 function showHistory(messages) {
-  if (log.children.length) return;   // only into an empty page
-  let displays = [];
-  function flushDisplays() {
-    if (displays.length && window.holon.offerMedia)
-      window.holon.offerMedia(null, displays);
-    displays = [];
-  }
-  for (const m of (messages || []).slice(-40)) {
-    if (m.role === "user") flushDisplays();
-    if (m.role === "display") { displays.push(m); continue; }
-    if (typeof m.content !== "string" || !m.content.trim()) continue;
-    if (m.role === "user") add(el("div", "turn you old", m.content));
-    else if (m.role === "assistant") {
-      const reply = add(el("div", "turn old"));
-      replySource.set(reply, m.content);
-      renderReply(reply, m.content, displays);
+  // A startup warning can arrive before history. It must not suppress the
+  // conversation. Never append a replay on top of an active or existing turn.
+  if (S.busy || log.querySelector(".turn, .crt, .ask, .new-conversation")) return;
+  restoringHistory = true;
+  try {
+    let displays = [];
+    function flushDisplays() {
+      if (displays.length && window.holon.offerMedia)
+        window.holon.offerMedia(null, displays);
       displays = [];
     }
-  }
-  flushDisplays();
+    for (const m of (messages || []).slice(-40)) {
+      if (m.role === "user") flushDisplays();
+      if (m.role === "display") { displays.push(m); continue; }
+      if (typeof m.content !== "string" || !m.content.trim()) continue;
+      if (m.role === "user") add(el("div", "turn you old", m.content));
+      else if (m.role === "assistant") {
+        const reply = add(el("div", "turn old"));
+        replySource.set(reply, m.content);
+        renderReply(reply, m.content, displays);
+        displays = [];
+      }
+    }
+    flushDisplays();
+  } finally { restoringHistory = false; }
   log.scrollTop = log.scrollHeight;
 }
 const presentationCalls = new Set();
 function onEvent(m) {
   if (MOBILE && m.type === "turn_state") S.job = m.job;
   if ((HOLON.desktop || MOBILE) && m.job && m.job !== S.job) return;
+  const prior = S.activity;
   switch (m.type) {
     case "holon_camera": reviewCamera(m); break;
     case "holon_camera_closed": if (cameraReview && cameraReview.id === m.id) cameraReview.finish("",false); break;
@@ -666,18 +690,21 @@ function onEvent(m) {
     // window was closed and opened again): the turn is shown as going on.
     case "turn_state": if (m.busy && !S.busy) { S.busy = true; S.activity = "thinking"; } break;
   }
-  paint();
+  if ((m.type !== "token" && m.type !== "thinking") || prior !== S.activity) paint();
   tell("event", m);
 }
+let firstLink = true;
 function connect() {
   ws = new WebSocket(HOLON.ws);
   ws.onopen = () => {
     S.link = true;
-    identify();
-    hearCheck();
+    if (!firstLink || !window.holon.identity) identify();
+    if (!firstLink) hearCheck();
+    firstLink = false;
     // Said on every connection: the harness keeps the conversation per connection, and a
     // reconnect that said nothing would carry on in its default one.
-    ws.send(JSON.stringify({ type: "switch_session", sessionId: talkingIn }));
+    ws.send(JSON.stringify({ type: "switch_session", sessionId: talkingIn, displayLimit: 40 }));
+    tell("linked", {});
     paint();
   };
   ws.onclose = () => {
@@ -700,7 +727,7 @@ function enter(id) {
   for (const key of [...S.asks.keys()]) closeAsk(key, "no longer pending");
   cur = null;
   while (log.firstChild) log.removeChild(log.firstChild);
-  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "switch_session", sessionId: id }));
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "switch_session", sessionId: id, displayLimit: 40 }));
   tell("session", { session: id });
 }
 async function converse(to) {        // "new", or the name of one to return to
@@ -714,7 +741,7 @@ async function converse(to) {        // "new", or the name of one to return to
     if (!r.ok || typeof d.session !== "string") throw new Error(d.error || "the deck could not change the conversation");
     enter(d.session);
     if (to === "new") {
-      const line = meta("a new conversation — the one before is kept · ");
+      const line = meta("a new conversation — the one before is kept · ", "new-conversation");
       const back = el("button", "", "return to it");
       back.type = "button";
       back.onclick = () => converse(before);
@@ -938,9 +965,11 @@ function paintTalk() {
   tell("paint", window.holon.state());
 }
 
+let voiceRead;
 function hearCheck() {
-  return fetch("/voice").then((r) => r.json()).then((v) => { V.ears = v && typeof v === "object" ? v : { available: false }; paintTalk(); })
-    .catch(() => {});
+  if (voiceRead) return voiceRead;
+  return voiceRead = fetch("/voice").then((r) => r.json()).then((v) => { V.ears = v && typeof v === "object" ? v : { available: false }; paintTalk(); })
+    .catch(() => {}).then(() => { voiceRead = null; });
 }
 async function save(change) {
   try {

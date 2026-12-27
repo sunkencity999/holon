@@ -19,7 +19,7 @@ On Android phones in **Yako** or **Yako II**, swipe vertically through a long re
 | Relay | High contrast controls for voice and field notes |
 | Canopy | Branching illustrations and quick observation capture |
 | Kintsugi | Warm ink and gold for reflective writing |
-| Orrery | Orbital drawings and a shortcut to Recall |
+| Orrery | A ringed planet, moons marking your progress and a shortcut to Recall |
 | Strata | A field notebook with contour lines |
 | Monolith | Monochrome, compact instrument graphics |
 | Ghost | A quiet workspace without an illustration |
@@ -29,7 +29,9 @@ Yako, Yako II and Plain open in Chat. The other looks open on Home when idle wit
 
 ## The front page
 
-**Home** opens on **Today**: what the deck noticed since you last looked, in one column that fits a phone.
+**Home** starts with a return point, your most recent edit or an empty workspace. The highlighted beacon in Hadal and moon in Orrery follow those three states. **Today** shows what the deck noticed since you last looked. Check Home during a pause and return to Chat to continue reading where you left off.
+
+Choose **Style → Focus** to hide the artwork, or turn on reduced motion in your operating system to keep the voice dial still. Its color and caption still follow the deck.
 
 - **From Heartbeat**, when it is on: up to two health notes, watched pages that changed in the last three days, this morning’s review and the newest findings of a curiosity thread. Each opens the page it came from. With Heartbeat off there is one button to review its terms.
 - **Waiting on you**: decisions still open on Desk and posts in review.
@@ -61,7 +63,7 @@ Holon does not read a Wi-Fi name, a list of nearby networks or a location: on a 
 
 ## Social
 
-Open **Home → Social** on the full dashboard. Each space has its own sources and queue. Changing a theme keeps both. No social API keys are needed.
+Open **Home → Social** on the full dashboard. Each space has its own sources and queue. Public RSS addresses can use a format selector such as ?format=rss or ?feed=rss2. Private links and arbitrary query strings are unsupported. Changing a theme keeps both. No social API keys are needed.
 
 1. In **Feed**, enter a Bluesky handle such as @bsky.app, a Mastodon hashtag such as #opensource, `hn` for the Hacker News front page, a YouTube channel as `yt:UC…` (or paste its channel address), or `rss:` followed by a public HTTPS feed address. Choose **Add source**, then **Refresh feed**. Refresh sends the selected names to public.api.bsky.app, mastodon.social, hn.algolia.com, www.youtube.com or the feed’s own site. It requests up to ten recent posts per source, for up to eight sources. Holon shows text excerpts and skips some labeled posts. A public feed may still include sensitive or misleading material.
 2. Filter locally, open the original, keep a copy on Desk or choose **Write about this**. The source link travels with the post. The reference text stays out of the caption. A failed refresh keeps the last successful results for that source. Removing a source clears its cached posts. Saved copies and drafts remain.

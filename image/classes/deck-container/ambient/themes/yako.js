@@ -62,7 +62,9 @@
   const en = make("div"); en.id = "yk-en";
   const sub = make("div"); sub.id = "yk-sub";
   readout.append(kanji, en, sub);
-  stage.append(ring, readout, mic);
+  const plate = make("canvas", "yk-plate");
+  plate.setAttribute("aria-hidden", "true");
+  stage.append(plate, ring, readout, mic);
 
   function gauge(jp, enName) {
     const g = make("section", "yk-g"), inner = make("div"), h = make("h3"), tag = make("i");
@@ -323,7 +325,7 @@
     well.textContent = ""; well.append(make("b", "", jp), make("span", "", say.toUpperCase()));
     last.textContent = K.secs == null ? "" : "前回 LAST TURN  " + [K.tier, K.tokens != null ? num(K.tokens) + " tok" : "", K.rate ? K.rate + " tok/s" : "",
       K.secs.toFixed(1) + " s", c.pct != null ? "ctx " + c.pct + "%" : ""].filter(Boolean).join(" · ");
-    if (still.matches) draw(performance.now());
+    syncDial(false);
   }
 
   document.addEventListener("holon:paint", (ev) => {
@@ -336,7 +338,7 @@
   document.addEventListener("holon:event", (ev) => {
     const m = ev.detail || {};
     if (m.type === "route" && K.st.busy) K.tier = m.tier || "";
-    else if (m.type === "token") {
+    else if (m.type === "token" && visible() && !still.matches) {
       const now = performance.now();
       if (!K.ripples.length || now - K.ripples[K.ripples.length - 1] > 140) K.ripples.push(now);
     } else if (m.type === "done") {
@@ -369,6 +371,7 @@
   // ── the clock ───────────────────────────────────────────────────────
   const two = (n) => String(n).padStart(2, "0");
   function tick() {
+    if (document.hidden || document.body.classList.contains("idle")) return;
     const n = new Date();
     clock.textContent = two(n.getHours()) + ":" + two(n.getMinutes()) + ":" + two(n.getSeconds());
     date.textContent = "";
@@ -376,7 +379,7 @@
     sideNote.textContent = clock.textContent.slice(0, 5);       // the sheet carries the time the narrow bar has no room for
   }
   tick(); setInterval(tick, 1000);
-  setInterval(() => { if (K.st.busy && K.t0) coreNote.textContent = "T+ " + ((performance.now() - K.t0) / 1000).toFixed(1) + " s"; }, 100);
+  setInterval(() => { if (K.st.busy && K.t0 && visible()) coreNote.textContent = "T+ " + ((performance.now() - K.t0) / 1000).toFixed(1) + " s"; }, 100);
 
   // ── the whole screen ────────────────────────────────────────────────
   // The control is this look's; what fills the screen is the page's business
@@ -406,10 +409,14 @@
   const SPIN = { offline: [0, 0, 0], listening: [0.1, -0.16, 0.05], hearing: [0.22, -0.3, 0.1], thinking: [1.3, -2.1, 0.7],
                  speaking: [0.45, -0.6, 0.2], acting: [0, -0.9, 0.3], asking: [0, 0, 0] };
 
+  let dialState = "", timer = 0, frame = 0;
   function fit() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
-    W = Math.max(1, stage.clientWidth); H = Math.max(1, stage.clientHeight);
-    ring.width = Math.round(W * dpr); ring.height = Math.round(H * dpr);
+    const w = Math.max(1, stage.clientWidth), h = Math.max(1, stage.clientHeight);
+    const scale = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(2000000 / (w * h)));
+    if (w === W && h === H && scale === dpr) return;
+    W = w; H = h; dpr = scale;
+    plate.width = ring.width = Math.round(W * dpr);
+    plate.height = ring.height = Math.round(H * dpr);
     document.body.style.setProperty("--yk-hit", Math.round(Math.min(W, H) * 0.6) + "px");
     readout.classList.toggle("yk-small", Math.min(W, H) < 440);
     readout.classList.toggle("yk-short", Math.min(W, H) < 205);
@@ -417,7 +424,7 @@
     readout.style.maxWidth = Math.round(Math.min(W, H) * 0.45) + "px";
     paintWord(false);
     fitCaption();
-    draw(performance.now());
+    syncDial(true);
   }
   function stroke(r, a0, a1, width, colour, glow) {
     g2.beginPath(); g2.arc(W / 2, H / 2, r, a0, a1);
@@ -433,24 +440,6 @@
     g2.clearRect(0, 0, W, H);
     const cx = W / 2, cy = H / 2, R = Math.max(40, Math.min(W, H) / 2 - 8);
     g2.lineCap = "butt";
-
-    // The frame: brackets at the corners of the stage.
-    g2.strokeStyle = FAINT; g2.lineWidth = 1; g2.beginPath();
-    const k = 14;
-    for (const [x, y, sx, sy] of [[1, 1, 1, 1], [W - 1, 1, -1, 1], [1, H - 1, 1, -1], [W - 1, H - 1, -1, -1]]) {
-      g2.moveTo(x + sx * k, y); g2.lineTo(x, y); g2.lineTo(x, y + sy * k);
-    }
-    g2.stroke();
-
-    // The dial: a tick every three degrees, longer every fifteen and thirty.
-    for (let i = 0; i < 120; i++) {
-      const a = (i * Math.PI) / 60, major = i % 10 === 0, mid = i % 5 === 0;
-      const r0 = R * (major ? 0.9 : mid ? 0.935 : 0.955), ca = Math.cos(a), sa = Math.sin(a);
-      g2.beginPath(); g2.moveTo(cx + ca * r0, cy + sa * r0); g2.lineTo(cx + ca * R * 0.975, cy + sa * R * 0.975);
-      g2.lineWidth = major ? 1.6 : 1; g2.strokeStyle = major ? rgba(hue, 0.9) : mid ? rgba(hue, 0.45) : FAINT;
-      g2.stroke();
-    }
-    stroke(R, 0, Math.PI * 2, 1, FAINT);
 
     // The mind's sweep.
     if (p === "thinking" && !still.matches && g2.createConicGradient) {
@@ -488,7 +477,8 @@
       if (p === "offline") g2.setLineDash([R * 0.03, R * 0.03]);
       for (let i = 0; i < 3; i++) {
         const a = rotA + (i * Math.PI * 2) / 3;
-        stroke(R * 0.8, a, a + Math.PI * 0.56, thick, rgba(hue, p === "offline" ? 0.5 : breathe), p === "offline" ? 0 : 14);
+        stroke(R * 0.8, a, a + Math.PI * 0.56, thick, rgba(hue, p === "offline" ? 0.5 : breathe), p === "offline" ? 0 : 9);
+        if (p !== "offline") stroke(R * .8 - thick * .38, a, a + Math.PI * .56, thick * .13, "rgba(232,255,255,.60)");
       }
       g2.setLineDash([]);
     }
@@ -530,14 +520,100 @@
       g2.closePath(); g2.fillStyle = hue; g2.fill();
     }
   }
-  function loop(now) {
-    if (!document.hidden && !still.matches) draw(now);
-    requestAnimationFrame(loop);
+  // Keep the optical assembly on a separate, static plane. Only the
+  // illuminated segments and the live waveform need animation.
+  function bezel(hue) {
+    const cx = W / 2, cy = H / 2, R = Math.max(40, Math.min(W, H) / 2 - 8);
+    const dial = plate.getContext("2d");
+    dial.setTransform(dpr, 0, 0, dpr, 0, 0);
+    dial.clearRect(0, 0, W, H);
+    // The frame: brackets at the corners of the stage.
+    dial.strokeStyle = FAINT; dial.lineWidth = 1; dial.beginPath();
+    const k = 14;
+    for (const [x, y, sx, sy] of [[1, 1, 1, 1], [W - 1, 1, -1, 1], [1, H - 1, 1, -1], [W - 1, H - 1, -1, -1]]) {
+      dial.moveTo(x + sx * k, y); dial.lineTo(x, y); dial.lineTo(x, y + sy * k);
+    }
+    dial.stroke();
+
+    dial.save();
+    dial.translate(cx, cy);
+    dial.scale(R, R);
+    const tau = Math.PI * 2;
+    function disc(r, fill) {
+      dial.beginPath(); dial.arc(0, 0, r, 0, tau); dial.fillStyle = fill; dial.fill();
+    }
+    function rail(r, width, colour) {
+      dial.beginPath(); dial.arc(0, 0, r, 0, tau);
+      dial.lineWidth = width; dial.strokeStyle = colour; dial.stroke();
+    }
+    function shade(gradient, stops) {
+      stops.forEach(pair => gradient.addColorStop(pair[0], pair[1]));
+      return gradient;
+    }
+    const metal = shade(dial.createLinearGradient(-.53, -.86, .53, .86),
+      [[0, "#92afc9"], [.13, "#293c5b"], [.39, "#0e1627"], [.51, "#547b91"], [.74, "#101d32"], [1, "#38556d"]]);
+    const glass = shade(dial.createRadialGradient(-.18, -.29, 0, 0, 0, .54),
+      [[0, rgba(hue, .13)], [.48, rgba(hue, .02)], [.86, "#00020b66"], [1, rgba(hue, .15)]]);
+    disc(1, metal); disc(.991, "#070e1a"); disc(.887, metal); disc(.875, "#030611");
+    disc(.86, shade(dial.createRadialGradient(0, 0, .53, 0, 0, .86),
+      [[0, "#040816"], [.53, "#101c2c"], [.77, "#020510"], [1, rgba(hue, .11)]]));
+    rail(.858, .004, rgba(hue, .38)); rail(.80, .066, "#000612"); rail(.80, .046, rgba(hue, .13));
+    rail(.745, .009, metal); rail(.728, .003, rgba(hue, .27));
+    rail(.553, .014, metal); disc(.535, "#060f1d"); disc(.535, glass);
+    dial.beginPath(); dial.arc(0, 0, .526, Math.PI * 1.07, Math.PI * 1.80);
+    dial.quadraticCurveTo(-.16, -.6, -.513, -.115);
+    dial.fillStyle = "#cff9ff15"; dial.fill();
+    for (let band = 0; band < 3; band++) {
+      const r0 = [.955, .935, .90][band];
+      dial.beginPath();
+      for (let i = 0; i < 120; i++) {
+        if ((i % 10 === 0 ? 2 : i % 5 === 0 ? 1 : 0) !== band) continue;
+        const a = i * Math.PI / 60, x = Math.cos(a), y = Math.sin(a);
+        const start = band === 2 && R > 150 && i % 30 ? .945 : r0;
+        dial.moveTo(x * start, y * start); dial.lineTo(x * .975, y * .975);
+      }
+      dial.lineWidth = (band === 2 ? 1.7 : 1) / R;
+      dial.strokeStyle = band === 2 ? hue : band === 1 ? rgba(hue, .6) : "#415b76";
+      dial.stroke();
+    }
+    if (R > 150) {
+      dial.font = "bold " + Math.max(.031, 8 / R) + "px monospace";
+      dial.textAlign = "center"; dial.textBaseline = "middle"; dial.fillStyle = "#a4bed6";
+      for (let i = 0; i < 12; i++) {
+        dial.rotate(Math.PI / 6);
+        if (i % 3 !== 2) dial.fillText(String((i + 1) * 30).padStart(3, "0"), 0, -.91);
+      }
+    }
+    dial.restore();
+  }
+  function visible() {
+    return W > 1 && H > 1 && !document.hidden && !document.body.classList.contains("idle");
+  }
+  function syncDial(force) {
+    const p = K.st.presence;
+    if (!force && dialState === p) return;
+    clearTimeout(timer); cancelAnimationFrame(frame);
+    dialState = "";
+    if (!visible()) return;
+    dialState = p;
+    then = 0;
+    bezel(HUE[p] || HUE.offline);
+    draw(performance.now());
+    if (still.matches || p === "offline") return;
+    const delay = p === "listening" ? 66 : p === "asking" ? 240 : 24;
+    function advance(now) {
+      if (!visible()) return;
+      draw(now);
+      timer = setTimeout(() => { frame = requestAnimationFrame(advance); }, delay);
+    }
+    timer = setTimeout(() => { frame = requestAnimationFrame(advance); }, delay);
   }
   if (window.ResizeObserver) new ResizeObserver(fit).observe(stage); else window.addEventListener("resize", fit);
   if (document.fonts) document.fonts.ready.then(fitCaption);
-  still.addEventListener("change", () => draw(performance.now()));
+  const resumeDial = () => syncDial(true);
+  document.addEventListener("visibilitychange", resumeDial);
+  document.addEventListener("holon:idle", resumeDial);
+  still.addEventListener("change", resumeDial);
   fit(); paint();
-  window.holon.refresh();       // the deck's identity, link or no link
-  requestAnimationFrame(loop);
+  identify();                   // show the identity even when the link is down
 })();
