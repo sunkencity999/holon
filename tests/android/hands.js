@@ -246,7 +246,8 @@ const noticesOn = (on) => {
       check("where the person speaks is not typed into", /^Error: .*where the person speaks/.test(r) && (await p.ev("document.getElementById('box').value")) === "", r);
       check("and none of the three was asked about", asked === "", asked);
       // Its settings: asked about once for the turn, and a no leaves them shut.
-      const opener = named("button", /settings/i);
+      // (Named with its kind: with the panel open an older web view also tells a list called "settings".)
+      const opener = "button: " + named("button", /settings/i);
       r = await screen({ action: "tap", on: opener }, { during: onPage(false, (t) => { asked = t; }) });
       check("the first step on its own page is asked about, in the conversation", /this lets the deck work its own page/.test(asked), asked);
       check("a no leaves the page as it was, and the mind is told not to find another way", /^Error: .*did not let the deck work its own page/.test(r) && !(await panel()), r);
@@ -257,16 +258,19 @@ const noticesOn = (on) => {
       check("a yes lets its hands open its settings and change one", /Tapped \[\d+\] radio/.test(r) && (await panel()) && (await release()) === other, [r.slice(0, 400), await release()]);
       check("when the turn is over the leave is over with it", (await p.ev("window.holon.state().self")) === false);
       // Home, which a turn keeps shut, opens to its hands; what leads from it to the connections stays the person's.
-      r = await screen({ action: "run", steps: [{ action: "scroll", direction: "down" }, { action: "tap", on: "done" }, { action: "tap", on: "Home" }, { action: "tap", on: "Recall" },
+      // (The panel is closed with the button that opened it: how far a scroll brings its own "done" depends on the screen.)
+      r = await screen({ action: "run", steps: [{ action: "scroll", direction: "down" }, { action: "tap", on: opener }, { action: "tap", on: "button: Home" }, { action: "tap", on: "Recall" },
                                                { action: "see" }, { action: "tap", on: "Manage memory" }] }, { during: onPage(true) });
       check("the settings are scrolled and closed, Home is opened during the turn, and one of its views is read",
-            /1\. Scrolled down/.test(r) && /3\. Tapped \[\d+\] button "Home"/.test(r) && /button "Search locally"/.test(r) && !(await panel()) && (await home()), r.slice(0, 900));
+            /1\. Scrolled down/.test(r) && /2\. Tapped \[\d+\] button/.test(r) && /3\. Tapped \[\d+\] button "Home"/.test(r) && /button "Search locally"/.test(r) && !(await panel()) && (await home()), r.slice(0, 900));
       check("Home's way to memory leads to the connections, and is left to the person",
             /Error in step 6 of 6 \(tap\): that leads to the connections/.test(r) && (await p.ev("location.pathname")) === "/", r.slice(0, 300));
       // A look is saved at once and worn when the turn ends: wearing it loads the page again, which would end the turn.
       const look0 = await p.ev("HOLON.theme");
       r = await screen({ action: "run", steps: [{ action: "tap", on: opener }, { action: "tap", on: radio[was] }, { action: "tap", on: "Hadal" }] }, { during: onPage(true) });
-      check("a look chosen by its hands is saved, and the page says it is worn when the turn ends", /Tapped \[\d+\] radio "Hadal"/.test(r) && /worn when the turn ends/.test(r), r.slice(0, 600));
+      // (The page's own note of it, "worn when the turn ends", is not asserted: whether it is in view depends on the screen.)
+      const kept = ((await p.ask("GET", "/settings")).body || {}).theme;
+      check("a look chosen by its hands during the turn is saved", /Tapped \[\d+\] radio "Hadal"/.test(r) && kept === "hadal", [r.slice(0, 600), kept]);
       const WORN = (look) => "typeof HOLON === 'object' && HOLON.theme === " + JSON.stringify(look) + " && " + READY;
       const worn = await p.wait(WORN("hadal"), 20000);
       check("the turn over, the page wears the new look, and the other setting is back as it was", !!worn && look0 !== "hadal" && (await release()) === was, [await p.ev("HOLON.theme"), await release()]);
