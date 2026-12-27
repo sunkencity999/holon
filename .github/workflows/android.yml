@@ -129,8 +129,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # Each emulator builds its own portable APK. It can exercise WebView
+  # while the independent app job compiles the full native model runner.
   emulator:
-    needs: app
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -186,7 +187,7 @@ jobs:
           emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim ${{ matrix.extra_options }}
           disable-animations: true
           script: |
-            node tests/android/${{ matrix.suite }}.js android/dist/*debug.apk
+            node tests/android/${{ matrix.suite }}.js android/dist/*debug.apk || { adb shell dumpsys activity exit-info org.holon.deck | head -50; adb logcat -d -b crash -t 100; adb logcat -d -s ActivityManager:E AndroidRuntime:E chromium:E | tail -35; exit 1; }
             if [ "${{ matrix.api }}" = 36 ]; then node tests/android/work.js; fi
             if [ "${{ matrix.api }}" = 36 ]; then adb install android/fixture/build/outputs/apk/debug/fixture-debug.apk && node tests/android/hands.js; fi
             if [ -f new.apk ]; then node tests/android/upgrade.js old.apk new.apk; fi
