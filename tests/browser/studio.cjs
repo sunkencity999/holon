@@ -35,6 +35,38 @@ const mobile=process.env.HOLON_ENGINE;
     assert.equal((await put({...unused,rev:1,version:800})).status,400);
     assert.deepEqual(await get(),{...unused,rev:1});
     browser=await puppeteer.launch({executablePath:process.env.HOLON_CHROME,args:['--no-first-run',...(process.env.HOLON_CHROME_ARGS||'').split(' ').filter(Boolean)]});
+    if(mobile){
+      // The socket can be open and history visible before the mode list arrives.
+      // Hold back only that frame. No prompt may be sent or discarded early.
+      const bootPage=await browser.newPage();
+      await bootPage.evaluateOnNewDocument(()=>{
+        window.WebSocket=class extends WebSocket{
+          constructor(...args){
+            super(...args);
+            window.socketAt=document.readyState;
+            this.addEventListener('message',e=>{
+              if(JSON.parse(e.data).type!=='holon_capabilities'||window.releaseModes)return;
+              e.stopImmediatePropagation();
+              window.releaseModes=()=>this.dispatchEvent(new MessageEvent('message',{data:e.data}));
+            });
+          }
+        };
+      });
+      await bootPage.goto(base+'/?theme=yako');
+      await bootPage.waitForFunction(()=>!!window.releaseModes);
+      const pending=await bootPage.evaluate(()=>{
+        box.value='Keep this draft';
+        go.click();
+        return [window.socketAt,window.holon.state().link,box.value,S.busy];
+      });
+      assert.notEqual(pending[0],'loading');
+      assert.deepEqual(pending.slice(1),[false,'Keep this draft',false]);
+      await bootPage.evaluate(()=>window.releaseModes());
+      await bootPage.waitForFunction(()=>window.holon.state().link);
+      assert(await bootPage.evaluate(()=>window.holon.canSubmit(box.value)));
+      await bootPage.evaluate(()=>{box.value='';box.dispatchEvent(new Event('input'));});
+      await bootPage.close();
+    }
     await require('./media.cjs')(browser,base,mobile);
     const p=await browser.newPage();
     await p.setViewport({width:390,height:830,isMobile:!!mobile,hasTouch:!!mobile});

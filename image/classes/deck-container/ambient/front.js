@@ -161,9 +161,11 @@ function frontPage(ui) {
     feed();
     reconnect=()=>{
       if(!live())return;
-      if(!S.link){status.textContent="Offline · showing what this deck already holds.";return;}
+      const offline="Offline · showing what this deck already holds.";
+      if(!S.link){status.textContent=offline;return;}
+      status.textContent="Checking the deck…";
       call("heartbeat",{op:"status"}).then(m=>{if(live())deck(m.heartbeat);},()=>{
-        if(live())status.textContent="The deck did not answer about Heartbeat. Saved work is below.";
+        if(live())status.textContent=S.link?"The deck did not answer about Heartbeat. Saved work is below.":offline;
       });
       if(social.auto()&&social.sources().length&&Date.now()-social.attempted()>=HOUR)
         social.pull(token).then(failed=>{if(failed&&live())feed();},()=>{});

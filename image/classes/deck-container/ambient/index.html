@@ -695,16 +695,23 @@ function onEvent(m) {
 }
 let firstLink = true;
 function connect() {
+  // A local socket can reply while the parser is still between scripts.
+  // Install the platform and workspace listeners before starting the handshake.
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", connect, {once:true});
+    return;
+  }
   ws = new WebSocket(HOLON.ws);
   ws.onopen = () => {
-    S.link = true;
+    // Android is ready only after its engine advertises the supported modes.
+    S.link = !MOBILE;
     if (!firstLink || !window.holon.identity) identify();
     if (!firstLink) hearCheck();
     firstLink = false;
     // Said on every connection: the harness keeps the conversation per connection, and a
     // reconnect that said nothing would carry on in its default one.
     ws.send(JSON.stringify({ type: "switch_session", sessionId: talkingIn, displayLimit: 40 }));
-    tell("linked", {});
+    if (S.link) tell("linked", {});
     paint();
   };
   ws.onclose = () => {

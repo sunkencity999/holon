@@ -155,7 +155,14 @@
   document.addEventListener("holon:event",e => {
     const m=e.detail;
     if (m.type==="token" || m.type==="thinking") return; // paint follows changes in presence
-    if (m.type==="holon_capabilities") policies=m.policies;
+    if (m.type==="holon_capabilities" && Array.isArray(m.policies)) {
+      policies=m.policies;
+      if (!S.link && policies.length) {
+        S.link=true;
+        tell("linked",{});
+        paint();
+      }
+    }
     if (m.type==="holon_receipt" && m.effect) status(m.effect+" · "+(m.state==="dispatching"?"in progress":m.outcome));
     if (m.type==="error" && m.message) status(m.message);
     if (m.type==="done" && m.aborted) status("Stopped · check previous actions");
