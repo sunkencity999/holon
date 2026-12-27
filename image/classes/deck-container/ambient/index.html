@@ -645,6 +645,8 @@ function onEvent(m) {
     }
     case "confirm_request": ask(m); break;
     case "steer_applied": meta("· steer applied"); break;
+    // PRE folded the older part of a long conversation into a summary (the transcript is kept).
+    case "context_compacted": if (!m.forced) meta("· context was getting full: " + m.summarized + " earlier messages summarized"); break;
     case "done": {
       if (m.aborted) discardSpeech();
       endTurn();
