@@ -214,10 +214,24 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
     // Another app that was just opened may still be arriving, and take the front again a moment after the deck
     // was brought back: the deck is in front only once it has stayed there.
     const backToDeck = async () => {
-      for (let tries = 0, held = 0; tries < 20 && held < 3; tries++) {
-        if (front() === PKG) held++; else { held = 0; toFront(); }
+      // am start -W can wait indefinitely for an already running task to
+      // report a fresh launch while the previous app is still drawing.
+      // Ask for the existing activity, then verify the actual foreground.
+      let held = 0, nextStart = 0, current = "";
+      for (const deadline = Date.now() + 20000; Date.now() < deadline;) {
+        current = front();
+        if (current === PKG) {
+          if (++held === 3) return;
+        } else {
+          held = 0;
+          if (Date.now() >= nextStart) {
+            adb("shell", "am", "start", "-n", PKG + "/.MainActivity");
+            nextStart = Date.now() + 2000;
+          }
+        }
         await sleep(350);
       }
+      throw new Error("Deck did not stay in front after returning from another app. Last activity package: " + current);
     };
     // What another app shows on the screen, as words (the emulator's own view of it).
     const onScreen = async (words, ms) => {
