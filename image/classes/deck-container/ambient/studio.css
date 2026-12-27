@@ -1,6 +1,7 @@
 /* Shared surfaces. Keep the platform controls, approvals and Stop outside the scroll area. */
 #studio[hidden], #studio [hidden], body.studio-open #log, body.studio-open #yk #log {display:none!important}
-#studio {position:relative;display:flex;flex-direction:column;min-height:0;min-width:0;flex:1;width:100%;max-width:75rem;overflow:hidden;
+:root {--studio-width:75rem}
+#studio {position:relative;display:flex;flex-direction:column;min-height:0;min-width:0;flex:1;width:100%;max-width:var(--studio-width);overflow:hidden;
   font:400 var(--read-size,16px)/1.5 var(--read-face,system-ui,sans-serif);background:var(--bg);color:var(--ink);
   text-align:left;text-transform:none;letter-spacing:normal;overflow-wrap:anywhere}
 #studio button,#studio input,#studio textarea,#studio select {
@@ -78,7 +79,7 @@ body.living header h1 span {font:500 .74rem/1.3 monospace;letter-spacing:.12em;c
 body.living {font-family:var(--read-face,system-ui,sans-serif)}
 body.living main {min-height:0}
 body.living .turn {font-size:var(--read-size,16px)}
-body.living header,body.living #log,body.living #desk,body.living #mobile-tools,body.living #mobile-status,body.living #review,body.living #f,body.living #talkbar {max-width:75rem}
+body.living header,body.living #log,body.living #desk,body.living #mobile-tools,body.living #mobile-status,body.living #review,body.living #f,body.living #talkbar {max-width:var(--studio-width)}
 body.living #f,body.living #talkbar {flex:none;padding:.7rem 1rem}
 body.living #talkbar {padding-top:0}
 body.living #go {background:var(--accent);color:var(--bg)}
@@ -113,7 +114,9 @@ body.wear-riso header h1 {font:900 1.5rem Georgia,serif;color:var(--accent)}
 #yk #studio .studio-pane {padding:.9rem .35rem}
 body.studio-open #yk .yk-comm .yk-head {display:none}
 @media(min-width:920px){
-  body.living #log {padding-inline:max(2rem,calc((100% - 52rem)/2))}
+  /* Percentage padding follows the parent. Cap it at the log's own width
+     so the 52rem reading column stays put on wide displays. */
+  body.living #log {padding-inline:max(2rem,calc((min(100%,var(--studio-width)) - 52rem)/2))}
   .wear-relay #studio .studio-landing {display:grid;grid-template-columns:1fr 14rem;gap:1.4rem;margin-bottom:1rem}
   .wear-relay #studio .studio-hero {margin:0}
   .wear-relay #studio .studio-pads {grid-template-columns:1fr}

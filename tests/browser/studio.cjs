@@ -182,6 +182,28 @@ const mobile=process.env.HOLON_ENGINE;
           await p.screenshot({path:path.join(process.env.STUDIO_PICTURES,(mobile?'phone':'desk')+theme+width+'.png')});
         }
       }
+      // A wide Home can hide a collapsed Chat. Measure the actual messages
+      // on both sides of the deck's width limit and after resizing back.
+      if(!mobile && !['plain','yako','yako-ii'].includes(theme)){
+        await p.click('#studioToggle');
+        await p.evaluate(()=>{
+          log.textContent='';
+          showHistory(['user','assistant'].map(role=>({role,content:'A longer message with plenty of words. '.repeat(20)})));
+        });
+        for(const width of [1200,1728,2560,390]){
+          await p.setViewport({width,height:830});
+          const m=await p.evaluate(()=>{
+            const reply=log.querySelector('.turn:not(.you)').getBoundingClientRect();
+            const prompt=log.querySelector('.turn.you').getBoundingClientRect();
+            return {width:reply.width,center:(reply.left+reply.right)/2,prompt:prompt.width,
+              right:prompt.right-reply.right,overflow:log.scrollWidth-log.clientWidth};
+          });
+          const label=theme+' Chat at '+width+' '+JSON.stringify(m);
+          assert(m.width>=(width===390?320:800) && m.width<=850,label);
+          assert(Math.abs(m.center-width/2)<=12 && m.overflow<=1,label);
+          assert(m.prompt>=m.width*.8 && m.prompt<=m.width && Math.abs(m.right)<=1,label);
+        }
+      }
       await door(theme);
     }
     if(mobile){
