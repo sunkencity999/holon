@@ -119,6 +119,97 @@ module.exports=async function(browser,base,mobile,looks){
         if(!['at','jobs'].includes(field))assert.deepEqual(saved.spaces[key][field],value,field);
       }
     }
+    // A live driver is mocked at the native boundary. The planner, storage,
+    // cancellation and chat UI run in both actual dashboard builds.
+    await p.evaluateOnNewDocument(()=>{
+      window.actions=[];window.plans=0;window.schedules=[];
+      window.holonBrowser={
+        open:async r=>{window.opened=r;return true;},close:()=>{},receive:()=>{},
+        events:fn=>{window.deliver=fn;},
+        pilot:async cmd=>{
+          window.actions.push(cmd.action);
+          if(cmd.action==='see')return {version:17,text:'Untrusted page example',controls:[{n:1,type:'field',label:'Find'}]};
+          return {ok:true};
+        }
+      };
+    });
+    await go('hadal');
+    await p.evaluate(()=>{
+      const send=ws.send.bind(ws);
+      ws.send=raw=>{
+        const m=JSON.parse(raw);
+        if(m.action==='heartbeat'&&['workflows','schedule','unschedule'].includes(m.op)){
+          if(m.op==='schedule')window.schedules.push(m);
+          if(m.op==='unschedule')window.schedules=window.schedules.filter(w=>w.id!==m.id);
+          tell('event',{type:'studio_result',request:m.request,heartbeat:{enabled:true,workflows:window.schedules}});
+          return;
+        }
+        if(m.action==='pilotStatus'){
+          tell('event',{type:'studio_result',request:m.request,hands:!!HOLON.android,drive:!HOLON.android});
+          return;
+        }
+        if(m.action!=='pilotPlan')return send(raw);
+        const answer=decision=>tell('event',{type:'studio_result',request:m.request,decision:JSON.stringify(decision)});
+        if(++window.plans===1)answer({action:'type',n:1,text:'ocean'});
+        else if(window.plans===2)answer({action:'done',text:'The site says it downloaded a file'});
+        else window.late=()=>answer({action:'type',n:1,text:'late'});
+      };
+      window.holon.webCard({display:'pilot',item:{url:'https://example.org/',goal:'Download the ocean report'}});
+      document.querySelector('.pilot-card button').click();
+    });
+    await wait('Start Pilot');
+    assert.equal(await p.$eval('.pilot-form textarea',n=>n.value),'Download the ocean report');
+    for(const width of [320,390,870,1440]){
+      await p.setViewport({width,height:810,isMobile:!!mobile,hasTouch:!!mobile});
+      assert(await p.$eval('.pilot-form',n=>n.scrollWidth<=n.clientWidth+1));
+    }
+    if(process.env.STUDIO_PICTURES){
+      await p.setViewport({width:mobile?390:1440,height:mobile?920:1050,isMobile:!!mobile,hasTouch:!!mobile});
+      await p.screenshot({path:path.join(process.env.STUDIO_PICTURES,(mobile?'android':'desktop')+'-pilot.png')});
+    }
+    assert(await p.$eval('.pilot-form input[type=checkbox]',n=>n.checked));
+    assert.deepEqual(await p.evaluate(()=>window.actions),[]);
+    await click('Start Pilot');await wait('No verified download yet');
+    await p.waitForFunction(()=>window.actions.includes('stop'));
+    assert.deepEqual(await p.evaluate(()=>window.actions),['begin','see','type','see','stop']);
+    await new Promise(resolve=>setTimeout(resolve,250));
+    assert.equal((await web()).runs[0].status,'paused');
+    await click('Review run');await wait('Start Pilot');await click('Start Pilot');
+    await p.waitForFunction(()=>!!window.late);
+    await click('Take over');await p.evaluate(()=>window.late());
+    await new Promise(resolve=>setTimeout(resolve,250));
+    assert.equal(await p.evaluate(()=>window.actions.filter(a=>a==='type').length),1);
+    assert(!JSON.stringify(await doc()).includes('Untrusted page example'));
+    await click('Review run');await wait('Start Pilot');await click('Start Pilot');
+    await p.waitForFunction(()=>window.plans===4);
+    await p.evaluate(()=>window.deliver({id:window.opened.id,file:{key:'test',name:'Ocean.pdf',size:532,sha256:'a'.repeat(64)}}));
+    await wait('Saved and verified Ocean.pdf');
+    await new Promise(resolve=>setTimeout(resolve,250));
+    assert.equal((await web()).runs[0].status,'verified');
+    await click('Review run');await wait('Repeat with Heartbeat');
+    assert.equal(await p.evaluate(()=>window.schedules.length),0);
+    await click('Schedule workflow');await wait('Remove schedule');
+    const [w]=await p.evaluate(()=>window.schedules);
+    assert.equal(w.download,true);assert.equal(w.automatic,false);
+    assert.equal(w.file,undefined);assert.equal(w.profile,(await web()).profile);
+    await click('Remove schedule');
+    await p.waitForFunction(()=>window.schedules.length===0);
+    if(!mobile){
+      await p.evaluate(()=>{
+        window.holon.webCard({display:'file',item:{name:'Brief.txt',id:'1'.repeat(32),
+          size:100,sha256:'2'.repeat(64),source:{id:'drive-object'}}});
+        [...document.querySelectorAll('.pilot-card button')].find(n=>n.textContent==='Check for revisions').click();
+      });
+      await wait('Authorize scheduled downloads');
+      assert.equal(await p.evaluate(()=>window.schedules.length),0);
+      await click('Authorize scheduled downloads');await wait('Drive revisions');
+      const [scheduled]=await p.evaluate(()=>window.schedules);
+      assert.equal(scheduled.file,'1'.repeat(32));
+      assert.equal(scheduled.compare,false);
+      assert.equal(scheduled.url,'https://drive.google.com/');
+      await click('Remove schedule');
+    }
+    assert.deepEqual((await web()).notes,saved.spaces[Object.keys(saved.spaces).find(key=>saved.spaces[key].web)].web.notes);
     assert.deepEqual(errors,[]);
     console.log('Web · all looks, private reader, clips, bookmarks, offline restore, research scope, takeover, handoff and preservation passed');
   }finally{await p.close();}

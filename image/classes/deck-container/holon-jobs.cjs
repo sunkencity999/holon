@@ -5,8 +5,9 @@ const crypto = require('node:crypto');
 const receipts = new Map();
 const running = new Map();
 
-// Keep the photo outside PRE's tool output, hooks, receipts and session log.
-// Only the following model request receives it, as an ephemeral user image.
+const pilotTool={type:'function',function:{name:'web_pilot',
+  description:'Offer a reviewed live browser task in Chat. No navigation or action before the user starts. Supply a public HTTPS starting page without query, fragment or secrets and the requested goal.',
+  parameters:{type:'object',properties:{url:{type:'string'},goal:{type:'string'}},required:['url','goal']}}};
 const mediaTool = {type:'function',function:{
   name:'present_media',
   description:'Deliver selected media in Holon Chat. Give 1–12 verified public HTTPS YouTube or direct MP4, M4V, WebM, JPG, PNG, WebP, GIF or AVIF URLs in viewing order. No HTML or landing pages.',
@@ -63,6 +64,7 @@ function sharedPage(web, job) {
   const frame = {role:'user', images:image ? [image] : [], [Symbol.for('holon.image')]:true, content:content.join('\n')};
   return {picture:!!image, host:u.hostname, frame() { if (!job.controller.signal.aborted) return frame; }};
 }
+// Only the following model request receives the reviewed photo.
 function camera(job, emit) {
   let pending, frame, used = false;
   function request() {
@@ -177,6 +179,26 @@ function attach(ws, session, api) {
       emit({type:'confirm_request', id:step, tool, args, policy:mode});
     });
     confirm.interactive = true;
+    if(mode!=='guide'){
+      const display=(display,item)=>{
+        if(signal.aborted||active!==job)throw Error('Stopped');
+        api.appendMessage(sid,{role:'display',display,item});
+        emit({type:'holon_web_card',display,item});
+      };
+      signal.holon.pilot=({url,goal})=>{
+        try{
+          const start=require('./holon-public.cjs').pageURL(url);
+          if(typeof goal!=='string'||!goal.trim()||goal.length>1000)throw Error();
+          display('pilot',{url:start,goal});
+          return 'Review card offered in Chat. Awaiting the user. No action taken.';
+        }catch{return 'Error: use a public HTTPS page without parameters and a goal up to 1,000 characters.';}
+      };
+      signal.holon.drive=async(args,token)=>{
+        try{return await require('./holon-drive.cjs').drive(args,{token,session:sid,signal,
+          approve:details=>confirm(null,'gdrive_'+details.action,details),deliver:info=>display('file',info)});}
+        catch{return 'Error: Drive transfer declined, unavailable or unverified. Check the destination before retrying.';}
+      };
+    }
     try {
       api.appendMessage(sid, {role:'user', content:msg.content});
       if (mode === 'guide') {
@@ -218,7 +240,7 @@ function attach(ws, session, api) {
     return true;
   };
 }
-module.exports = {attach,cameraTool,mediaTool};
+module.exports = {attach,cameraTool,mediaTool,pilotTool};
 
 // The ambient dashboard displays at most 40 chat or media rows. Don't
 // serialize raw provider blocks, tool payloads or older turns to this client.
@@ -229,6 +251,8 @@ module.exports.displayHistory = function displayHistory(messages) {
     if (!m) continue;
     if (m.role === 'display' && m.display === 'media' && Array.isArray(m.urls))
       out.push({role:'display',display:'media',urls:m.urls});
+    else if (m.role==='display' && ['pilot','file'].includes(m.display) && m.item)
+      out.push({role:'display',display:m.display,item:m.item});
     else if ((m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
       out.push({role:m.role,content:m.content});
   }

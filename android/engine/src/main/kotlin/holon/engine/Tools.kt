@@ -428,6 +428,18 @@ object B64 {
 }
 
 // The tool only queues links. The requesting Chat window controls loading.
+internal fun pilotTool() = object : Tool("web_pilot",
+    "Offer a reviewed live web task in Chat. Supply the public HTTPS start page without parameters and the requested goal. Nothing runs before approval.",
+    params(listOf("url","goal"),"url" to json("type" to "string"),"goal" to json("type" to "string")), "web", true) {
+    override val harmless=true
+    override fun run(args:JsonObject,ctx:ToolContext):String {
+        val url=runCatching { PublicWeb.pageURL(args["url"].str().orEmpty()) }.getOrNull()
+        val goal=args["goal"].str()?.trim()
+        if(url==null || goal.isNullOrBlank() || goal.length>1000)return "Error: supply an HTTPS start page and a short goal."
+        return json("url" to url,"goal" to goal,"status" to "Review card offered in Chat. No action taken.").compact()
+    }
+}
+
 internal fun mediaTool() = object : Tool("present_media",
     "Present 1–12 verified public HTTPS YouTube or direct MP4, M4V, WebM, JPG, PNG, WebP, GIF or AVIF URLs inline in viewing order. No HTML.",
     params(listOf("urls"), "urls" to json("type" to "array", "items" to json("type" to "string"), "minItems" to 1, "maxItems" to 12)),

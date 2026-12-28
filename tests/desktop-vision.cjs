@@ -82,7 +82,10 @@ const server = http.createServer((req,res) => {
       ['deck_status',{}], ['computer',{action:'see'}], ['computer',{action:'screenshot'}], ['deck_status',{}],
       ['deck_inspect',{}], ['deck_inspect',{component:'dashboard',search:'def voice_status'}],
       ['deck_inspect',{file:'holon/image/classes/deck-container/ambient/server.py',start:1}], ['deck_health',{}],
-      ['present_media',{urls:['https://media.example/dive.mp4']}]
+      ['present_media',{urls:['https://media.example/dive.mp4']}],
+      ['web_pilot',{url:'https://library.example/',goal:'Find the brief'}],
+      ['gdrive',{action:'search',query:"Alex's brief"}],
+      ['gdrive',{action:'download',id:'brief',format:'txt'}]
     ][requests.length - 1];
     const delta = call ? {tool_calls:[{index:0, id:'t_'+requests.length, type:'function',
       function:{name:call[0],arguments:JSON.stringify(call[1])}}]} : {content:'Finished'};
@@ -103,6 +106,30 @@ setTimeout(()=>finish(Error('PRE did not finish')),30000);
 server.listen(0,'127.0.0.1',async () => {
   try {
     process.env.AMBIENT_PORT = String(server.address().port);
+    // Supply synthetic credentials only in the disposable home. Never send
+    // them outside this process or call a real Drive service.
+    const connections=load('src/constants').CONNECTIONS_FILE;
+    assert.equal(connections,path.join(root,'.pre','connections.json'));
+    fs.mkdirSync(path.dirname(connections),{recursive:true});
+    fs.writeFileSync(connections,JSON.stringify({google_client_id:'fixture',google_client_secret:'fixture',
+      google_refresh_token:'fixture',google_access_token:'mock-token-inside-adapter',google_token_expiry:Date.now()/1000+600}));
+    const original=global.fetch;
+    global.fetch=async(url,options)=>{
+      if(!String(url).startsWith('https://www.googleapis.com/'))return original(url,options);
+      assert.equal(options.headers.Authorization,'Bearer mock-token-inside-adapter');
+      assert.equal(options.redirect,'error');
+      const target=new URL(url);
+      if(target.pathname==='/drive/v3/files'){
+        assert.equal(target.searchParams.get('orderBy'),'modifiedTime desc');
+        assert(target.searchParams.get('q').includes("name contains 'Alex\\'s brief'"));
+        return Response.json({files:[{id:'brief',name:'Brief',modifiedTime:'2026-10-01T00:00:00Z'}]});
+      }
+      if(target.pathname==='/drive/v3/files/brief')
+        return Response.json({name:'Brief',id:'brief',mimeType:'application/vnd.google-apps.document'});
+      assert.equal(new URL(url).pathname,'/drive/v3/files/brief/export');
+      assert(events.some(e=>e.type==='confirm_resolved'&&e.approved));
+      return new Response('Mock document contents',{headers:{'Content-Type':'text/plain'}});
+    };
     await checkHostHealth();
     const desktop = load('src/desktop');
     const spec = load('src/tools/computer-spec');
@@ -122,12 +149,17 @@ server.listen(0,'127.0.0.1',async () => {
     const {appendMessage,getSessionMessages} = load('src/sessions');
     const {runToolLoop} = load('src/tools');
     const job = randomBytes(16).toString('hex'), session = 'web:test-'+job;
+    const status = await new Promise(resolve=>load('holon-studio.cjs').handle(
+      {type:'holon_studio',action:'pilotStatus',session,request:job},session,resolve,{}));
+    assert.equal(status.drive,true);
     const socket = new EventEmitter();
     socket.readyState = 1;
     await new Promise((resolve,reject) => {
       socket.send = data => {
         const event = JSON.parse(data);
         events.push(event);
+        if(event.type==='confirm_request'&&['gdrive','gdrive_download','web_pilot'].includes(event.tool))
+          queueMicrotask(()=>dispatch({type:'confirm',job,id:event.id,approved:true}));
         if (event.type === 'error') reject(Error(event.message));
         if (event.type === 'done') resolve();
       };
@@ -137,9 +169,25 @@ server.listen(0,'127.0.0.1',async () => {
           return runWithProviderOverride({type:'openai',model:'fixture',
             base_url:'http://127.0.0.1:'+server.address().port+'/v1'},()=>runToolLoop(opts));
         }});
-      dispatch({type:'holon_start',id:job,mode:'pre',preview:true,media:true,content:'Can you see my display? Look into yourself. Show me a video.'});
+      dispatch({type:'holon_start',id:job,mode:'pre',preview:true,media:true,content:'Can you see my display? Look into yourself. Show me a video. Find the brief on the library website and download it as text from my Drive.'});
     });
-    assert.equal(requests.length,10);
+    assert.equal(requests.length,13);
+    assert(requests[0].tools.some(t=>t.function.name==='web_pilot'));
+    const drive=requests[0].tools.find(t=>t.function.name==='gdrive');
+    assert(drive.function.parameters.properties.action.enum.includes('download'));
+    const cards=events.filter(e=>e.type==='holon_web_card');
+    assert.deepEqual(cards.map(c=>c.display),['pilot','file']);
+    assert.equal(cards[0].item.url,'https://library.example/');
+    assert.equal(cards[1].item.name,'Brief.txt');
+    assert(events.some(e=>e.type==='confirm_request'&&e.tool==='gdrive_download'&&e.args.id==='brief'));
+    assert.match(requests[11].messages.at(-1).content,/2026-10-01/);
+    assert.match(requests[12].messages.at(-1).content,/Verified deck file/);
+    const receipt=await load('holon-drive.cjs').store(session).data(cards[1].item.id);
+    assert.equal(receipt.bytes.toString(),'Mock document contents');
+    const historyCards=load('holon-jobs.cjs').displayHistory(load('src/sessions').getSession(session));
+    assert(!getSessionMessages(session).some(m=>m.role==='display'));
+    assert.deepEqual(historyCards.filter(c=>c.item).map(c=>c.display),['pilot','file']);
+    assert(!/mock-token-inside-adapter|Mock document contents/.test(JSON.stringify([events,requests,historyCards])));
     assert.deepEqual(events.find(e=>e.type==='holon_media').urls,['https://media.example/dive.mp4']);
     assert.match(requests[9].messages.at(-1).content,/Queued inline/);
     const health = JSON.parse(requests[8].messages.at(-1).content);

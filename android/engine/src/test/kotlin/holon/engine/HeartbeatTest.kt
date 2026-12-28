@@ -142,6 +142,45 @@ class HeartbeatTest {
         assertTrue(Heartbeat.sense(a,null,3L+8*Heartbeat.DAY)["events"].arr()!!.isEmpty())   // a week of notes, no more
         assertNull(Heartbeat.sense(json(),json("link" to "<b>","level" to 900,"plugged" to "yes"),5L)["link"].str())
     }
+    @Test fun publicWorkflowsAreClaimedOnceAndPrivateTasksWaitForReview() {
+        DeskFor("web-clock").use { desk ->
+            val engine=Engine(desk.platform)
+            var time=Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY,14) }.timeInMillis
+            val urls=mutableListOf<String>()
+            val prompts=mutableListOf<String>()
+            val file=java.io.File(desk.platform.dataDir,"holon-heartbeat-v1.json")
+            Files.writeText(file,json("version" to 1,"at" to time,"enabled" to true,"other" to "preserved").compact())
+            fun clock()=Heartbeat(engine,now={time},fetch={_,_->"[]"},
+                readPage={url,_->urls.add(url);"content "+urls.size},
+                workflowAnswer={s,_->prompts.add(s);"report"})
+            val job=json("url" to "https://example.org/a","goal" to "Compare","day" to -1,
+                "hour" to 9,"automatic" to true,"download" to false,"id" to "a".repeat(32),
+                "profile" to "b".repeat(32),"session" to Sessions.FIRST)
+            try{
+                val h=clock()
+                assertFails { h.handle("schedule",job.with("download" to true)) }
+                h.handle("schedule",job)
+                h.handle("schedule",job.with("id" to "c".repeat(32),"automatic" to false,"download" to true))
+                h.due()
+                h.close()
+                val again=clock()
+                again.due()
+                assertEquals(1,urls.size)
+                assertEquals("preserved",again.handle("status")["other"].str())
+                assertFalse(again.handle("status").compact().contains("example.org/a"))
+                assertFalse(again.handle("workflows",job).compact().contains("content 1"))
+                assertTrue(again.handle("workflows",job).compact().contains("Ready for approval"))
+                assertEquals(0,again.handle("workflows",job.with("session" to "other"))["workflows"].arr()!!.size)
+                time+=Heartbeat.DAY
+                again.due()
+                assertEquals(2,prompts.size)
+                assertTrue(prompts[1].contains("content 1"))
+                again.handle("unschedule",job)
+                assertEquals(1,again.handle("workflows",job)["workflows"].arr()!!.size)
+                again.close()
+            } finally {engine.stop()}
+        }
+    }
     @Test fun versions() {
         assertTrue(Heartbeat.newer("1.10.0","1.9.0"))
         assertFalse(Heartbeat.newer("1.2.0-beta","1.0.0"))

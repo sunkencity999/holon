@@ -77,6 +77,12 @@ function fakeMind(host) {
         send({ choices: [{ delta: { content: "That is done." } }] });
         return end("stop");
       }
+      if (server.observations && server.system.includes('Holon Web Pilot')) {
+        server.observations.push(text);
+        const result=server.observations.length===1 ? {action:'down'} : {action:'done',text:'Example observation complete'};
+        send({choices:[{delta:{content:JSON.stringify(result)}}]});
+        return end('stop');
+      }
       if (text.includes("!confirm")) return step("file_delete", { path: "notes/old-plan.txt" });
       const tool = /!tool\s+(\w+)\s*(\{.*\})?/s.exec(text);
       if (tool) {

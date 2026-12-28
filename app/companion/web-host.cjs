@@ -3,7 +3,27 @@
 // of the three views. A site never shares the deck's session or preload.
 const {app,BaseWindow,WebContentsView,session,ipcMain,shell,dialog}=require('electron');
 const path=require('node:path');
-const {external,scope}=require('./web-policy.cjs');
+const {external,scope,actionFor}=require('./web-policy.cjs');
+const fs=require('node:fs'),crypto=require('node:crypto');
+const script=fs.readFileSync(path.join(__dirname,'pilot-dom.js'),'utf8');
+const saved=new Map();
+let pilot=null;
+function report(id,data){
+  if(deck&&!deck.webContents.isDestroyed())deck.webContents.send('web:pilot-event',{id,...data});
+}
+function takeover(reason){
+  if(!pilot)return;
+  const id=pilot.id;pilot=null;
+  report(id,{stop:reason||'You took over the site'});
+  status('Solo');
+}
+async function verify(file,size){
+  const stat=await fs.promises.lstat(file);
+  if(!stat.isFile()||!size||stat.size!==size)throw Error();
+  const hash=crypto.createHash('sha256');
+  for await(const part of fs.createReadStream(file))hash.update(part);
+  return hash.digest('hex');
+}
 const port=Number(process.env.HOLON_WEB_PORT || 7750);
 if(!Number.isInteger(port)||port<1||port>65535) throw Error('Invalid dashboard port');
 const base='http://127.0.0.1:'+port;
@@ -39,6 +59,7 @@ function status(problem){
 // it on: in the bar, or in a native dialog the deck asked for. Closing the
 // site or opening another turns it off.
 function share(on){
+  if(on)takeover('Switched to sharing with Chat');
   shared=!!on&&!!guest;
   for(const v of [bar,deck])if(v&&!v.webContents.isDestroyed())v.webContents.send('web:shared',shared);
   if(guest)status(shared?'Chat sees this page with each message':undefined);
@@ -55,6 +76,7 @@ async function picture(wc){
   return '';
 }
 function discard(){
+  takeover('Live view closed');
   revision++;
   grant=null;
   if(shared)share(false);
@@ -86,7 +108,23 @@ function protect(s){
     const choice=dialog.showMessageBoxSync(win,{type:'question',message:'Download from '+new URL(item.getURL()).hostname+'?',
       detail:name,buttons:['Cancel','Choose location'],defaultId:0,cancelId:0});
     if(choice!==1)event.preventDefault();
-    else item.setSaveDialogOptions({defaultPath:name});
+    else {
+      const id=grant.id;
+      item.setSaveDialogOptions({defaultPath:name});
+      report(id,{saving:true});
+      item.once('done',async(_e,state)=>{
+        try{
+          if(state!=='completed'||!item.getSavePath())throw Error();
+          const file=item.getSavePath(),size=item.getReceivedBytes();
+          if(item.getTotalBytes()>0 && item.getTotalBytes()!==size)throw Error();
+          const sha256=await verify(file,size);
+          const key=crypto.randomBytes(16).toString('hex');
+          saved.set(key,{file,size,sha256});
+          if(saved.size>80)saved.delete(saved.keys().next().value);
+          report(id,{file:{key,name:path.basename(file),size,sha256}});
+        }catch{report(id,{stop:'Save cancelled or incomplete. Check the destination.'});}
+      });
+    }
   });
 }
 function allowedSender(event,v){
@@ -105,11 +143,19 @@ function openSite(request){
   guest=view('persist:holon-site-'+req.space);
   const wc=guest.webContents;
   protect(wc.session);
-  const block=(e,url)=>{if(!external(url))e.preventDefault();};
+  wc.on('before-mouse-event',(_e,ev)=>{if(['mouseDown','mouseWheel','touchStart'].includes(ev.type))takeover();});
+  wc.on('before-input-event',(_e,ev)=>{if(ev.type==='keyDown')takeover();});
+  const block=(e,url)=>{
+    if(!external(url))e.preventDefault();
+    if(pilot&&new URL(url).origin!==pilot.origin){e.preventDefault();takeover('New site requires your review');}
+  };
   wc.on('will-navigate',block);
   wc.on('will-redirect',block);
   wc.on('did-start-navigation',(_e,_url,_inPlace,main)=>{
-    if(main&&guest?.webContents===wc){revision++;status('Loading…');}
+    if(main&&guest?.webContents===wc){
+      if(pilot&&(!external(_url)||new URL(_url).origin!==pilot.origin))takeover('Site changed');
+      revision++;status('Loading…');
+    }
   });
   wc.on('did-navigate',()=>status());
   wc.on('did-navigate-in-page',()=>status());
@@ -156,6 +202,61 @@ ipcMain.handle('web:apps',async event=>{
   }catch{dialog.showErrorBox('Holon Web','Application unavailable.');return false;}
   finally{picking=false;}
 });
+ipcMain.handle('web:file',async(e,key,action)=>{
+  if(!trusted(e)||!saved.has(key))return false;
+  const {file,size,sha256}=saved.get(key);
+  try{
+    if(await verify(file,size)!==sha256||!trusted(e))return false;
+    if(action==='reveal'){shell.showItemInFolder(file);return true;}
+    if(action==='read'&&size<=192000&&/\.(txt|csv|md)$/i.test(file))
+      return (await fs.promises.readFile(file,'utf8')).slice(0,48000);
+  }catch{}
+  return false;
+});
+ipcMain.handle('web:pilot',async(event,cmd)=>{
+  const stop={stop:'Pilot lost the live view. Start again after review.'};
+  if(!trusted(event)||!guest||!grant||!cmd||cmd.id!==grant.id)return stop;
+  if(cmd.action==='stop'){pilot=null;status('Solo');return {ok:true};}
+  const wc=guest.webContents,origin=new URL(grant.url).origin;
+  if(cmd.action==='begin'){
+    if(pilot)return stop;
+    if(shared)share(false);
+    pilot={id:grant.id,origin,follow:cmd.follow===true};
+    status('Pilot · touch the page to take over');return {ok:true};
+  }
+  const task=pilot;
+  if(!task||task.busy||task.id!==cmd.id)return stop;
+  const scoped=()=>task===pilot&&trusted(event)&&!wc.isDestroyed()&&guest?.webContents===wc;
+  const ready=()=>scoped()&&!wc.isLoadingMainFrame()&&external(wc.getURL())&&new URL(wc.getURL()).origin===origin;
+  if(!ready())return wc.isLoadingMainFrame()?{loading:true}:stop;
+  const version=revision;
+  task.busy=true;
+  try{
+    const seeing=cmd.action==='see';
+    const act=seeing?{action:'see'}:actionFor(task.snapshot,cmd);
+    if(task.follow && act?.action==='click' && task.snapshot.controls[act.n-1].direct===true)act.action='follow';
+    task.snapshot=null;
+    if(!act||(!seeing&&cmd.version!==version))return {stale:true};
+    if(act.label&&act.action!=='follow'){
+      const review=await dialog.showMessageBox(win,{type:'question',message:'Pilot · '+origin,
+        detail:'Allow one '+act.action+' on “'+act.label+'”'+(act.text?' with “'+act.text+'”':'')+'?\nThis may submit data to the site.',
+        buttons:['Take over','Allow once'],defaultId:0,cancelId:0});
+      if(review.response!==1){takeover();return stop;}
+    }
+    if(!ready()||revision!==version)return {stale:true};
+    const code=script+'('+JSON.stringify({...act,origin})+')';
+    const result=await wc.executeJavaScriptInIsolatedWorld(102,[{code}]);
+    if(!scoped())return stop;
+    if(seeing){
+      if(!ready()||revision!==version)return {loading:true};
+      if(!Array.isArray(result?.controls))return result||stop;
+      task.snapshot={...result,version};
+      return {text:result.text,version,controls:result.controls.map(({key,...item})=>item)};
+    }
+    return result||stop;
+  }catch{return stop;}
+  finally{task.busy=false;}
+});
 ipcMain.handle('web:open',(event,req)=>trusted(event)&&openSite(req));
 ipcMain.on('web:close',event=>{if(trusted(event))discard();});
 ipcMain.on('web:full',event=>{if(trusted(event))win.setFullScreen(!win.isFullScreen());});
@@ -191,6 +292,7 @@ ipcMain.on('web:command',async (event,action,text)=>{
   if(!allowedSender(event,bar)||!guest)return;
   const wc=guest.webContents, history=wc.navigationHistory;
   if(action==='ready')status();
+  else takeover();
   if(action==='share')share(!shared);
   if(action==='close')discard();
   if(action==='back' && history.canGoBack())history.goBack();
@@ -262,6 +364,7 @@ async function smoke(){
   assert.notEqual(wc.session,d.session);
   assert.equal(await wc.executeJavaScript('window.open("https://fixture.example/")===null'),true);
   assert.equal(await wc.executeJavaScript('navigator.permissions.query({name:"geolocation"}).then(p=>p.state)'),'denied');
+  await d.executeJavaScript('holonBrowser.events(ev=>window.report=ev)');
   await d.executeJavaScript('holonBrowser.receive(clip=>window.received=clip)');
   await bar.webContents.executeJavaScript('document.querySelector("#clip").click()');
   for(let i=0;i<50&&!await d.executeJavaScript('!!window.received');i++)
@@ -277,6 +380,42 @@ async function smoke(){
     await new Promise(resolve=>setTimeout(resolve,50));
   assert.equal(await d.executeJavaScript('window.sharing'),false);
   assert.equal(await d.executeJavaScript('holonBrowser.look(false)'),null);
+  assert.equal(await d.executeJavaScript('holonBrowser.share(true)'),true);
+  const step=cmd=>d.executeJavaScript('holonBrowser.pilot('+JSON.stringify({id:request.id,...cmd})+')');
+  assert((await step({action:'begin'})).ok);
+  assert.equal(await d.executeJavaScript('holonBrowser.look(false)'),null);
+  assert((await step({action:'see',id:'d'.repeat(32)})).stop);
+  await wc.executeJavaScript(`document.body.innerHTML='<input type="search" aria-label="Find"><button>Choose</button><a href="https://other.example/">Elsewhere</a><textarea>private</textarea>'`);
+  const first=await step({action:'see'});
+  assert(!JSON.stringify(first).includes('private'));
+  assert.deepEqual(first.controls.map(c=>c.label),['Find','Choose']);
+  assert((await step({action:'click',n:2,version:-1})).stale);
+  const observation=await step({action:'see'});
+  assert((await step({action:'down',version:observation.version})).ok);
+  const control=(await step({action:'see'})).controls[0];
+  const write=actionFor(pilot.snapshot,{action:'type',n:control.n,version:pilot.snapshot.version,text:'ocean'});
+  const perform=()=>wc.executeJavaScriptInIsolatedWorld(102,[{code:script+'('+JSON.stringify({...write,origin:pilot.origin})+')'}]);
+  assert((await perform()).ok);
+  assert.equal(await wc.executeJavaScript("document.querySelector('input').value"),'ocean');
+  await wc.executeJavaScript("document.querySelector('input').setAttribute('type','password')");
+  assert((await perform()).stop);
+  takeover();
+  assert((await step({action:'see'})).stop);
+  assert.deepEqual(await d.executeJavaScript('window.report'),{id:request.id,stop:'You took over the site'});
+  const dir=await fs.promises.mkdtemp(path.join(app.getPath('temp'),'pilot-qa-'));
+  try{
+    const file=path.join(dir,'test.txt');
+    await fs.promises.writeFile(file,'abc');
+    await assert.rejects(verify(file,4));
+    saved.set('fixture',{file,size:3,sha256:await verify(file,3)});
+    const read=()=>d.executeJavaScript("holonBrowser.file('fixture','read')");
+    assert.equal(await read(),'abc');
+    await fs.promises.writeFile(file,'def');
+    assert.equal(await read(),false);
+  }finally{
+    saved.delete('fixture');
+    await fs.promises.rm(dir,{recursive:true,force:true});
+  }
   assert.equal(await d.executeJavaScript('holonBrowser.share(true)'),true);
   await d.executeJavaScript('holonBrowser.close()');
   await new Promise(resolve=>setTimeout(resolve,100));

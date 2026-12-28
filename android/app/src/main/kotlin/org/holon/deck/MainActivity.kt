@@ -41,6 +41,7 @@ import holon.engine.get
 import holon.engine.obj
 import holon.engine.parseJson
 import holon.engine.str
+import holon.engine.text
 import org.json.JSONObject
 
 /**
@@ -275,6 +276,9 @@ class MainActivity : Activity() {
                     said["do"].str() == "loop" && Holon.visible -> startLoop(said["mode"].str())
                     said["do"].str() == "readback" && Holon.visible -> readback(said["text"].str().orEmpty())
                     said["do"].str() == "voiceState" -> VoiceService.report(this@MainActivity)
+                    said["do"].str()=="webPilot" && webRequest!=null && said["id"].str()==webRequest ->
+                        WebPilot.current?.command(JSONObject(text))
+                    said["do"].str()=="webSave" && Holon.visible && Holon.platform.scopedWindow -> exportWebFile(JSONObject(text))
                     said["do"].str() == "web" && Holon.visible && Holon.platform.scopedWindow -> {
                         val url=WebActivity.destination(said["url"].str()) ?: return@runOnUiThread
                         val id=said["id"].str()?.takeIf { it.matches(webKey) } ?: return@runOnUiThread
@@ -288,6 +292,8 @@ class MainActivity : Activity() {
                                 } }?.takeIf { it.size==3 }
                                 startActivityForResult(Intent(this@MainActivity,WebActivity::class.java)
                                     .putExtra("colors",colors?.toTypedArray())
+                                    .putExtra("pilotFollow",said["follow"].text()=="true")
+                                    .putExtra("webId",id).putExtra("pilot",said["pilot"].text()=="true")
                                     .putExtra("url",url).putExtra("space",space), webResult)
                             } catch (_:RuntimeException) { webRequest=null; outside(Uri.parse(url)) }
                         } else {
@@ -329,6 +335,25 @@ class MainActivity : Activity() {
     // The dashboard can supply a caption, never a file name or URI. Only
     // the system picker can grant a temporary read of one chosen document.
     private var pendingCaption:String?=null
+    internal fun pilotEvent(id:String,value:JSONObject){
+        if(webRequest!=id || !mine(web?.url?.let(Uri::parse)))return
+        val message=JSONObject.quote(value.put("id",id).toString())
+        web?.evaluateJavascript("window.holonPilot && holonPilot($message)",null)
+    }
+    private val saveRequest=7314
+    private var toSave:Pair<String,String>?=null
+    private fun exportWebFile(msg:JSONObject){
+        val path=msg.optString("path")
+        val sha=msg.optString("sha256")
+        if(toSave!=null || !Regex("""Downloads/[a-f0-9-]{36}/[a-zA-Z0-9_. -]{1,120}""").matches(path)||
+            !Regex("[a-f0-9]{64}").matches(sha))return
+        toSave=path to sha
+        try {
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,path.substringAfterLast('/')),saveRequest)
+        } catch (_: ActivityNotFoundException){toSave=null}
+    }
+
     private val webKey=Regex("[0-9a-f]{32}")
     private val webResult=7313
     private var webRequest:String?=null
@@ -356,8 +381,25 @@ class MainActivity : Activity() {
             cb.onReceiveValue(uri?.let { arrayOf(it) })
             return
         }
+        if(requestCode==saveRequest){
+            val (path,sha)=toSave?:return
+            toSave=null
+            val uri=data?.data?.takeIf { resultCode==RESULT_OK && it.scheme=="content" && !it.authority.isNullOrEmpty() &&
+                !it.authority!!.startsWith(packageName) }?:return
+            kotlin.concurrent.thread {
+                val status=runCatching {
+                    val f=Holon.engine.workspace.resolve(path)
+                    check(holon.engine.WebFile.digest(f)==sha)
+                    contentResolver.openOutputStream(uri,"w")!!.use { out->f.inputStream().use{ it.copyTo(out) } }
+                    "Copy sent to the selected folder"
+                }.getOrDefault("Could not save a copy. Check the destination.")
+                runOnUiThread { android.widget.Toast.makeText(this,status,android.widget.Toast.LENGTH_LONG).show() }
+            }
+            return
+        }
         if (requestCode==webResult) {
             val id=webRequest ?: return
+            pilotEvent(id,JSONObject().put("closed",true))
             webRequest=null
             if (resultCode!=RESULT_OK || !mine(web?.url?.let(Uri::parse))) return
             val url=WebActivity.destination(data?.getStringExtra("url")) ?: return

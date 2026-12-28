@@ -12,7 +12,7 @@ Choose **Home → Web** or press **⌘K** on Mac and **Ctrl+K** on Windows or Li
 * **Open** uses a separate live site view. On macOS and Linux use `./holon web` from this checkout. The Mac app also offers **Open browser window** on the empty Web start page. On Windows use `holon web` in the native install or `./holon web` in WSL. The first launch installs the optional Electron companion packages with npm if needed. In an ordinary dashboard window **Outside** opens your usual browser.
 * On Android **Open** uses a separate WebView profile where supported. Older installations may open the device browser. The basic text-only dashboard does not include this workspace.
 * Use the address bar in the live view to navigate. **Copy to deck** brings a selection, or up to 48,000 characters of visible text, back for review. Check the excerpt for private details before keeping or sharing it. An ordinary site can show inaccurate or malicious text. No scripts, passwords or cookies are requested by the research model.
-* **Search DuckDuckGo** sends your terms to that service. Holon excludes query and fragment addresses from Web history. The browser or service can retain its own record. A live profile keeps site data across visits in the same workspace. Websites have no deck bridge, and webcam, microphone and location requests from live sites are denied. Complete sign-ins, submissions and purchases yourself. A download requires a desktop save dialog or an Android handoff to your browser.
+* **Search DuckDuckGo** sends your terms to that service. Holon excludes query and fragment addresses from Web history. The browser or service can retain its own record. A live profile keeps site data across visits in the same workspace. Websites have no deck bridge, and webcam, microphone and location requests from live sites are denied. Complete sign-ins and sensitive transactions yourself. In Solo, downloads use a desktop save dialog or an Android handoff to your browser.
 * **Private reader** uses temporary text tabs. Leaving Web discards them. It disables site sessions, saving, model requests and handoff. It does not hide traffic from sites or the network.
 
 ### Work with the agent
@@ -26,6 +26,32 @@ Choose **Home → Web** or press **⌘K** on Mac and **Ctrl+K** on Windows or Li
 **Delegate** lists public tabs for one research task. Review the addresses and press **Approve research**. Holon can make two model requests, one to pick literal search terms and one to answer using up to 4,000 characters per readable page. The worker reads only those addresses with the anonymous reader. It cannot follow another link, submit a form, or use signed-in pages. The receipt lists which pages were read, matched or unavailable. Check citations against the originals.
 
 **Tasks** shows progress. **Take over** cancels further work and brings the approved addresses back to Web. **Stop task** cancels without changing views. Already sent requests cannot be recalled. A completion alert is opt-in for each research job. Android needs notification permission. Desktop alerts require notification permission and the original deck window and workspace to remain open.
+
+### Pilot and recurring workflows
+
+**Home → Web → Pilot** lets you approve a goal for a live site. For example, choose **Drive** and enter “Find the latest project brief. Ask if there’s more than one project. Save a PDF.” Keep **Require a verified file** checked. You can also ask in Chat. **Review web task** opens the proposed goal without visiting the site.
+
+Choose the route that has your session.
+
+* **Prepare Drive task** opens an editable Chat draft when PRE has a desktop Google connection. Send the draft to search Drive and review the matching file and export format. A Google document defaults to PDF. For revision comparisons request TXT for a document or CSV for a spreadsheet.
+* **Start Pilot** uses the live Holon Web profile. On desktop launch the browser window as described above. Sign in yourself in that profile first. A login in another browser does not carry over. On Android the live route requires WebView profile isolation.
+* **Use signed-in desktop** or the Android app button prepares a Chat draft for existing computer or phone control. Send it to start. On Android unlock the phone and enable Holon Accessibility for this route. Use it when Drive or Gmail is already signed in. These routes use their own controls and approvals. Verify the destination in Downloads or Files yourself if the app cannot show it.
+
+**During a live run** the configured model sees the goal, checkpoints and a limited view of page text and labelled controls. Visible text may be private. Pilot omits form values from its control list and blocks sensitive fields. It has no general-purpose script interface. Review each proposed click, selection and entry in the native prompt. Optional plain-link following applies to this run and site only. A site change, missing evidence, uncertain match or stalled page can pause the task. **Take over** or interact with the site to end agent control. Stopping cannot undo a request already sent.
+
+Each run has a 20-step budget and a ten-minute limit. **Recent runs** keeps up to 30 receipts in the current Web workspace, including the goal, plan, step labels and result. **Review run** allows a new assessment with the prior checkpoint. Edit the goal to resolve ambiguity. Holon checks the current page again and never replays a saved click sequence. **Forget receipt** removes the run from this list. Files and Chat history remain separate.
+
+**File receipts** distinguish a model report from a completed download. A verified receipt records the filename, byte count and SHA-256. Check that the file is the one you wanted. Verification checks the saved bytes. A file can still contain unsafe or misleading content.
+
+* Desktop live downloads use the system save dialog. **Show in folder** and **Review text** use the live browser session and recheck the file. Review is available for small TXT, Markdown and CSV files.
+* Connected Drive downloads stay in the private deck store for the current conversation. **Save copy** exports to your computer. Uploading a copy from that conversation (up to 5 MiB) and granting one reader access by email each require approval.
+* Android Pilot asks before fetching a same-site attachment into the deck workspace. The native downloader can use the site session. It rejects redirects. Use **Save copy** to choose a destination or **Use in Chat** to prepare a draft. A handoff to an outside browser cannot produce a verified receipt. The Android workspace and connected Drive transfers each have a 25 MiB download limit.
+
+**Repeat with Heartbeat** is opt-in. Enable Heartbeat first. Choose daily or a weekday and a local hour. The next eligible Heartbeat check runs the schedule. By default it queues the goal for review. Live interaction always requires a new run. Automatic public reading uses the anonymous reader and can send the goal, URL and up to 4,000 characters each from the previous and current readings to your model.
+
+On desktop, **Check for revisions** on a connected Drive file card opens a separate authorization for that exact file and format. **Authorize scheduled downloads** saves changed copies and reuses identical ones. For TXT, Markdown and CSV you can opt in to sending up to 4,000 characters of each changed version to the model for comparison. Schedules do not grant permission to search Drive, upload or share. Return to Pilot in the same conversation and workspace to review the latest five entries or **Remove schedule** to stop future checks. Removing a schedule leaves saved copies intact.
+
+Existing settings, memories and conversations use their original stores. Installing the update creates no schedules. Live site access starts only when you choose it.
 
 ### Keep a workspace
 

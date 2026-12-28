@@ -61,12 +61,13 @@ function webWorkspace(ui){
     }
     remember(w,url);return t;
   }
+  const pilot=webPilot(ui,{host,phone,write,state,address,clean,colors,study:(name,text)=>follow(name,text)});
   function revoke(){
     if(pending && host)host.close();
     pending=null;
   }
   function clear(){
-    revoke();clip=null;selected="";mode="Solo";section="Browse";
+    pilot.leave();revoke();clip=null;selected="";mode="Solo";section="Browse";
   }
   function leave(){
     if(temporary){cache.clear();temporary=null;}
@@ -226,7 +227,7 @@ function webWorkspace(ui){
     const nav=el("div","web-menu");
     const title=el("div","web-brand");title.append(el("i"),label(temporary?"Web · Private":"Holon Web"));
     nav.append(title);
-    if(!temporary)for(const name of ["Browse","Library","Launch"]){
+    if(!temporary)for(const name of ["Browse","Pilot","Library","Launch"]){
       const b=btn(name,()=>{clear();section=name;repaint();});
       b.setAttribute("aria-pressed",String(section===name));nav.append(b);
     }
@@ -234,7 +235,7 @@ function webWorkspace(ui){
   }
   function welcome(w,token){
     const hero=el("div","web-start");
-    hero.append(label(temporary?"Private reader":"Solo   /   Together   /   Delegate"),
+    hero.append(label(temporary?"Private reader":"Solo   /   Together   /   Pilot   /   Delegate"),
       el("h2","",temporary?"Read without leaving a trail in Holon.":"Where to next?"),
       noteLine(temporary?"Anonymous text only. The site sees your request. Leaving Web discards private tabs and text.":
         (live?"Open a live site, or choose Read for a quiet text view.":"Read a public page here. Outside opens your usual browser.")+
@@ -519,9 +520,12 @@ function webWorkspace(ui){
     if(!allowed()){notice("Finish the current turn before opening Web.",true);return;}
     if(state()!==undefined&&!valid(state())){notice("Unsupported Web workspace. No data has been changed.",true);return;}
     const w=state()||fresh();
+    pilot.leave();
+    if(item&&item.pilot){reset();section="Pilot";}
     if(item&&item.link)clear();
     if(item&&item.focus)section="Browse";
     page.classList.add("web-pad");deckNav();
+    if(section==="Pilot"){pilot.render(token,item&&item.pilot||{url:(current(w)||{}).url});return;}
     if(section==="Library"){library(w,token);return;}
     if(section==="Launch"){launchpad(w,token);return;}
     const add=!!(item&&(item.newTab||item.urls)),t=add?null:current(w);

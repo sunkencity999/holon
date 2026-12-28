@@ -64,3 +64,19 @@
   #studio .web-reading-tools {flex-wrap:nowrap;overflow:auto;scrollbar-width:thin}
   #studio .web-reading-tools button {flex:none;white-space:nowrap}
 }
+#studio .pilot-form,#studio .pilot-live,.pilot-card {
+  position:relative; min-width:0; margin:.7rem 0; padding:clamp(.8rem,3%,1.45rem); overflow-wrap:anywhere;
+  border:1px solid var(--line);border-radius:1rem;color:var(--ink);
+  background:linear-gradient(122deg,var(--panel),var(--bg));box-shadow:inset 0 1px 0 #ffffff14,0 10px 32px #0001;
+}
+#studio .pilot-live,.pilot-card {border-inline-start:3px solid var(--accent)}
+#studio .pilot-live strong[role=status]{display:block;color:var(--accent);margin:1.1em 0}
+#studio .pilot-live li {font-size:.92em;line-height:1.7}
+#studio .pilot-live li:last-child {color:var(--accent)}
+#studio .pilot-live .studio-row {position:sticky;top:0;background:var(--panel);padding:.3em}
+#studio .pilot-form h2{font-size:clamp(1.25rem,4vw,2rem);margin:.45em 0}
+#studio .pilot-form .studio-row,.pilot-card .studio-row{display:flex;flex-wrap:wrap;gap:.4rem}
+.pilot-card button,.pilot-card summary{color:var(--accent);cursor:pointer;font:inherit}
+.pilot-card button{background:var(--panel);padding:.45em .72em;border-radius:.5rem;border:1px solid var(--line)}
+.pilot-card code{font-size:.8em;overflow-wrap:anywhere}
+.pilot-card p {white-space:pre-wrap}

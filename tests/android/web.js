@@ -37,6 +37,37 @@ const {emulator,open,sleep}=require('./reach');
     assert(stored.includes('https://example.org/'));
     assert(!stored.includes(excerpt));
     console.log('Android live profile, native copy, source label and unsaved clip passed');
+    // Real native view, deck protocol, Android planner and receipt. Only the
+    // provider is a fixture. Do not use anyone's configured model or account.
+    const model=await require('../browser/fake-mind').fakeMind();
+    const port=model.address().port;
+    dev.adb('reverse','tcp:'+port,'tcp:'+port);
+    undo.push(()=>{dev.adb('reverse','--remove','tcp:'+port);model.close();});
+    const wired=await page.ask('PUT','/api/mind',{type:'openai',base_url:'http://127.0.0.1:'+port+'/v1',model:'fake-mind'});
+    assert.equal(wired.status,200);
+    model.observations=[];
+    await click('Pilot');
+    assert(await page.wait("!!document.querySelector('.pilot-form textarea')"));
+    await page.ev("document.querySelector('.pilot-form textarea').value='Check example domain'");
+    await click('Start Pilot');
+    assert(await page.wait("document.querySelector('#studio').textContent.includes('Example observation complete')",30000),
+      await page.ev("document.querySelector('#studio').textContent.slice(-300)"));
+    assert.equal(model.observations.length,2);
+    const observations=model.observations.map(raw=>JSON.parse(raw.slice(raw.indexOf("\n")+1)));
+    for(const entry of observations){
+      assert.equal(entry.origin,"https://example.org");
+      assert(entry.observed.text.length>30);
+    }
+    assert.deepEqual(observations[0].steps,[]);
+    assert.deepEqual(observations[1].steps,["down"]);
+    assert.deepEqual(model.tools,[]);
+    await sleep(1200);
+    dev.adb('shell','input','keyevent','KEYCODE_BACK');
+    assert(await page.wait("document.querySelector('#studio').textContent.includes('Example observation complete')"));
+    const runs=Object.values((await page.ask('GET','/studio')).body.spaces).find(s=>s.web&&s.web.runs).web.runs;
+    assert.equal(runs[0].status,'reported');
+    assert.deepEqual(runs[0].steps,['down']);
+    console.log('Android Pilot observed, scrolled, observed again and recorded its report');
   }finally{
     if(page)page.close();
     for(const fn of undo)fn();

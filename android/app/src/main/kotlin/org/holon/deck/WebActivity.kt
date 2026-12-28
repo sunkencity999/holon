@@ -29,6 +29,8 @@ class WebActivity : Activity() {
     private var generation = 0
     private var loading = true
     private var failed = false
+    private var pilot:WebPilot?=null
+    private var saving:holon.engine.Abort?=null
 
     companion object {
         internal fun destination(raw: String?): String? {
@@ -47,6 +49,8 @@ class WebActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if(Build.VERSION.SDK_INT>=33)onBackInvokedDispatcher.registerOnBackInvokedCallback(
+            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT){pilot?.takeover();back()}
         val url = destination(intent.getStringExtra("url"))
         val space = intent.getStringExtra("space")
         if (url == null || space == null || !space.matches(Regex("[a-f0-9]{32}")) || !supported()) {
@@ -132,12 +136,26 @@ class WebActivity : Activity() {
             displayZoomControls = false
             if (Build.VERSION.SDK_INT >= 26) safeBrowsingEnabled = true
         }
+        intent.getStringExtra("webId")?.let { id ->
+            pilot=WebPilot(this,web,status,url,id,{generation},{!loading&&!failed})
+            WebPilot.current=pilot
+            web.setOnTouchListener { _,event->
+                if(event.actionMasked==android.view.MotionEvent.ACTION_DOWN)pilot?.takeover()
+                false
+            }
+        }
         web.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) = request.deny()
         }
         web.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
-                destination(request.url.toString()) == null
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest):Boolean {
+                val target=request.url.toString()
+                if(request.isForMainFrame && pilot?.active()==true && pilot?.same(target)!=true){
+                    pilot?.end("New site needs your review")
+                    return true
+                }
+                return destination(target)==null
+            }
             @Deprecated("Older WebView")
             override fun shouldOverrideUrlLoading(view: WebView, url: String) = destination(url) == null
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -146,6 +164,7 @@ class WebActivity : Activity() {
                 return WebResourceResponse("text/plain","UTF-8",null)
             }
             override fun onPageStarted(view: WebView,url: String,icon: android.graphics.Bitmap?) {
+                if(pilot?.active()==true && pilot?.same(url)!=true)pilot?.end("Sign in or approve the new site yourself")
                 generation++
                 loading = true
                 failed = false
@@ -165,15 +184,52 @@ class WebActivity : Activity() {
             override fun onPageFinished(view: WebView,url: String) {
                 if (failed || site !== view || view.url != url) return
                 loading = false
-                status.text = Uri.parse(url).host.orEmpty() + " · Solo"
+                status.text = Uri.parse(url).host.orEmpty() + if(pilot?.active()==true)" · Pilot" else " · Solo"
                 address.setText(url)
                 address.setSelection(0)
             }
         }
-        web.setDownloadListener { link,_,_,_,_ ->
-            if (destination(link) != null) AlertDialog.Builder(this)
-                .setMessage("Open the download from "+Uri.parse(link).host+" in your browser?")
-                .setNegativeButton("Cancel",null).setPositiveButton("Open") { _,_ -> outside(link) }.show()
+        web.setDownloadListener { link,_,disposition,mime,_ ->
+            val p=pilot
+            if(destination(link)==null||saving!=null)return@setDownloadListener
+            if(p==null||!p.same(link)||!p.same(web.url)){
+                p?.end("Cross-site download needs browser review")
+                AlertDialog.Builder(this).setMessage("Open the download from "+Uri.parse(link).host+" in your browser?")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Open") { _,_ -> outside(link) }.show()
+                return@setDownloadListener
+            }
+            val name=URLUtil.guessFileName(link,disposition,mime).take(120)
+            val host=URI(link).host.lowercase()
+            val rev=generation
+            p.event(org.json.JSONObject().put("saving",true))
+            AlertDialog.Builder(this).setTitle("Save to Holon workspace?")
+                .setMessage("$host · $name\nUse this site's session to fetch a copy. Up to 25 MiB. The agent can read workspace files.")
+                .setOnCancelListener { p.takeover() }.setNegativeButton("Cancel"){_,_->p.takeover()}
+                .setPositiveButton("Save"){_,_->
+                    if(rev!=generation||saving!=null||!p.same(web.url)||!Holon.platform.unlocked())return@setPositiveButton
+                    val cookies=WebViewCompat.getProfile(web).cookieManager.getCookie(link)
+                    val stop=holon.engine.Abort()
+                    saving=stop
+                    kotlin.concurrent.thread {
+                        val file=runCatching {
+                            holon.engine.WebFile.fetch(Holon.engine.workspace,host,link,name,cookies,stop).toString()
+                        }.getOrNull()
+                        runOnUiThread {
+                            saving=null
+                            if(!isFinishing && !isDestroyed){
+                                val result=org.json.JSONObject()
+                                if(file!=null)result.put("file",org.json.JSONObject(file))
+                                else result.put("stop","Download failed or requires the system browser")
+                                p.event(result)
+                                status.text=if(file!=null)"Verified · return to Deck" else "Could not verify the download"
+                            }
+                        }
+                    }
+                }.show()
+        }
+        if(intent.getBooleanExtra("pilot",false)){
+            pilot?.command(org.json.JSONObject().put("action","begin").put("id",pilot?.id))
+            pilot?.event(org.json.JSONObject().put("ready",true))
         }
         web.loadUrl(url)
     }
@@ -207,9 +263,21 @@ class WebActivity : Activity() {
         if (web != null && web.canGoBack()) web.goBack() else finish()
     }
     @Deprecated("Legacy system Back")
-    override fun onBackPressed() = back()
+    @SuppressLint("GestureBackNavigation") // API 33+ registers the predictive-back callback in onCreate.
+    override fun onBackPressed() {pilot?.takeover();back()}
 
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        pilot?.takeover()
+    }
+    override fun onStop() {
+        pilot?.takeover()
+        super.onStop()
+    }
     override fun onDestroy() {
+        saving?.fire()
+        pilot?.end("Live view closed")
+        if(WebPilot.current===pilot)WebPilot.current=null
         val web = site
         site = null
         (web?.parent as? ViewGroup)?.removeView(web)

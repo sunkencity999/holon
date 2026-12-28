@@ -33,6 +33,8 @@
         d.bridge?.configured ? "Host helper disconnected" : "Container only" :
       (d.label || d.os || d.where) + " · " + (missing.length ? "needs " + missing.join(" and ") :
         d.computer === "elements" ? "element tools" : d.computer === "pixels" ? "pixel tools" : "no control reported");
+    window.holon.desktopReady=!!(S.link && (d.computer==="elements"||d.computer==="pixels") &&
+      d.where!=="none" && !(d.bridge && d.bridge.connected===false && d.where==="host") && p.accessibility!==false);
     host.textContent = host.title = label;
     capabilities.textContent = label + (S.link && d.reason ? " · " + d.reason : "");
     const id = window.holon.identity || {}, mind = id.live || id.mind || {};

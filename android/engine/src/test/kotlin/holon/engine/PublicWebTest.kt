@@ -5,6 +5,25 @@ import java.util.Calendar
 import kotlin.test.*
 
 class PublicWebTest {
+    @Test fun pilotAttachmentsStayOnSiteAndVerifyBytes(){
+        DeskFor("pilot-files").use { desk ->
+            val workspace=Workspace(desk.platform.dataDir)
+            for(url in listOf("https://other.example/doc","http://site.example/doc",
+                "https://me:pass@site.example/doc","https://site.example:8443/doc")){
+                assertFailsWith<IllegalArgumentException> {
+                    WebFile.fetch(workspace,"site.example",url,"doc.txt","session=fixture",Abort())
+                }
+            }
+            assertFalse(PublicWeb.client.followRedirects)
+            assertFalse(PublicWeb.client.followSslRedirects)
+            val file=workspace.resolve("brief.txt")
+            file.writeText("abc")
+            assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",WebFile.digest(file))
+            file.writeText("")
+            assertFails { WebFile.digest(file) }
+        }
+    }
+
     @Test fun publicOnly(){
         for (ip in listOf("127.0.0.1","10.0.1.2","100.64.1.1","169.254.169.254","192.168.0.2","::1","fd00::1","::ffff:127.0.0.1","fe80::1"))
             assertFalse(PublicWeb.publicAddress(InetAddress.getByName(ip)),ip)

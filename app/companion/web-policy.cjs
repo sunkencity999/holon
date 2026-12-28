@@ -20,3 +20,20 @@ function scope(request) {
   return href ? {id,space,url:href} : null;
 }
 module.exports={external,scope};
+
+// Only the trusted host owns a snapshot. The model can index it, never
+// supply a label to the approval dialog or a selector to the renderer.
+function actionFor(snapshot,cmd){
+  if(!snapshot||!cmd||snapshot.version!==cmd.version||!Array.isArray(snapshot.controls))return null;
+  const {action,n,text}=cmd;
+  if(action==='down'||action==='up')return {action};
+  if(!Number.isInteger(n)||n<1||n>36)return null;
+  const item=snapshot.controls[n-1];
+  if(!item||item.n!==n||!item.label)return null;
+  const out={action,n,label:item.label,key:item.key};
+  if(action==='click'&&['link','button'].includes(item.type))return out;
+  if(typeof text!=='string'||!text.trim()||text.length>400||/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(text))return null;
+  if((action==='type'&&item.type==='field')||(action==='select'&&item.type==='select'&&item.options.includes(text)))return {...out,text};
+  return null;
+}
+module.exports.actionFor=actionFor;

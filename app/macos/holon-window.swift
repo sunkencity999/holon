@@ -806,6 +806,28 @@ final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     func heard(_ said: [String: Any]) {
         if said["ask"] as? String == "window" { tellPage() }
         if said["do"] as? String == "fullscreen", opening != .kiosk { window.toggleFullScreen(nil) }
+        if said["do"] as? String == "saveDeckFile", opening != .kiosk,
+           web.url?.path == "/", let name = said["name"] as? String,
+           let encoded = said["data"] as? String, encoded.utf8.count <= 35_000_000,
+           let data = Data(base64Encoded: encoded), !data.isEmpty, data.count <= 25*1024*1024 {
+            // Never accept a path from the renderer, replace an existing file,
+            // or launch a download. The deck has already checked the digest.
+            let save = NSSavePanel()
+            save.title = "Save a verified Holon file"
+            save.nameFieldStringValue = String((name as NSString).lastPathComponent.prefix(150))
+            save.beginSheetModal(for: window) { outcome in
+                guard outcome == .OK, let target = save.url else { return }
+                do {
+                    try data.write(to: target, options: .withoutOverwriting)
+                    guard try Data(contentsOf: target) == data else { throw CocoaError(.fileWriteUnknown) }
+                    NSWorkspace.shared.activateFileViewerSelecting([target])
+                } catch {
+                    let warning = NSAlert(error: error)
+                    warning.messageText = "Could not verify a new copy. Check the destination and choose an unused name."
+                    warning.runModal()
+                }
+            }
+        }
         if said["do"] as? String == "webWindow", opening != .kiosk {
             let confirm = NSAlert()
             confirm.messageText = "Open Holon Web?"

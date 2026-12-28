@@ -30,7 +30,7 @@ internal object PublicWeb {
             !(b[0]==203 && b[1]==0 && b[2]==113)
     }
 
-    private val client by lazy {
+    internal val client by lazy {
         OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).callTimeout(6500,TimeUnit.MILLISECONDS)
             .dns(object: Dns {
@@ -270,5 +270,64 @@ internal object PublicWeb {
             }
         }
         return posts
+    }
+}
+
+// A reviewed, same-origin attachment has a separate client call. A redirect
+// never receives the credential. The anonymous reader remains cookie-free.
+object WebFile {
+    const val MAX=25*1024*1024
+    fun digest(file:java.io.File): String {
+        require(file.isFile && file.length() in 1L..MAX.toLong())
+        val hash=java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer=ByteArray(32768)
+            while(true){
+                val n=input.read(buffer)
+                if(n<0)break
+                hash.update(buffer,0,n)
+            }
+        }
+        return hash.digest().joinToString(""){"%02x".format(it)}
+    }
+    fun fetch(workspace:Workspace,origin:String,url:String,name:String,cookie:String?,stop:Abort):JsonObject {
+        val dest=url.toHttpUrl()
+        require(dest.isHttps && dest.port==443 && dest.host==origin && dest.username.isEmpty() && dest.password.isEmpty())
+        val request=Request.Builder().url(dest)
+        if(!cookie.isNullOrEmpty())request.header("Cookie",cookie)
+        val call=PublicWeb.client.newCall(request.build())
+        call.timeout().timeout(45,TimeUnit.SECONDS)
+        val detach=stop.hook { call.cancel() }
+        val folder=workspace.resolve("Downloads/"+UUID.randomUUID())
+        require(folder.mkdirs())
+        val filename=name.replace(Regex("""[^A-Za-z0-9._ -]"""),"_").trim(' ','.').take(120).ifBlank{"Document"}
+        val file=java.io.File(folder,filename)
+        try {
+            call.execute().use { r->
+                require(r.code==200 && r.header("Content-Type")?.substringBefore(';')?.lowercase()!="text/html")
+                val body=requireNotNull(r.body)
+                require(body.contentLength()<=MAX)
+                val hash=java.security.MessageDigest.getInstance("SHA-256")
+                file.outputStream().use { output->
+                    val buffer=ByteArray(32768)
+                    val input=body.byteStream()
+                    var size=0
+                    while(true){
+                        val n=input.read(buffer)
+                        if(n<0)break
+                        size+=n
+                        require(size<=MAX && !stop.on)
+                        output.write(buffer,0,n)
+                        hash.update(buffer,0,n)
+                    }
+                    require(size>0 && (body.contentLength()<0 || size.toLong()==body.contentLength()))
+                    output.fd.sync()
+                }
+                val digest=hash.digest().joinToString(""){"%02x".format(it)}
+                require(digest(file)==digest && !stop.on)
+                return json("path" to workspace.name(file),"name" to filename,"size" to file.length(),"sha256" to digest)
+            }
+        }catch(e:Exception){file.delete();folder.delete();throw e}
+        finally{detach()}
     }
 }

@@ -589,6 +589,7 @@ function showHistory(messages) {
     }
     for (const m of (messages || []).slice(-40)) {
       if (m.role === "user") flushDisplays();
+      if (m.role === "display" && m.item && window.holon.webCard) { window.holon.webCard(m); continue; }
       if (m.role === "display") { displays.push(m); continue; }
       if (typeof m.content !== "string" || !m.content.trim()) continue;
       if (m.role === "user") add(el("div", "turn you old", m.content));
@@ -609,6 +610,7 @@ function onEvent(m) {
   if ((HOLON.desktop || MOBILE) && m.job && m.job !== S.job) return;
   const prior = S.activity;
   switch (m.type) {
+    case "holon_web_card": if(window.holon.webCard)window.holon.webCard(m); break;
     case "holon_camera": reviewCamera(m); break;
     case "holon_camera_closed": if (cameraReview && cameraReview.id === m.id) cameraReview.finish("",false); break;
     // The person let the deck's hands onto this page for the turn: what a turn keeps shut (Home, the look) opens to them.

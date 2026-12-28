@@ -49,6 +49,7 @@ interface Platform {
     fun nativeControl(): Boolean = false
     /** A normal browser has no privileged JavaScript interface. Native hosts must opt in. */
     fun isolatedPlayerFrames(): Boolean = false
+    fun liveBrowser(): Boolean = false
     fun unlocked(): Boolean = true
     fun scheduleHeartbeat(enabled: Boolean) {}
     fun heartbeatReady() {}

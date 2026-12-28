@@ -206,7 +206,7 @@
       const request=uid(),session=talkingIn;
       // A shelf page or RSS source can need two independent 6.5 s reads
       // (robots policy and content). Keep the short deadline for local work.
-      const wait=action==="page"||action==="feed"?16000:9000;
+      const wait=action==="pilotPlan"?65000:action==="page"||action==="feed"?16000:9000;
       const timer=setTimeout(()=>{requests.delete(request);reject(Error("No receipt. Refresh before retrying."));},wait);
       requests.set(request,m=>{
         clearTimeout(timer);requests.delete(request);
@@ -553,6 +553,7 @@
   }
   function taskRows(list,token,onlyNew) {
     const id=talkingIn;
+    if(space().web && (space().web.runs||[]).length)page.append(btn("Pilot checkpoints",()=>show("Web",{pilot:{}})));
     const states=jobs(),seen=space().seen||0;
     states.forEach(j=>{
       const p=panel(j.title),msg=noteLine("Checking receipt…"),out=el("p"),actions=row();
@@ -987,6 +988,8 @@
         setTimeout(()=>{if(here())heartbeat(token,"status");},1500);
       }
       const watched=h.watches||[];
+      page.append(btn("Pilot workflows",()=>show("Web",{pilot:{}})));
+      if(h.pendingWorkflows)page.append(noteLine(h.pendingWorkflows+" scheduled web runs have results or need review. Open Pilot in the originating workspace."));
       page.append(row(btn("Page watches",goTo("Watches")),noteLine(watched.length+" of 6 active")));
       watched.filter(w=>w.change).sort((a,b)=>b.change.at-a.change.at).slice(0,2).forEach(w=>{
         page.append(panel("Page changed · "+stamp(w.change.at),w.url+"\n"+(w.change.after||"The matching text disappeared.")));
@@ -1192,7 +1195,10 @@
     // installer's word; a phone keeps its own first steps and offers the guide on Home.
     const guide=!state.welcomed && (state.welcoming || (HOLON.welcome===true && state.rev===0 && !MOBILE));
     if(!opened && allowed() && !box.value && !location.hash){
-      if(guide)show("Welcome");else if(location.search==="?web=1")show("Web");else if(look!=="plain" && look!=="yako")show("Home");
+      if(guide)show("Welcome");else if(location.search==="?web=1"){
+        const pending=(space().web||{}).pendingPilot;
+        show("Web",pending&&Date.now()-pending.at<10*60000?{pilot:pending}:undefined);
+      }else if(look!=="plain" && look!=="yako")show("Home");
     }
   }).catch(()=>{loading=false;toggle.disabled=!!active()||privateMode();});
 })();
