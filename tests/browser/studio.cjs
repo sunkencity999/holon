@@ -214,6 +214,30 @@ const mobile=process.env.HOLON_ENGINE;
         await reading(look,390,830);
         await reading(look,320,640);
       }
+      for(const look of ['hadal','yako','orrery']){
+        await p.setViewport({width:360,height:810,isMobile:true,hasTouch:true});
+        await go(look);
+        await p.click('#studioToggle');
+        await p.evaluate(()=>{
+          log.textContent='';
+          showHistory([{role:'assistant',content:Array.from({length:75},(_,i)=>
+            'Field note '+i+'. The first tide reached the ledge before sunset.').join('\n\n')}]);
+          log.scrollTop=log.querySelectorAll('p')[28].getBoundingClientRect().top-
+            log.getBoundingClientRect().top+log.scrollTop;
+        });
+        await p.waitForSelector('#mobile-latest',{visible:true});
+        await p.setViewport({width:740,height:790,isMobile:true,hasTouch:true});
+        await p.waitForFunction(()=>{
+          const y=log.querySelectorAll('p')[28].getBoundingClientRect().top-log.getBoundingClientRect().top;
+          return Math.abs(y)<36;
+        },{timeout:3000});
+        await p.click('#mobile-latest');
+        await p.waitForSelector('#mobile-latest',{hidden:true});
+        await p.setViewport({width:320,height:640,isMobile:true,hasTouch:true});
+        await p.waitForFunction(()=>Math.abs(log.scrollHeight-log.scrollTop-log.clientHeight)<2);
+        assert(await p.evaluate(()=>document.body.scrollWidth<=innerWidth+1),look+' spills after folding');
+      }
+      console.log('Android kept the visible paragraph through reflow and followed the latest reply on request');
       await p.setViewport({width:390,height:830,isMobile:true,hasTouch:true});
     }
     if(mobile){

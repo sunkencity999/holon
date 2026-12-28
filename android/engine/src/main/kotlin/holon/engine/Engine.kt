@@ -449,10 +449,9 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                             (it.name != "camera" || (camera && !reviewed && cfg.type != "local"))
                     }
                     val specs = tools.map { it.spec }
-                    val replay = sessions.read(session).mapNotNull { m ->
+                    val (history, trimmed) = fitHistory(sessions, session, specs, (window * squeeze).toInt()) { m ->
                         transient[Triple(m.role,m.ts,m.callId ?: m.calls.firstOrNull()?.id.orEmpty())] ?: forReplay(m)
                     }
-                    val (history, trimmed) = fit(replay, specs, (window * squeeze).toInt())
                     val system = system(tools, trimmed) + correction?.let { "\nThe last screen request was rejected before execution. $it\n" }.orEmpty()
                     val words = StringBuilder()
                     var lastThought = 0L
@@ -615,39 +614,6 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                 return yes
             }
         }
-
-        // ── fitting a conversation into the mind's window ──────────────
-
-        private fun estimate(text: String): Int = ceil(text.length / 3.5).toInt()
-        private fun cost(m: Msg): Int = 6 + estimate(m.content) + m.calls.sumOf { 8 + estimate(it.name) + estimate(it.args.compact()) }
-
-        /**
-         * The conversation as it will be sent: all of it when it fits, else with
-         * its oldest exchanges left out — and, if the newest alone is too much,
-         * with its bulkiest results shortened. Returns it, and whether anything
-         * was left out.
-         */
-        private fun fit(all: List<Msg>, tools: List<ToolSpec>, window: Int): Pair<List<Msg>, Boolean> {
-            val reply = minOf(4096, window / 4)
-            val fixed = 900 + tools.sumOf { 20 + estimate(it.description) + estimate(it.parameters.compact()) }
-            val room = maxOf(600, window - reply - fixed)
-            var kept = all
-            var trimmed = false
-            while (kept.sumOf { cost(it) } > room) {
-                val next = (1 until kept.size).firstOrNull { kept[it].role == "user" } ?: break     // the next exchange begins here
-                kept = kept.subList(next, kept.size)
-                trimmed = true
-            }
-            if (kept.sumOf { cost(it) } > room) {
-                val each = maxOf(400, (room * 3.5 / maxOf(1, kept.count { it.role == "tool" }) * 0.6).toInt())
-                kept = kept.map { m ->
-                    if (m.role == "tool" && m.content.length > each)
-                        Msg("tool", m.content.take(each) + "\n[shortened to fit: ${m.content.length - each} characters left out]", callId = m.callId, name = m.name, failed = m.failed, ts = m.ts)
-                    else m
-                }
-            }
-            return kept to trimmed
-        }
     }
 
     companion object {
@@ -658,6 +624,48 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
         const val READING_LEAST = 4096          // the daily reading's answer, thinking included, where the person set no limit:
         const val READING_MOST = 16_384         // an eighth of the model's window, no less than the first and no more than the second
     }
+}
+
+private fun estimate(text: String) = ceil(text.length / 3.5).toInt()
+private fun cost(m: Msg) = 6 + estimate(m.content) + m.calls.sumOf { 8 + estimate(it.name) + estimate(it.args.compact()) }
+
+/** Read backwards until the next older exchange no longer fits. Only a user
+ * message can start a retained exchange. Filter private rows before measuring,
+ * just as during full replay. Always keep the newest exchange, even if large. */
+internal fun fitHistory(sessions: Sessions, id: String, tools: List<ToolSpec>, window: Int,
+                        replay: (Msg) -> Msg?): Pair<List<Msg>, Boolean> {
+    val reply = minOf(4096, window / 4)
+    val fixed = 900 + tools.sumOf { 20 + estimate(it.description) + estimate(it.parameters.compact()) }
+    val room = maxOf(600, window - reply - fixed)
+    val newest = ArrayList<Msg>()
+    var used = 0L
+    var boundary = 0
+    var trimmed = false
+    sessions.newestFirst(id) { stored ->
+        val m = replay(stored) ?: return@newestFirst true
+        val units = cost(m)
+        if (boundary > 0 && used + units > room) {
+            // Discard any partial exchange, including its tool responses.
+            newest.subList(boundary, newest.size).clear()
+            trimmed = true
+            false
+        } else {
+            newest.add(m)
+            used += units
+            if (m.role == "user") boundary = newest.size
+            true
+        }
+    }
+    newest.reverse()
+    if (used <= room) return newest to trimmed
+    // Only the last exchange itself can exceed the budget.
+    val each = maxOf(400, (room * 3.5 / maxOf(1, newest.count { it.role == "tool" }) * 0.6).toInt())
+    return newest.map { m ->
+        if (m.role == "tool" && m.content.length > each)
+            Msg("tool", m.content.take(each) + "\n[shortened to fit: ${m.content.length - each} characters left out]",
+                callId = m.callId, name = m.name, failed = m.failed, ts = m.ts)
+        else m
+    } to trimmed
 }
 
 /** A yes or a no that is waited for. */

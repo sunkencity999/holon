@@ -777,22 +777,35 @@ function paint() {
 
 // What changes by itself — a model being fetched, a permission Android was asked for, a
 // turn going on — is read again: often while something is under way, seldom otherwise.
-let timer = 0;
-async function refresh() {
+let timer = 0, checking = false;
+function schedule(delay) {
   clearTimeout(timer);
-  try { adopt(await call("GET", "/api/state")); } catch (ignored) { /* the deck is away: the next look will tell */ }
-  clearTimeout(timer);
-  const d = STATE.local && STATE.local.download;
-  timer = setTimeout(refresh, d && d.active ? 1000 : 15000);
+  timer = document.hidden ? 0 : setTimeout(refresh, delay);
 }
-function soon() { clearTimeout(timer); timer = setTimeout(refresh, 1200); }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+async function refresh() {
+  if (document.hidden || checking) return;
+  checking = true;
+  const before = STATE;
+  try {
+    const current = await call("GET", "/api/state");
+    // A more recent settings save takes precedence over an old poll.
+    if (!document.hidden && STATE === before) adopt(current);
+  } catch (ignored) { /* the deck is away: the next look will tell */ }
+  finally { checking = false; }
+  const d = STATE.local && STATE.local.download;
+  schedule(d && d.active ? 1000 : 15000);
+}
+function soon() { schedule(1200); }
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) clearTimeout(timer);
+  else refresh();
+});
 // The way back, for the app this page is shown in: nothing is open over this page.
 window.holon = { back: () => false };
 
 fillMind();
 paint();
-timer = setTimeout(refresh, STATE.status && STATE.status.at ? 15000 : 1500);
+schedule(STATE.status && STATE.status.at ? 15000 : 1500);
 </script>
 </body>
 </html>

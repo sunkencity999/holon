@@ -75,19 +75,29 @@ class Sessions(dir: File) {
         }
     }
 
-    /** Read the last matching records, without decoding earlier turns.
+    internal fun <T : Any> latest(id: String, limit: Int, select: (Msg) -> T?): List<T> {
+        if (limit <= 0) return emptyList()
+        val results = ArrayList<T>()
+        newestFirst(id) {
+            select(it)?.let(results::add)
+            results.size < limit
+        }
+        results.reverse()
+        return results
+    }
+
+    /** Visit newest to oldest until the caller returns false.
      * Find delimiters in bytes so block edges cannot split UTF-8 characters.
      * Large records spanning blocks are assembled just once. A partial write
      * or a malformed line is skipped just as it is during full replay. */
     @Synchronized
-    internal fun <T : Any> latest(id: String, limit: Int, select: (Msg) -> T?): List<T> {
-        if (!exists(id) || limit <= 0) return emptyList()
-        val results = ArrayList<T>()
+    internal fun newestFirst(id: String, visit: (Msg) -> Boolean) {
+        if (!exists(id)) return
         java.io.RandomAccessFile(file(id), "r").use { stream ->
             val block = ByteArray(16384)
             var end = stream.length()
             var cursor = end
-            while (cursor > 0 && results.size < limit) {
+            while (cursor > 0) {
                 val size = minOf(block.size.toLong(), cursor).toInt()
                 cursor -= size
                 stream.seek(cursor)
@@ -105,19 +115,23 @@ class Sessions(dir: File) {
                         stream.seek(start)
                         String(ByteArray(length.toInt()).also { stream.readFully(it) }, Charsets.UTF_8)
                     }
-                    parseJson(line).obj()?.let(Msg::from)?.let(select)?.let(results::add)
-                    if (results.size == limit) break
+                    val message = parseJson(line).obj()?.let(Msg::from) ?: continue
+                    if (!visit(message)) return
                 }
             }
         }
-        results.reverse()
-        return results
     }
+
+    // A bounded, process-local index of the same titles and counts the picker
+    // already displays. No separate archive, tool results or message bodies.
+    private class Cached(val length: Long, val info: SessionInfo)
+    private val summaries = HashMap<String, Cached>()
 
     @Synchronized
     fun append(id: String, msg: Msg) {
         if (!valid(id)) return
         dir.mkdirs()
+        summaries.remove(id)
         file(id).appendText(msg.toJson().compact() + "\n", Charsets.UTF_8)
     }
 
@@ -130,12 +144,16 @@ class Sessions(dir: File) {
             do { id = "$project:$channel-" + stamp.toString(36); stamp++ } while (file(id).exists())
         }
         dir.mkdirs()
+        summaries.remove(id)
         file(id).writeText("")
         return id
     }
 
     @Synchronized
-    fun delete(id: String): Boolean = valid(id) && file(id).delete()
+    fun delete(id: String): Boolean {
+        summaries.remove(id)
+        return valid(id) && file(id).delete()
+    }
 
     // Heartbeat and inspection only need names and timestamps. Rank files
     // before decoding summaries so the settings sheet pays for at most 60.
@@ -149,8 +167,21 @@ class Sessions(dir: File) {
         .sortedWith(compareByDescending<Pair<String, Long>> { it.second }.thenByDescending { it.first })
 
     @Synchronized
-    fun list(limit: Int = Int.MAX_VALUE): List<SessionInfo> = recent().take(limit).map { (id, updated) ->
-        lines(file(id)) { messages ->
+    fun list(limit: Int = Int.MAX_VALUE): List<SessionInfo> {
+        val rows = recent().take(limit)
+        // Evict old conversations before admitting new ones. Opening one new
+        // chat should leave the other 59 summaries warm.
+        val keep = rows.take(60).mapTo(HashSet()) { it.first }
+        summaries.keys.retainAll(keep)
+        return rows.map { (id, updated) -> summary(id, updated, id in keep) }
+    }
+
+    private fun summary(id: String, updated: Long, keep: Boolean): SessionInfo {
+        val f = file(id)
+        val length = f.length()
+        val cached = summaries[id]
+        if (cached != null && cached.length == length && cached.info.updated == updated) return cached.info
+        val summary = lines(f) { messages ->
             var first = ""
             var count = 0
             for (msg in messages) {
@@ -159,6 +190,8 @@ class Sessions(dir: File) {
             }
             SessionInfo(id, first.replace(Regex("\\s+"), " ").trim().take(80), updated, count)
         }
+        if (keep) summaries[id] = Cached(length, summary)
+        return summary
     }
 
     companion object {

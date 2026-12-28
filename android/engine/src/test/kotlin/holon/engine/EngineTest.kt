@@ -167,7 +167,9 @@ class EngineTest {
         assertTrue(page.body.contains("\"connections\":\"http://127.0.0.1:${engine.port}/connections\""))
         assertTrue(page.body.contains("data-theme=\"yako\"") || page.body.contains("dataset.theme = \"yako\""), "a deck starts in the yako look")
         assertTrue(page.body.contains("\"theme\":\"yako\""))
-        assertEquals(200, w.get("/?theme=plain").status)
+        val second = w.get("/?theme=plain")
+        assertEquals(200, second.status)
+        assertFalse(second.body.contains(nonce), "the old nonce must never reach another page")
         assertTrue(w.get("/?theme=plain").body.contains("\"theme\":\"plain\""))
         assertEquals(200, w.get("/icon-256.png").status)
         assertEquals(404, w.get("/nothing").status)
@@ -187,6 +189,22 @@ class EngineTest {
         assertTrue(runCatching { Window(engine.port, null).connect() }.isFailure, "the socket needs the key too")
         assertTrue(runCatching { Window(engine.port, "k".repeat(40)).connect(origin = "http://evil.example") }.isFailure, "and the page's own origin")
         Window(engine.port, "k".repeat(40)).use { assertNotNull(it.connect(origin = "http://127.0.0.1:${engine.port}").await("session_history")) }
+    }
+
+    @Test fun workSheetsSkipArchivesAndKeepDeviceStatus() = deck("work-state", gate = "w".repeat(40)) { engine,w,_ ->
+        engine.sessions.append(Sessions.FIRST, Msg("user", "journal entry"))
+        engine.memory.save("memo", "private description", "private note")
+        val path = "/api/state?view=work"
+        assertEquals(403, w.request("GET", path, cookie = false).status)
+        val quick = w.get(path).json!!
+        for (field in listOf("sessions","memory","tools","session")) assertFalse(field in quick, field)
+        for (field in listOf("mind","status","local","ears","permissions","receipts")) assertTrue(field in quick, field)
+        assertFalse(quick.compact().contains("journal entry"))
+        assertFalse(quick.compact().contains("private description"))
+        val full = w.get("/api/state").json!!
+        assertEquals("journal entry", full["sessions"].arr()!!.single()["title"].str())
+        assertEquals("private description", full["memory"].arr()!!.single()["about"].str())
+        assertTrue(full["tools"].arr()!!.isNotEmpty())
     }
 
     @Test fun `settings follow the dashboard's rules`() = deck("settings") { engine, w, _ ->

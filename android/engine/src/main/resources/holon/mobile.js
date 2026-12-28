@@ -192,6 +192,61 @@
   const finish = button(bar,"Finish",() => { if (V.held==="latch") letGo(false); });
   finish.hidden=true;
   document.addEventListener("holon:paint",()=>{finish.hidden=V.held!=="latch";});
+
+  // Remember a line of text after scrolling settles. A pixel offset alone
+  // points at a different sentence when a folding display changes width.
+  const latest = button(bar,"↓",() => {
+    log.scrollTop = log.scrollHeight;
+    follow = true; mark = null; latest.hidden = true;
+  });
+  latest.id = "mobile-latest";
+  latest.hidden = true;
+  latest.setAttribute("aria-label","Jump to latest message");
+  latest.setAttribute("aria-controls","log");
+  let follow = true, mark = null, settled = 0, width = 0;
+  function showLatest() {
+    latest.hidden = follow || !!S.asks.size || V.state !== "idle" || !!S.voiceLoop;
+  }
+  document.addEventListener("holon:paint",showLatest);
+  function rememberLine() {
+    if (!log.clientHeight || document.hidden) return;
+    follow = nearBottom();
+    showLatest();
+    mark = null;
+    if (follow || log.scrollTop < 1 || !document.caretRangeFromPoint) return;
+    const rect = log.getBoundingClientRect();
+    const range = document.caretRangeFromPoint(rect.left + rect.width / 2, rect.top + 24);
+    if (range && range.startContainer.nodeType === 3 && log.contains(range.startContainer)) {
+      mark = {range, y:range.getBoundingClientRect().top - rect.top};
+    }
+  }
+  function rememberSoon() {
+    clearTimeout(settled);
+    settled = setTimeout(rememberLine,100);
+  }
+  log.addEventListener("scroll",() => {
+    // A fold can arrive before the end of a swipe. Never snap someone who
+    // just scrolled up back to the bottom while the text anchor is pending.
+    if (log.clientWidth === width && log.clientHeight) follow = nearBottom();
+    rememberSoon();
+  },{passive:true});
+  document.addEventListener("holon:session",() => {
+    clearTimeout(settled);
+    mark = null; follow = true; latest.hidden = true;
+  });
+  function reflow() {
+    if (!log.clientHeight) { latest.hidden = true; return; }
+    if (width && width !== log.clientWidth) {
+      if (follow) log.scrollTop = log.scrollHeight;
+      else if (mark && mark.range.startContainer.nodeType === 3 && log.contains(mark.range.startContainer)) {
+        log.scrollTop += mark.range.getBoundingClientRect().top - log.getBoundingClientRect().top - mark.y;
+      }
+    }
+    width = log.clientWidth;
+    rememberSoon();
+  }
+  if (window.ResizeObserver) new ResizeObserver(reflow).observe(log);
+  else window.addEventListener("resize",reflow);
   let sample=null;
   window.holonReport=status;
   window.holonLoop=(phase,message)=>{
@@ -237,7 +292,7 @@
     heading("Hands-free conversation");
     const description=text("Checking speech services…");
     try {
-      const d=await request("/api/state");
+      const d=await request("/api/state?view=work");
       if(!description.isConnected) return;
       const local=d.ears.offline;
       description.textContent="Start here, then you can turn off the screen. Holon listens, thinks, speaks and listens again. Say “stop listening” or tap Stop in notifications. Sessions end after silence or 10 minutes.";
@@ -318,7 +373,7 @@
     const info=text("Checking capabilities…");
     text("Ask · phone tools under your approval settings\nShow me · text only\nStep · review every action");
     try {
-      const d=await request("/api/state");
+      const d=await request("/api/state?view=work");
       if (!info.isConnected || ticket!==homeID) return;
       const local=d.mind.type==="local";
       info.textContent = (local ? (!d.local || !d.local.model?"Local model missing":d.local.running?"Local model running":"Local model asleep") :

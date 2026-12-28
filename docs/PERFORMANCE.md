@@ -29,6 +29,23 @@ Run **node tests/browser/performance.cjs** from the repository root with HOLON_C
 | Social, Shelf and Heartbeat | Today checks again when the link returns. Concurrent refreshes on a view share one read. Failed feed rounds keep saved posts and count toward the opt-in hourly limit. The UI allows time for robots and content reads. Public feed format selectors work on both engines. | Server outages still require retry. A disconnected write can have an unknown result, so it is never blindly replayed. |
 | Camera, media, control and background work | Permission checks, private guidance, visible approvals, Stop and explicit network opt-ins stay in place. No background engagement tasks were added. Media from history still waits for user action. | Separate provider or OS delays from deck latency when diagnosing these features. No changes to provider timeouts, speech recognition models, device permissions or takeover policy. |
 
+## Android 1.7.1
+
+Work and Voice request a small status response that skips the archive. Connections reuses up to 60 titles and message counts in memory. The first full listing still reads the conversations. A changed conversation is read again on the next listing. The index disappears on process exit and the original JSONL files remain authoritative. Background Connections pages pause polling until visible again.
+
+The model now reads backwards to the oldest full exchange that fits its context. It applies the same private-message filtering and shortening rules as before. The regression test compares retained rows with full replay across six window sizes. In a 505-record fixture with a small window, the reader visited seven records. A conversation that fits in full still requires a full read.
+
+The following are warm median HTTP response times from one Apple silicon Mac running the Android engine on the JVM. The test creates 60 synthetic conversations with 400 messages each. Each route runs ten times in the order shown, with its first sample excluded from the median. The first full status request in 1.7.1 paid the cost of building the index, taking 58.6 ms. These observations measure local engine work and exclude WebView rendering, device storage performance, inference and battery use.
+
+| Local request | 1.7.0 | 1.7.1 |
+|---|---:|---:|
+| Hadal dashboard | 5.30 ms | 2.86 ms |
+| Work and Voice status | 23.60 ms | 0.38 ms |
+| Full status | 19.94 ms | 1.47 ms |
+| Connections page | 20.11 ms | 2.77 ms |
+
+To repeat, run `(cd android && ./gradlew :engine:installDist)` then `python3 tests/android/performance.py android/engine/build/install/holon-engine/bin/holon-engine`. Keep the engine build unchanged until the run finishes.
+
 ## Interaction checks
 
 Use the same workspace on a short phone, foldable, tablet and desktop. Check that Home, Chat, Stop and approval controls are reachable, even with large type. Start a reply, scroll up, read earlier text, then return to the end. Open Home and come back. Save a note, set a checkpoint and verify the new highlight agrees with the written heading. Repeat with Focus or Ghost and reduced motion. A user can do the same work without the illustrations.

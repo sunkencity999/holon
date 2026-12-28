@@ -5,6 +5,8 @@
 #mobile-tools button,#mobile-work button,#mobile-work input,#mobile-work select,#mobile-work textarea {font:inherit;color:#d8e8ff;background:#10182a;border:1px solid #344763;min-height:48px;border-radius:7px;padding:8px 11px;max-width:100%;text-transform:none;letter-spacing:normal;box-sizing:border-box}
 #mobile-tools button {font-size:13px;font-weight:600;padding:4px;flex:1;min-width:48px}
 #mobile-tools button[aria-pressed=true],#mobile-work .primary {background:#49eae6;color:#00171d;border-color:#49eae6;font-weight:650}
+body #mobile-tools #mobile-latest {flex:0 0 48px;font:600 22px/1 system-ui;color:var(--accent);border-color:currentColor;border-radius:50%}
+body.studio-open #mobile-latest {display:none}
 #mobile-tools button:disabled,#mobile-work button:disabled {opacity:.55}
 #mobile-tools #mobile-stop,#mobile-work .danger {border-color:#ff7968;color:#ffc6bd;background:#381b25}
 #mobile-status {color:#95c8dd;font:12px/1.4 monospace;max-height:3.1em;overflow:auto;overflow-wrap:anywhere}
@@ -40,7 +42,7 @@
   body[data-theme="yako"] form {padding-top:.24rem}
   #mobile-status {max-height:1.45em}
 }
-@media(max-width:360px){#mobile-tools.active button:disabled{display:none}}
+@media(max-width:390px){#mobile-tools.active button:disabled{display:none}}
 
 /* In portrait the ring shares a row with Connections while reading. The
    keyboard and Home already have their own layouts without a ring. */

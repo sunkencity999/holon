@@ -94,7 +94,7 @@ class Deck(private val engine: Engine) : Site {
                 "/settings" -> reply(200, engine.settings.load())
                 "/icon-32.png", "/icon-256.png" -> PageFiles.bytes("icons/holon-" + req.path.substring(6))?.let { send(200, "image/png", it, cache = "max-age=86400") } ?: plain(404, "not found")
                 "/connections" -> connections(req.query["theme"].orEmpty())
-                "/api/state" -> reply(200, state())
+                "/api/state" -> reply(200, state(work = req.query["view"] == "work"))
                 else -> plain(404, "not found")
             }
             "PUT", "POST", "DELETE" -> {
@@ -129,8 +129,20 @@ class Deck(private val engine: Engine) : Site {
     private fun fill(template: String, fill: Map<String, String>): String =
         Regex(fill.keys.joinToString("|") { Regex.escape(it) }).replace(template) { fill[it.value] ?: "" }
 
+    // Hold only static APK resources. Each response gets a fresh nonce and
+    // the current theme, workspace settings and socket address.
+    private val dashboardTemplate by lazy { PageFiles.text("index.html") }
+    private val dashboardAssets by lazy {
+        fun mobile(name: String) = requireNotNull(Deck::class.java.classLoader?.getResourceAsStream("holon/mobile.$name")).bufferedReader().use { it.readText() }
+        mapOf(
+            "/*HOLON_STUDIO_JS*/" to listOf("instruments.js","social.js","front.js","studio.js","media.js").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
+            "/*HOLON_STUDIO_CSS*/" to listOf("palettes.css","studio.css","media.css").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
+            "/*HOLON_DESKTOP_JS*/" to mobile("js"), "/*HOLON_DESKTOP_CSS*/" to mobile("css")
+        )
+    }
+
     private fun page(host: String, tryTheme: String): Response {
-        val template = PageFiles.text("index.html") ?: return plain(500, "holon: index.html is missing")
+        val template = dashboardTemplate ?: return plain(500, "holon: index.html is missing")
         val settings = engine.settings.load()
         var theme = if (tryTheme in PageFiles.themes) tryTheme else settings["theme"].str() ?: PageFiles.PLAIN
         val (css, script) = PageFiles.themeParts(theme)
@@ -144,11 +156,9 @@ class Deck(private val engine: Engine) : Site {
             "themes" to PageFiles.themes.map { (name, label) -> json("name" to name, "label" to label) },
         )
         val nonce = nonce()
-        fun mobile(name: String) = requireNotNull(Deck::class.java.classLoader?.getResourceAsStream("holon/mobile.$name")).bufferedReader().use { it.readText() }
-        val html = fill(template, mapOf(
-            "/*HOLON_STUDIO_JS*/" to listOf("instruments.js","social.js","front.js","studio.js","media.js").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
-            "/*HOLON_STUDIO_CSS*/" to listOf("palettes.css","studio.css","media.css").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
-            "/*HOLON_DESKTOP_JS*/" to mobile("js"), "/*HOLON_DESKTOP_CSS*/" to mobile("css"), "/*HOLON_CONFIG*/null" to config.forScript(), "/*HOLON_THEME_CSS*/" to css, "/*HOLON_THEME_JS*/" to script, "__NONCE__" to nonce))
+        val html = fill(template, dashboardAssets + mapOf(
+            "/*HOLON_CONFIG*/null" to config.forScript(), "/*HOLON_THEME_CSS*/" to css,
+            "/*HOLON_THEME_JS*/" to script, "__NONCE__" to nonce))
         val frames = if (player) "https://www.youtube-nocookie.com/embed/" else "'none'"
         val csp = "default-src 'none'; script-src 'nonce-$nonce'; style-src 'unsafe-inline'; img-src 'self' https:; " +
             "media-src https:; frame-src $frames; " +
@@ -312,17 +322,17 @@ class Deck(private val engine: Engine) : Site {
     // ── the connections page ──
 
     /** Everything the connections page shows. No key is ever in it: only whether one is kept. */
-    private fun state(): JsonObject {
+    // The Work and Voice sheets need device status, never an archive scan.
+    private fun state(work: Boolean = false): JsonObject {
         val cfg = engine.config.mind
         val seen = engine.mind(false)
-        val off = engine.config.toolsOff
-        val settings = engine.settings.load()
+        val off = if (work) emptySet() else engine.config.toolsOff
         return json(
             "version" to platform.version, "receipts" to engine.receipts.recent(),
             "name" to engine.config.name,
             "mind" to cfg.toJson().with("has_key" to platform.secrets.has(Config.KEY_MIND), "configured" to cfg.configured),
             "kinds" to MindConfig.TYPES.filter { it != "local" || platform.localMind() != null },
-            "status" to json("reachable" to seen.reachable, "served" to seen.served, "models" to seen.models.take(200), "context" to seen.context,
+            "status" to json("reachable" to seen.reachable, "served" to seen.served, "models" to if (work) Skip else seen.models.take(200), "context" to seen.context,
                 "context_from" to seen.contextFrom, "error" to seen.error, "at" to seen.at),
             "local" to (platform.localMind()?.status() ?: JsonNull),
             "ears" to engine.config.ears.with("has_key" to platform.secrets.has(Config.KEY_EARS), "now" to voice(),
@@ -331,18 +341,18 @@ class Deck(private val engine: Engine) : Site {
             "search" to json("has_key" to platform.secrets.has(Config.KEY_SEARCH), "browser" to (platform.renderer() != null)),
             "confirm" to engine.config.confirm,
             "pace" to engine.config.pace,
-            "tools" to engine.allTools().map { t ->
+            "tools" to if (work) Skip else engine.allTools().map { t ->
                 json("name" to t.name, "group" to t.group, "about" to t.description.substringBefore(". ").take(160), "off" to (t.name in off),
                     "unavailable" to (t.unavailable() ?: Skip), "asks" to (t.risk(JsonObject(emptyMap())) != null))
             },
             "permissions" to platform.permissions().map {
                 json("name" to it.name, "label" to it.label, "why" to it.why, "granted" to it.granted, "how" to it.how, "steps" to (it.steps.ifEmpty { Skip }))
             },
-            "session" to settings["session"],
-            "sessions" to engine.sessions.list(60).map {
+            "session" to if (work) Skip else engine.settings.load()["session"],
+            "sessions" to if (work) Skip else engine.sessions.list(60).map {
                 json("id" to it.id, "title" to it.title, "updated" to it.updated, "messages" to it.messages, "busy" to engine.harness.busy(it.id))
             },
-            "memory" to engine.memory.all().map { json("name" to it.name, "about" to it.description, "type" to it.type) },
+            "memory" to if (work) Skip else engine.memory.all().map { json("name" to it.name, "about" to it.description, "type" to it.type) },
         )
     }
 
