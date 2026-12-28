@@ -50,6 +50,12 @@ const overlay = (title) => {
   return m ? { left: +m[1], top: +m[2], right: +m[3], bottom: +m[4] } : { left: 0, top: 0, right: 0, bottom: 0 };
 };
 const gone = (title, ms) => within(() => !overlay(title), ms || 6000);
+// WindowManager can list a window before it has a frame. Require actual bounds
+// before measuring or tapping, but still wait for removal in gone().
+const visibleOverlay = (title) => {
+  const w = overlay(title);
+  return w && w.right > w.left && w.bottom > w.top ? w : null;
+};
 const density = (parseInt((/(\d+)\s*$/.exec(quiet("wm density")) || [])[1], 10) || 420) / 160;
 const size = (() => { const m = /(\d+)x(\d+)\s*$/.exec(quiet("wm size")) || [0, "1080", "1920"]; return { w: +m[1], h: +m[2] }; })();
 const finger = (x, y) => adb("shell", "input", "tap", String(Math.round(x)), String(Math.round(y)));
@@ -57,7 +63,7 @@ const finger = (x, y) => adb("shell", "input", "tap", String(Math.round(x)), Str
 // Where one of the two answers on the deck's question is: worked out from where the card is (its answers are its last row, "no" on the left).
 // Android's own inspector is not asked while the deck's hands are on: it takes every such service off the device for as long as it looks.
 const answerAt = (yes) => {
-  const w = overlay("holon-ask");
+  const w = visibleOverlay("holon-ask");
   if (!w) return null;
   const pad = 14 * density, row = 42 * density, mid = (w.left + w.right) / 2;
   return [yes ? (mid + w.right - pad) / 2 : (w.left + pad + mid) / 2, w.bottom - pad - row / 2];
@@ -184,7 +190,7 @@ const noticesOn = (on) => {
     };
     // … or on the card the deck puts over whatever app is in front, by a finger on the glass. yes === null: it is left alone.
     const onCard = (yes, seen) => async () => {
-      const card = await within(() => overlay("holon-ask"), 15000);
+      const card = await within(() => visibleOverlay("holon-ask"), 15000);
       if (seen) await seen(card);
       if (!card || yes === null) return;
       await sleep(500);
@@ -354,7 +360,7 @@ const noticesOn = (on) => {
     // ── another app: opened, seen, pressed, typed into ──
     let strip = null;
     r = await screen({ action: "run", steps: [{ action: "open", app: "Settings" }, { action: "wait", seconds: 2 }, { action: "see" }] },
-      { during: async () => { strip = await within(() => overlay("holon-strip"), 8000); if (strip) picture("hands-working-strip"); } });
+      { during: async () => { strip = await within(() => visibleOverlay("holon-strip"), 8000); if (strip) picture("hands-working-strip"); } });
     check("it opens an app by its name and looks at it: an outline, with a number on each thing that can be pressed",
           /1\. Opened Settings\./.test(r) && /3\. Screen: Settings/.test(r) && pressables(r).length >= 3 && /settings/i.test(front()), [r.slice(0, 500), front()]);
     if (SDK >= OVERLAYS) {
@@ -432,7 +438,7 @@ const noticesOn = (on) => {
       // The strip is also the way to stop it.
       const had = mind.results.length, began = Date.now();
       await say("!tool screen " + JSON.stringify({ action: "wait", text: "words that never come", seconds: 20 }));
-      const there = await within(() => overlay("holon-strip"), 8000);
+      const there = await within(() => visibleOverlay("holon-strip"), 8000);
       if (there) { await sleep(600); finger((there.left + there.right) / 2, (there.top + there.bottom) / 2); }
       const stopped = await p.wait(READY, 12000);
       check("a tap on the strip stops the deck", !!there && stopped && Date.now() - began < 15000 && await gone("holon-strip"), [there, Date.now() - began, mind.results.length - had]);
@@ -440,12 +446,22 @@ const noticesOn = (on) => {
 
     // ── a step that removes something: asked about over the app in front ──
     // Android's page about the deck itself has a button that would uninstall it.
-    const aboutDeck = async () => { adb("shell", "am", "start", "-a", "android.settings.APPLICATION_DETAILS_SETTINGS", "-d", "package:" + PKG); await within(() => /settings/i.test(front()), 8000); await sleep(1200); };
+    const aboutDeck = async () => {
+      adb("shell", "am", "start", "-a", "android.settings.APPLICATION_DETAILS_SETTINGS", "-d", "package:" + PKG);
+      await within(() => /settings/i.test(front()), 8000);
+      // App info fills in storage and notification details asynchronously.
+      // Wait for two matching observations. Never repeat a press to get past a stale screen.
+      let previous = "";
+      const ready = await within(async () => {
+        const current = await screen({ action: "see" });
+        const stable = current === previous && pressables(current).some(i => /^uninstall$/i.test(i.label));
+        previous = current;
+        return stable && current;
+      }, 20000, 500);
+      if (!ready) throw new Error("App info did not settle: " + previous.slice(0, 600));
+    };
     await aboutDeck();
-    let info = await screen({ action: "see" });
-    const uninstall = pressables(info).find((i) => /^uninstall$/i.test(i.label));
-    if (!uninstall) check("Android's page about the app has a button to uninstall it (the check needs one)", false, info.slice(0, 600));
-    else if (SDK >= OVERLAYS) {
+    if (SDK >= OVERLAYS) {
       let card = null, onpage = false;
       r = await screen({ action: "tap", on: "Uninstall" }, { during: onCard(false, async (c) => { card = c; onpage = await p.ev("!!document.querySelector('.ask:not(.closed) button.no')"); await sleep(400); picture("hands-asked-over-an-app"); }) });
       check("a press that would remove something is asked about first, on a card over the app the person is looking at", !!card && card.bottom > size.h / 2 && card.right - card.left > size.w * 0.8, card);
@@ -465,7 +481,6 @@ const noticesOn = (on) => {
 
       // The hands taken away while a question is up: the question is not lost with its card. It goes on as a notification.
       await aboutDeck();
-      await screen({ action: "see" });
       const pending = mind.results.length;
       await say("!tool screen " + JSON.stringify({ action: "tap", on: "Uninstall" }));
       const up = await within(() => overlay("holon-ask"), 15000);
@@ -489,7 +504,6 @@ const noticesOn = (on) => {
       // Consequential actions must still wait for explicit approval in pause mode.
       const paused = await p.ask("PUT", "/api/prefs", { confirm: "pause" });
       await aboutDeck();
-      await screen({ action: "see" });
       let shown = false;
       r = await screen({ action: "tap", on: "Uninstall" }, { during: onCard(false, async () => {
         await sleep(5700);

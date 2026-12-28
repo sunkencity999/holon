@@ -369,7 +369,7 @@ class Deck(private val engine: Engine) : Site {
                 val o = body(req)
                 val cfg = MindConfig.from(o)
                 if (cfg.type == "local" && platform.localMind() == null) throw Refused("this machine cannot run a model itself")
-                if (cfg.type != "local" && cfg.baseUrl.isNotEmpty() && !Regex("^https?://[^\\s/]+.*").matches(cfg.baseUrl)) throw Refused("that is not an address")
+                cfg.addressIssue()?.let { throw Refused(it) }
                 key(o, "key", Config.KEY_MIND)
                 engine.config.mind = Probe.settle(cfg, secrets.get(Config.KEY_MIND))
                 engine.forgetMind()

@@ -508,6 +508,31 @@ class EngineTest {
         assertEquals(setOf("file_delete"), engine.config.toolsOff)
     }
 
+    @Test fun `a malformed model address leaves the working connection and key intact`() = deck("bad-address") { engine, w, fake ->
+        engine.platform.secrets.set(Config.KEY_MIND, "original-key")
+        val before = engine.config.raw()
+        for (address in listOf("https://model.stray words.example.invalid/v1", "host\u00a0name:1234/v1", "https://", "https:///v1", "localhost:99999/v1")) {
+            val rejected = w.put("/api/mind", json("type" to "openai", "base_url" to address, "model" to "another", "key" to "replacement"))
+            assertEquals(400, rejected.status, address)
+            assertTrue(rejected.json!!["error"].str()!!.contains("address"))
+            assertEquals(before, engine.config.raw())
+        }
+        fake.say(chat, Answer(Openai.words("ready")))
+        assertEquals(true, w.post("/api/mind/test", json()).json!!["ok"].bool())
+        assertEquals("Bearer original-key", fake.posts(chat).last().headers["authorization"])
+    }
+
+    @Test fun `an already saved address with spaces explains the repair without rewriting it`() = deck("legacy-address") { engine, w, _ ->
+        val bad = "https://model.stray words.example.invalid/v1"
+        engine.config.mind = MindConfig("openai", bad, "test-model")
+        val status = w.get("/api/state").json!!["status"]
+        assertEquals(false, status["reachable"].bool())
+        val error = status["error"].str()!!
+        assertTrue("spaces" in error && "Connections" in error)
+        assertEquals(error, w.post("/api/mind/test", json()).json!!["error"].str())
+        assertEquals(bad, engine.config.mind.baseUrl)
+    }
+
     @Test fun `a model on this machine - started with the window that was set, and asked with its own key`() {
         FakeServer().use { fake ->
             fake.always("/props", """{"default_generation_settings":{"n_ctx":6144},"model_alias":"small.gguf"}""")

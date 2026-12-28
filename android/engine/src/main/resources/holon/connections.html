@@ -525,7 +525,12 @@ function mindForm() {
   return out;
 }
 for (const id of ["m-url", "m-model", "m-key", "m-ver", "m-ctx", "m-max"]) $(id).addEventListener("input", () => { M.dirty = true; });
-$("m-url").addEventListener("change", paintPick);
+// Reflow the model choices during editing. Waiting for blur can move Test or Save
+// out from under the finger between pressing the button and releasing it.
+$("m-url").addEventListener("input", () => {
+  say("m-note", "");
+  paintPick();
+});
 async function saveMind(button) {
   const f = mindForm();
   if (f.type !== "local" && (!f.base_url || !f.model)) { say("m-note", "an address and a model are both needed", "bad"); return null; }

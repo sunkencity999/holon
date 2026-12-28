@@ -33,6 +33,18 @@ class MindConfig(
 ) {
     val configured: Boolean get() = type == "local" || (baseUrl.isNotBlank() && model.isNotBlank())
 
+    /** Check syntax only. Private servers and temporarily offline VPNs are valid. */
+    fun addressIssue(): String? {
+        if (type == "local" || baseUrl.isEmpty()) return null
+        if (baseUrl.any { it.isWhitespace() || it.isISOControl() })
+            return "Remove spaces or extra text from the model address in Connections."
+        val url = try { URL(baseUrl) } catch (_: java.net.MalformedURLException) { null }
+        if (url == null || url.protocol !in listOf("http", "https") || url.host.isNullOrBlank() ||
+            (url.port != -1 && url.port !in 1..65535))
+            return "Check the model address in Connections. Use an HTTP or HTTPS host and a valid port."
+        return null
+    }
+
     fun toJson(): JsonObject = json("type" to type, "base_url" to baseUrl, "model" to model,
         "api_version" to (apiVersion.ifBlank { Skip }), "context" to (context ?: Skip), "max_tokens" to (maxTokens ?: Skip))
 
@@ -49,7 +61,10 @@ class MindConfig(
 
         /** An address as typed, made usable: a scheme where there is none, no trailing slash. */
         fun clean(typed: String): String {
-            var url = typed.trim().trimEnd('/')
+            val trimmed = typed.trim()
+            // Preserve a bare scheme for validation instead of treating "https:" as a host.
+            if (trimmed.endsWith("://")) return trimmed
+            var url = trimmed.trimEnd('/')
             if (url.isEmpty()) return ""
             if (!url.contains("://")) url = (if (LOCALISH.containsMatchIn(url)) "http://" else "https://") + url
             return url
@@ -85,6 +100,7 @@ object Minds {
     fun ask(cfg: MindConfig, key: String?, system: String, messages: List<Msg>, tools: List<ToolSpec>,
             sink: Sink, abort: Abort, baseOverride: String? = null, responseFormat: JsonObject? = null): Turn {
         if (!cfg.configured && baseOverride == null) throw MindError("no mind is wired — choose one on the connections page")
+        if (baseOverride == null) cfg.addressIssue()?.let { throw MindError(it) }
         val history = sound(messages)
         try {
             return when (cfg.type) {

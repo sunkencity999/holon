@@ -83,6 +83,9 @@ object Probe {
                 if (props == null) "the model on this device did not answer" else "")
         }
         if (!cfg.configured) return MindStatus(false, false, emptyList(), cfg.context ?: DEFAULT_WINDOW, "default", "no mind is wired")
+        cfg.addressIssue()?.let {
+            return MindStatus(false, false, emptyList(), cfg.context ?: DEFAULT_WINDOW, if (cfg.context != null) "settings" else "default", it)
+        }
         return try {
             when (cfg.type) {
                 "anthropic" -> anthropic(cfg, key)

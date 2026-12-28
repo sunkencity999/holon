@@ -162,6 +162,16 @@ const firstLine = (stream) => new Promise((res, rej) => {
             && !(await p.content()).includes("sk-phone-check"));
       check("connections: the bar says the mind is wired", /fake-mind · wired/i.test(await p.$eval("#chipword", (n) => n.textContent)), await p.$eval("#chipword", (n) => n.textContent));
       check("connections: the models the server serves are offered", (await p.$$eval("#m-pick button", (all) => all.map((b) => b.textContent))).join() === "fake-mind,another-mind");
+      // Test saves edits first. An accidental insertion must leave the working address in place.
+      const working = await p.$eval("#m-url", (n) => n.value);
+      await p.$eval("#m-url", (n) => n.setSelectionRange(10, 10));
+      await p.type("#m-url", " stray words ");
+      await p.click("#m-test");
+      await p.waitForSelector("#m-note.bad", { timeout: 5000 });
+      check("connections: Test explains an invalid address and keeps the edit for repair",
+            /spaces/.test(await p.$eval("#m-note", (n) => n.textContent)) && (await p.$eval("#m-url", (n) => n.value)).includes("stray words"));
+      await p.reload();
+      check("connections: reopening still shows the working address", (await p.$eval("#m-url", (n) => n.value)) === working);
       await p.click("#m-test");
       await p.waitForFunction(() => /answered|did not answer/.test(document.getElementById("m-note").textContent), { timeout: 15000 });
       check("connections: a test request is answered by the mind", /it answered “echo: Reply with one word: ready/.test(await p.$eval("#m-note", (n) => n.textContent)),

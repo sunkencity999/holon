@@ -221,6 +221,13 @@ Café ☺""", text)
         assertEquals("openai", MindConfig.from(json("type" to "nonsense")).type)
     }
 
+    @Test fun `private model addresses pass validation offline`() {
+        for (typed in listOf(" https://server.tail1234.ts.net/v1/ ", "http://100.80.1.2:1234/v1", "studio.local:11434",
+                "192.168.1.20:1234/v1", "mymac:1234", "http://[fd00::1]:8080/v1", "localhost:11434")) {
+            assertNull(MindConfig("openai", MindConfig.clean(typed), "model").addressIssue(), typed)
+        }
+    }
+
     @Test fun `thinking is told from words, wherever the tags are cut`() {
         for (cut in 1..30) {
             val whole = "before<think>inside it</think>after"
