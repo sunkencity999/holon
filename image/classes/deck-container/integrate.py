@@ -24,11 +24,11 @@ HOLON = {
     "deck": ["README.md", "docs/DESKTOP.md", "docs/STUDIO.md", "docs/WINDOWS-NATIVE.md", "holon", "deck/holon_deck.py"],
     "runtime": [CLASS + name for name in ("install.sh", "Dockerfile", "entrypoint.sh", "compose.yaml",
                                            "compose.host.yaml", "mind_probe.py", "integrate.py")],
-    "windows": ["app/windows/native/holon.ps1", "app/windows/native/stage-pre.ps1", "app/windows/holon-app.ps1"],
-    "dashboard": [CLASS + "ambient/" + name for name in ("server.py", "index.html", "desktop.js", "studio.js", "social.js", "front.js", "studio.css", "palettes.css", "instruments.js", "media.js", "media.css", "themes/yako.js")],
+    "windows": ["app/windows/companion.ps1", "app/windows/native/holon.ps1", "app/windows/native/stage-pre.ps1", "app/windows/holon-app.ps1"],
+    "dashboard": [CLASS + "ambient/" + name for name in ("server.py", "index.html", "desktop.js", "studio.js", "social.js", "front.js", "web.js", "web.css", "studio.css", "palettes.css", "instruments.js", "media.js", "media.css", "themes/yako.js")],
     "mac": ["app/macos/holon-window.swift", "app/install-app.sh"],
     "control": [CLASS + name for name in ADDED],
-    "companion": ["app/companion/" + name for name in ("main.cjs", "scope.cjs", "scope.py", "scope.swift", "scope.ps1")],
+    "companion": ["app/companion/" + name for name in ("main.cjs", "web-host.cjs", "web-bar.html", "web-bar.cjs", "web-preload.cjs", "web-policy.cjs", "scope.cjs", "scope.py", "scope.swift", "scope.ps1")],
     "update": ["deck/update.py", "update.sh", "update.ps1", "install/start.sh"],
 }
 PRE = {

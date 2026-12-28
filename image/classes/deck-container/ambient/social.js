@@ -117,13 +117,13 @@ function socialWorkspace(ui) {
     });
     return here(token)?failed:null;
   }
-  function feed(token){
+  function feed(token,prefill){
     const list=sources(),items=data().items||[];
     const controls=el("details","studio-card");
-    controls.open=!list.length;
+    controls.open=!!prefill||!list.length;
     controls.append(el("summary","",list.length?"Sources · "+list.length+" of "+LIMIT:"Choose your first source"));
     controls.append(noteLine("Follow a Bluesky handle, a public Mastodon tag on mastodon.social, Hacker News (hn), a YouTube channel (yt: and its channel ID) or a site’s own feed (rss: and its HTTPS address). Nothing is read until you refresh, here or on Home. No sign-in."));
-    const key=field(controls,"Handle, tag, channel or feed","",0,560);
+    const key=field(controls,"Handle, tag, channel or feed",prefill||"",0,560);
     key.placeholder="@bsky.app, #opensource, hn or rss:https://…";key.autocapitalize="none";key.spellcheck=false;
     const picks=row();
     ["@bsky.app","#opensource","#photography","#linux","hn"].forEach(v=>picks.append(btn(v,()=>{key.value=v;key.focus();})));
@@ -335,7 +335,7 @@ function socialWorkspace(ui) {
     header(section);
     if(section==="Compose")editor(token,item.post);
     else if(section==="Queue")outbox(token,item.id);
-    else feed(token);
+    else feed(token,item&&item.feed);
   }
   return {render,compose,pull,posts,link,write,sources,queue,follow,video,LIMIT,attempted:()=>data().attempted||data().fetched||0,fetched:()=>data().fetched||0,auto:()=>!!data().auto};
 }

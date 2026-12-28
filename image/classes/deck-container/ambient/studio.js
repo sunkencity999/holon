@@ -116,7 +116,7 @@
   toggle.id="studioToggle";toggle.setAttribute("aria-controls","studio");
   const bar=$(MOBILE?"mobile-tools":"desk");
   bar.insertBefore(toggle,MOBILE?bar.querySelector("#mobile-stop"):bar.firstChild);
-  const tabs=["Home","Desk","Tasks","Recall","Style","More"];
+  const tabs=["Home","Web","Desk","Tasks","Recall","Style","More"];
   const tabButtons=tabs.map(t=>btn(t,()=>show(t)));
   tabButtons.forEach(b=>nav.append(b));
   const oldDraftKey=()=>"holon.reopen."+talkingIn;
@@ -219,6 +219,8 @@
   const here=token=>token===seq&&!ui.hidden&&!privateMode();
   const social=socialWorkspace({space,change,call,show,here,begin,page,btn,primary,row,field,choice,heading,label,
     notice,panel,noteLine,stamp,cut,uid,lastReply,capture,requestTask});
+  const web=webWorkspace({space,change,call,show,here,page,pane,btn,primary,row,field,choice,checked,heading,label,
+    notice,panel,noteLine,stamp,cut,uid,capture,requestTask,api,clearButton,allowed:()=>allowed()});
   const front=frontPage({doc:()=>state,space,change,call,show,here,begin,page,btn,primary,row,heading,label,noteLine,panel,stamp,cut,
     choice,checked,field,uid,tile,notice,fillDraft,capture,lastReply,social,allowed:()=>allowed(),api});
   function releasePreview(){
@@ -232,7 +234,9 @@
   }
   let readingPlace=null;
   function chat() {
+    web.leave();
     releasePreview();
+    if(view==="Web")page.textContent="";
     if(!ui.hidden && dirty) rememberEditor();
     ui.hidden=true;body.classList.remove("studio-open");seq++;
     toggle.textContent="Home";toggle.setAttribute("aria-expanded","false");dirty=false;
@@ -247,6 +251,7 @@
       kind:$("studioKind").value,pin:$("studioPin").checked});
   }
   function show(next,item) {
+    if(next==="Web" && S.busy)return;
     if(!state || active() || privateMode() || !$("settings").hidden){
       if(!state)failure(Error("Workspace unavailable. Reload to reconnect."));
       else if(privateMode())failure(Error("Leave private guidance first."));
@@ -259,6 +264,7 @@
       readingPlace=log.clientHeight && !nearBottom() ? {session:talkingIn,y:log.scrollTop} : null;
       tell("leaveChat",{});
     }
+    if(next!=="Web")web.leave();
     opened=true;view=next;
     ui.hidden=false;body.classList.add("studio-open");
     toggle.textContent="Chat";toggle.setAttribute("aria-expanded","true");
@@ -266,18 +272,19 @@
     releasePreview();pane.scrollTop=0;page.textContent="";notice("");
     tabButtons.forEach((b,i)=>b.setAttribute("aria-pressed",String(tabs[i]===next)));
     if(next==="Home")home();
+    if(next==="Web")web.render(token,item);
     if(next==="More")more();
     if(next==="Welcome")front.welcome(token);
     if(next==="Shelf")front.shelf(token,item);
     if(next==="Heartbeat")heartbeat(token);
-    if(next==="Watches")watches(token);
+    if(next==="Watches")watches(token,item);
     if(next==="Social")social.render(token,item);
     if(next==="Desk")surface();
     if(next==="Edit")edit(item);
     if(next==="Tasks")tasks(token);
     if(next==="Recall")recall(token);
     if(next==="Style")style();
-    if(next==="Transfer")transfer();
+    if(next==="Transfer")transfer(item);
     if(next==="Mark")mark();
     if(next==="Spaces")spaces();
     if(next==="Briefing")briefing(token);
@@ -558,9 +565,13 @@
           const t=r.task;
           if(!t || t.id!==j.id || t.session!==id)throw Error("Mismatched receipt.");
           if(onlyNew && t.state!=="running" && (t.finished||t.at)<=seen){p.remove();return;}
-          msg.textContent=t.state+(t.finished?" · "+stamp(t.finished):"");
+          msg.textContent=t.state+(t.progress?" · "+t.progress:"")+(t.finished?" · "+stamp(t.finished):"");
           out.textContent=t.text||"";actions.textContent="";
           if(t.state==="running"){
+            if(j.sources)actions.append(btn("Take over",async()=>{
+              const r=await call("stop",{id:j.id});
+              if(here(token) && r.task.state==="cancelled")show("Web",{urls:j.sources});
+            }));
             actions.append(btn("Stop task",()=>check("stop"),"danger"));
             setTimeout(()=>check("status"),3500);
           }else if(t.text)actions.append(btn("Save to desk",()=>capture(t.text,"Background task · "+j.title,"Document")),
@@ -572,6 +583,8 @@
                 if(t.text.length>3000)notice("Saved the first 3,000 characters. The full reply stays in Tasks.");
               }
             }));
+          if(j.study && t.state==="done" && t.text)actions.append(btn("Continue study",()=>web.follow(j.study,t.text)));
+          if(j.sources && t.state!=="running")actions.append(btn("Review sources",()=>show("Web",{urls:j.sources})));
         }catch(e){
           msg.textContent=e.message;actions.textContent="";
           actions.append(btn("Check receipt",()=>check("status")));
@@ -581,18 +594,32 @@
     });
     if(!states.length)list.append(noteLine("No background requests here yet."));
   }
-  async function requestTask(text,token,target){
+  async function requestTask(text,token,target,sources,notify,study){
       if(!text.trim() || text.length>8000 || !S.link)throw Error("Connect and enter 1 to 8,000 characters.");
-      const id=uid(),session=talkingIn,job={id,title:cut(text.trim(),90),at:Date.now(),target};
+      const id=uid(),session=talkingIn,job={id,title:cut(study?"Study · "+study:text.trim(),90),at:Date.now(),target,sources,study};
       // Reserve the id before dispatch. An uncertain result can only be
       // checked with this id, never automatically replayed.
       await change(s=>{s.jobs=[job].concat(s.jobs||[]);});
       if(session!==talkingIn || token!==seq || ui.hidden)return;
-      try{await call("start",{id,text});}catch(e){failure(e);return;}
+      try{await call("start",{id,text,sources,notify});
+        if(notify && sources && !MOBILE){
+          const end=Date.now()+130000;
+          const check=async()=>{
+            if(Date.now()>end || session!==talkingIn || privateMode())return;
+            try{
+              const result=(await call("status",{id})).task;
+              if(result.state==="running")setTimeout(check,5000);
+              if(result.state==="done" && session===talkingIn && !privateMode() && Notification.permission==="granted")
+                new Notification("Holon Web",{body:"Research complete. Open Tasks to review the result."});
+            }catch(e){ /* A disconnect ends local alerts. The receipt is still available. */ }
+          };
+          setTimeout(check,5000);
+        }
+      }catch(e){failure(e);return;}
       if(token===seq)show("Tasks");
   }
   function tasks(token){
-    begin("Background drafts","One request to your selected model. Text only, no tools or chat history. Two minutes, up to 1,536 output tokens. You can leave the page. Stopping the engine interrupts the task.");
+    begin("Background drafts","Drafts use your selected model without chat history. Web research can also read approved public pages. Two minutes, up to 1,536 output tokens. You can leave the page. Stopping the engine interrupts the task.");
     const input=field(page,"Request",box.value,4,8000);
     page.append(row(primary("Start background task",async()=>{
       await requestTask(input.value,token);
@@ -819,7 +846,7 @@
     });
     return ask;
   }
-  async function watches(token){
+  async function watches(token,item){
     begin("Page watches","Deck-wide · Checks public pages about once an hour while Heartbeat runs.");
     page.append(row(btn("Heartbeat",goTo("Heartbeat")),btn("Social",goTo("Social"))));
     try{
@@ -836,10 +863,10 @@
       }
       if(list.length<6){
         const form=el("details","studio-card");
-        form.open=!list.length;
+        form.open=!!item||!list.length;
         form.append(el("summary","","Watch a page · "+list.length+" of 6"),
           noteLine("Use a public HTTPS page with no sign-in, redirects, query or private links. The site sees the request. Holon keeps the first 32,000 readable characters or matching sentences locally. No scripts or model calls."));
-        const url=field(form,"Page address","",0,512),topic=field(form,"Only sentences containing · optional","",0,64);
+        const url=field(form,"Page address",item&&item.url||"",0,512),topic=field(form,"Only sentences containing · optional","",0,64);
         url.placeholder="https://example.org/releases";url.autocapitalize="none";url.spellcheck=false;
         topic.placeholder="e.g. Android";
         form.append(row(primary("Start watching",async()=>{
@@ -1029,13 +1056,13 @@
     };
     page.append(backup);
   }
-  function transfer(){
+  function transfer(excerpt){
     begin("Hand off a sheet","Only the selected title and text travel. No chat, memory, earlier versions, tools, permissions or connection settings. Review incoming text before saving a copy.");
     const options=cards().map(c=>[c.id,c.title]);
-    const choose=choice(page,"Outgoing sheet",[["","Choose a sheet"]].concat(options),staged?staged.id:"");
+    const choose=choice(page,"Outgoing sheet",[["","Choose a sheet"]].concat(options),!excerpt&&staged?staged.id:"");
     const raw=field(page,"Portable note · up to 4,000 characters of JSON","",5,4000);
     function packed(){
-      const card=cards().find(c=>c.id===choose.value);
+      const card=choose.value?cards().find(c=>c.id===choose.value):excerpt;
       if(!card)throw Error("Choose a sheet first.");
       const text=JSON.stringify({format:"holon-note-1",title:card.title,text:card.text});
       if(text.length>4000)throw Error("Save a shorter excerpt to hand off. No text was sent.");
@@ -1048,7 +1075,7 @@
         !item.text.trim() || item.title.length>100 || raw.value.length>4000)throw Error("Invalid handoff.");
       return item;
     }
-    choose.onchange=()=>{try{raw.value=choose.value?packed():"";}catch(e){raw.value="";failure(e);}};
+    choose.onchange=()=>{try{raw.value=choose.value||excerpt?packed():"";}catch(e){raw.value="";failure(e);}};
     choose.onchange();
     page.append(row(btn("Select to copy",()=>{raw.focus();raw.select();}),
       btn("Review incoming copy",()=>{
@@ -1086,11 +1113,25 @@
   const allowed=()=>!S.busy&&!active()&&!privateMode()&&!V.grab && $("settings").hidden &&
     (!$("work") || !$("work").open) && (!$("mobile-work") || $("mobile-work").hidden);
   api.closers.push(()=>{if(ui.hidden)return false;chat();return true;});
+  // A plain click on a chat citation offers the exact destination for
+  // review. Modified clicks and media controls keep their normal behavior.
+  log.addEventListener("click",e=>{
+    if(e.defaultPrevented || e.button || e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || !state || !allowed())return;
+    const a=e.target.closest(".turn a[href]");
+    if(!a || a.closest(".crt") || !web.canOpen(a.href))return;
+    e.preventDefault();show("Web",{link:a.href,newTab:true});
+  });
   document.addEventListener("keydown",e=>{
     if(e.defaultPrevented || e.repeat || !state || !allowed())return;
     const profile=design();
     let action="";
     if(e.code==="Escape"&&!ui.hidden){chat();return;}
+    if(e.code==="KeyK"&&(e.metaKey||e.ctrlKey)&&!e.altKey){
+      e.preventDefault();
+      const address=!ui.hidden && page.querySelector(".web-address input");
+      if(address){address.focus();address.select();}else show("Web",{focus:true});
+      return;
+    }
     if(e.code==="KeyJ"&&(e.metaKey||e.ctrlKey)&&e.shiftKey&&!e.altKey)action="Capture";
     if(e.code===profile.key&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey)action=profile.action;
     if(!action)return;
@@ -1104,7 +1145,7 @@
     requests.forEach(done=>done({error:"Link lost. Check the result after reconnecting."}));
   });
   document.addEventListener("holon:session",()=>{
-    staged=null;history=[];artifacts.clear();chat();if(state){applyPolicy();applyStyle();}
+    web.reset();staged=null;history=[];artifacts.clear();chat();if(state){applyPolicy();applyStyle();}
   });
   document.addEventListener("holon:turn",()=>{
     if(!ui.hidden)chat();if(!privateMode())activity("Started");
@@ -1112,7 +1153,7 @@
   document.addEventListener("holon:paint",()=>{
     toggle.disabled=loading || !!active() || privateMode();
     ping();
-    if(!ui.hidden && ((S.busy&&!S.self)||S.voiceLoop||S.asks.size||privateMode()))chat();
+    if(!ui.hidden && ((S.busy&&(!S.self||view==="Web"))||S.voiceLoop||S.asks.size||privateMode()))chat();
     // A turn that ended with the link (no "done" came): the look it chose is saved, and is worn the next time the page loads.
     if(api.lookWaiting && !S.busy && !S.link){api.lookWaiting=null;const waits=$("looknote");if(waits)waits.hidden=true;}
     if(!legacy && !MOBILE && presence()==="listening")$("state").textContent="Ready · mic closed";
@@ -1151,7 +1192,7 @@
     // installer's word; a phone keeps its own first steps and offers the guide on Home.
     const guide=!state.welcomed && (state.welcoming || (HOLON.welcome===true && state.rev===0 && !MOBILE));
     if(!opened && allowed() && !box.value && !location.hash){
-      if(guide)show("Welcome");else if(look!=="plain" && look!=="yako")show("Home");
+      if(guide)show("Welcome");else if(location.search==="?web=1")show("Web");else if(look!=="plain" && look!=="yako")show("Home");
     }
   }).catch(()=>{loading=false;toggle.disabled=!!active()||privateMode();});
 })();

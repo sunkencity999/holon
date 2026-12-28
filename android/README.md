@@ -23,7 +23,7 @@ On the full dashboard, open **Home → Style** to try Hadal, Riso or Relay. The 
 
 ## Put it on a device
 
-Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.7.2/holon-deck-1.7.2.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.7.2/holon-deck-1.7.2-lite.apk) for other processors. The [Android 1.7.2 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.7.2) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
+Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.8.0/holon-deck-1.8.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.8.0/holon-deck-1.8.0-lite.apk) for other processors. The [Android 1.8.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.8.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
 
 To install the download or a build of your own, choose either method below.
 
@@ -81,6 +81,10 @@ Old Androids stopped receiving new certificate authorities years ago, and most o
 web (Let's Encrypt) is now signed by one they never got. The app carries those two
 roots itself (ISRG Root X1 and X2, checked by fingerprint in the tests), so https works
 on a phone from 2015 as it does on a new one.
+
+## Holon Web
+
+Open **Home → Web** for tabs, offline reading, reviewed excerpts and research. Live sites open in a separate profile where available. The optional Android Home launcher starts disabled. [Read the Web guide](../docs/STUDIO.md#holon-web).
 
 ## First start
 

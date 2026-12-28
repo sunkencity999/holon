@@ -574,6 +574,12 @@ class WhatTheAppAsksOfADevice(unittest.TestCase):
         open_to_others = [n.get(NS + "name") for kind in ("activity", "service", "receiver", "provider")
                           for n in self.app.findall(kind) if n.get(NS + "exported") == "true"]
         self.assertEqual(open_to_others, [".MainActivity", ".DeckHands", ".DeckNotices", ".DeckTile"])
+        browser = next(a for a in self.app.findall("activity") if a.get(NS + "name") == ".WebActivity")
+        self.assertEqual(browser.get(NS + "exported"), "false")
+        home, = self.app.findall("activity-alias")
+        self.assertEqual(home.get(NS + "name"), ".HomeLauncher")
+        self.assertEqual(home.get(NS + "enabled"), "false")
+        self.assertEqual(home.get(NS + "targetActivity"), ".MainActivity")
         # The services are open to Android alone: each names a permission only the system holds.
         guards = {n.get(NS + "name"): n.get(NS + "permission") for n in self.app.findall("service")}
         self.assertEqual(guards[".HeartbeatJob"], "android.permission.BIND_JOB_SERVICE")
@@ -681,7 +687,7 @@ class WhatAnOldPhoneIsGiven(unittest.TestCase):
         # Nothing newer in the page, its look, or the app's own connections page: an old web view stops at
         # the first thing it cannot read and shows nothing at all.
         files = [os.path.join(AMBIENT, "index.html"), os.path.join(AMBIENT, "themes", "yako.js"),
-                 os.path.join(AMBIENT, "studio.js"), os.path.join(AMBIENT, "social.js"), os.path.join(AMBIENT, "front.js"), os.path.join(AMBIENT, "instruments.js"), os.path.join(AMBIENT, "media.js"),
+                 os.path.join(AMBIENT, "studio.js"), os.path.join(AMBIENT, "social.js"), os.path.join(AMBIENT, "front.js"), os.path.join(AMBIENT, "web.js"), os.path.join(AMBIENT, "instruments.js"), os.path.join(AMBIENT, "media.js"),
                  os.path.join(ANDROID, "engine", "src", "main", "resources", "holon", "connections.html"),
                  os.path.join(ANDROID, "engine", "src", "main", "resources", "holon", "mobile.js"),
                  os.path.join(ANDROID, "engine", "src", "main", "resources", "holon", "basic.html")]

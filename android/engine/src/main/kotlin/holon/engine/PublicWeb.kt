@@ -105,10 +105,23 @@ internal object PublicWeb {
      * watch: public, static, no sign-in, nothing run. */
     fun keep(url:String,abort:Abort,read:(String,Abort)->Document=::get):JsonObject {
         val address=pageURL(url)
-        val text=page(address,abort,true,read).replace(Regex("[ \\t\\r\\u000b\\u000c\\u00a0]+")," ")
+        val links=linkedSetOf<String>()
+        val text=page(address,abort,true) { target,stop ->
+            val doc=read(target,stop)
+            if(target==address && doc.mime=="text/html"){
+                val href=Regex("""(?i)<a\s[^>]{0,512}?\bhref\s*=\s*["']([^"'<>\s]{1,512})["']""")
+                for (match in href.findAll(doc.body)) {
+                    if(links.size>=24)break
+                    val link=runCatching { pageURL(URI(address).resolve(match.groupValues[1]).toString()) }.getOrNull()
+                    if(link!=null && link!=address)links.add(link)
+                }
+            }
+            doc
+        }.replace(Regex("[ \\t\\r\\u000b\\u000c\\u00a0]+")," ")
             .replace(Regex(" ?\\n ?"),"\n").replace(Regex("\\n{3,}"),"\n\n").trim().take(48000)
         require(text.isNotEmpty() && !text.contains('\uFFFD'))
-        return json("url" to address,"text" to text)
+        val result=json("url" to address,"text" to text)
+        return if(links.isEmpty())result else result.with("links" to links)
     }
 
     // A feed is read as text. Tags are dropped and entities are read, twice

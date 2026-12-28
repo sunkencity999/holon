@@ -806,6 +806,22 @@ final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     func heard(_ said: [String: Any]) {
         if said["ask"] as? String == "window" { tellPage() }
         if said["do"] as? String == "fullscreen", opening != .kiosk { window.toggleFullScreen(nil) }
+        if said["do"] as? String == "webWindow", opening != .kiosk {
+            let confirm = NSAlert()
+            confirm.messageText = "Open Holon Web?"
+            confirm.informativeText = "Open a separate deck window with an isolated browser. The first launch may install the Electron companion runtime."
+            confirm.addButton(withTitle: "Open")
+            confirm.addButton(withTitle: "Cancel")
+            guard confirm.runModal() == .alertFirstButtonReturn else { return }
+            Deck.run(["web"], say: { _ in }, done: { ok, _ in
+                if !ok {
+                    let alert = NSAlert()
+                    alert.messageText = "Holon Web could not start"
+                    alert.informativeText = "Check Node.js and npm, then run ./holon web from the checkout."
+                    alert.runModal()
+                }
+            })
+        }
     }
 
     func tellPage() {

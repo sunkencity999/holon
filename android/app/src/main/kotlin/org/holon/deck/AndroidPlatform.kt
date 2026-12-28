@@ -128,6 +128,9 @@ class AndroidPlatform(private val app: Application) : Platform {
     override fun localMind(): LocalMind? = local
 
     override fun scheduleHeartbeat(enabled: Boolean) = HeartbeatJob.schedule(app,enabled)
+    override fun researchReady() {
+        DeckService.tell(app, 7722, "Holon Web", "Research complete. Open Tasks to review the result.")
+    }
     override fun heartbeatReady() {
         DeckService.tell(app, 7721, "Holon · Heartbeat", "Open Home → Heartbeat to review your deck.")
     }

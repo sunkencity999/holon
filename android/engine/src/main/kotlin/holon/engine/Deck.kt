@@ -135,8 +135,8 @@ class Deck(private val engine: Engine) : Site {
     private val dashboardAssets by lazy {
         fun mobile(name: String) = requireNotNull(Deck::class.java.classLoader?.getResourceAsStream("holon/mobile.$name")).bufferedReader().use { it.readText() }
         mapOf(
-            "/*HOLON_STUDIO_JS*/" to listOf("instruments.js","social.js","front.js","studio.js","media.js").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
-            "/*HOLON_STUDIO_CSS*/" to listOf("palettes.css","studio.css","media.css").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
+            "/*HOLON_STUDIO_JS*/" to listOf("instruments.js","social.js","front.js","web.js","studio.js","media.js").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
+            "/*HOLON_STUDIO_CSS*/" to listOf("palettes.css","studio.css","media.css","web.css").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
             "/*HOLON_DESKTOP_JS*/" to mobile("js"), "/*HOLON_DESKTOP_CSS*/" to mobile("css")
         )
     }
@@ -149,7 +149,7 @@ class Deck(private val engine: Engine) : Site {
         if (css.isEmpty()) theme = PageFiles.PLAIN
         val player = platform.isolatedPlayerFrames()
         val config = json(
-            "ws" to "ws://$host/ws", "android" to true, "youtube" to player, "sharePost" to player,
+            "ws" to "ws://$host/ws", "android" to true, "youtube" to player, "sharePost" to player, "webWindow" to player,
             // The harness is this app: its connections are a page of the deck's own.
             "pre" to json("connections" to "http://$host/connections" + preview(tryTheme), "here" to true),
             "session" to settings["session"], "settings" to settings, "theme" to theme,

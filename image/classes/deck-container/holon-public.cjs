@@ -206,8 +206,22 @@ async function feed(key,get=read){
 // watch: public, static, no sign-in, nothing run.
 async function keep(url,signal,get=read){
   const address=pageURL(url);
-  const text=(await page(address,signal,get)).replace(/[ \t\r\f\v\u00a0]+/g,' ').replace(/ ?\n ?/g,'\n').replace(/\n{3,}/g,'\n\n').trim().slice(0,48000);
+  const links=new Set();
+  const text=(await page(address,signal,async (target,abort)=>{
+    const doc=await get(target,abort);
+    if(target===address&&doc.mime==='text/html'){
+      const href=/<a\s[^>]{0,512}?\bhref\s*=\s*["']([^"'<>\s]{1,512})["']/gi;
+      let m;
+      while(links.size<24 && (m=href.exec(doc.body))){
+        try{
+          const u=pageURL(new URL(m[1],address).href);
+          if(u!==address)links.add(u);
+        }catch{} // local anchors, parameterised or unsafe URLs
+      }
+    }
+    return doc;
+  })).replace(/[ \t\r\f\v\u00a0]+/g,' ').replace(/ ?\n ?/g,'\n').replace(/\n{3,}/g,'\n\n').trim().slice(0,48000);
   if(!text||text.includes('\uFFFD'))throw Error();
-  return {url:address,text};
+  return links.size ? {url:address,text,links:[...links]} : {url:address,text};
 }
 module.exports={pageURL,allowed,page,watch,compare,summary,feed,source,keep,plain};

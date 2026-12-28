@@ -11,6 +11,7 @@
 #   holon resume           arm desktop actions again after a Stop
 #   holon look [name]      say which look it wears, or change it (for example, yako, hadal or plain)
 #   holon status           is it up, and where
+#   holon web              launch the integrated browser beside the deck
 #   holon companion        summon window controls, workbook previews and Stop
 #   holon desktop          can the deck see and operate this computer's desktop,
 #                          and what this machine still needs for that
@@ -156,6 +157,7 @@ holon stop
 Stops the deck's containers. `holon` starts them again; nothing is deleted.
 EOF
       ;;
+    web) echo "holon web    Start the local deck and open its isolated browser window." ;;
     companion) cat <<'EOF'
 holon companion
 
@@ -213,7 +215,7 @@ while [[ $# -gt 0 ]]; do
     help)      help_for "${2:-}"; exit 0 ;;
     open)      [[ -z "$CMD" ]] || die "unknown argument: $1 (try --help)"; CMD="open"; shift ;;
     --doctor)  [[ -z "$CMD" ]] || die "unknown argument: $1 (try --help)"; CMD="doctor"; shift; set -- --fix "$@"; break ;;
-    talk|doctor|look|status|start|stop|resume|install|update|companion|desktop|app)
+    talk|doctor|look|status|start|stop|resume|install|update|companion|web|desktop|app)
                [[ -z "$CMD" ]] || die "unknown argument: $1 (try --help)"; CMD="$1"; shift; break ;;
     *) die "unknown argument: $1 (try --help)" ;;
   esac
@@ -222,7 +224,7 @@ CMD="${CMD:-open}"
 # The commands this script carries out itself explain themselves; the others
 # (talk, install, update, app, desktop) pass --help on to what they run.
 case "${1:-}" in
-  -h|--help) case "$CMD" in doctor|look|status|start|stop|resume|companion) help_for "$CMD"; exit 0 ;; esac ;;
+  -h|--help) case "$CMD" in doctor|look|status|start|stop|resume|companion|web) help_for "$CMD"; exit 0 ;; esac ;;
 esac
 # A look's name goes into an address and into JSON: letters, digits, hyphens.
 look_name() { case "$1" in ""|*[!a-z0-9-]*|[!a-z]*) return 1 ;; esac; }
@@ -806,13 +808,26 @@ doctor() {
 case "$CMD" in
   open)    open_deck ;;
   talk)    exec python3 "$ROOT/deck/holon_deck.py" "$@" ;;
-  companion)
+  web|companion)
+           if [[ "$CMD" == web ]]; then
+             [[ $# -eq 0 ]] || die "holon web takes no arguments"
+             if [[ $DRY_RUN -eq 1 ]]; then echo "PLAN web=$BASE/ window=Holon"; exit 0; fi
+             answers || ensure_up
+             HOLON_PRE_PORT="$(env_of PRE_WEB_PORT "${PRE_WEB_PORT:-7749}")"
+             export HOLON_WEB_PORT="$AMBIENT" HOLON_PRE_PORT
+           fi
            if [[ -n "${WSL_DISTRO_NAME:-}" ]]; then
+             if [[ "$CMD" == web ]]; then
+               exec powershell.exe -NoProfile -File "$(wslpath -w "$ROOT/app/windows/companion.ps1")" -Web -Port "$AMBIENT" -PrePort "$HOLON_PRE_PORT"
+             fi
              exec powershell.exe -NoProfile -File "$(wslpath -w "$ROOT/app/windows/companion.ps1")"
            fi
-           command -v npm >/dev/null || die "Install Node.js and npm for the optional companion."
-           companion_current || install_companion
+           if ! companion_current; then
+             command -v npm >/dev/null || die "Install Node.js and npm for the optional companion."
+             install_companion
+           fi
            cd "$COMPANION"
+           if [[ "$CMD" == web ]]; then exec node_modules/.bin/electron web-host.cjs; fi
            exec node_modules/.bin/electron . "$@" ;;
   doctor)  if [[ "${1:-}" == --desktop ]]; then shift; exec python3 "$ROOT/deck/calibrate.py" "$@"; fi
            doctor "$@" ;;

@@ -35,6 +35,7 @@ import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import holon.engine.Deck
+import holon.engine.arr
 import holon.engine.Engine
 import holon.engine.get
 import holon.engine.obj
@@ -219,7 +220,23 @@ class MainActivity : Activity() {
         }
     }
 
+    private var fileChooser: android.webkit.ValueCallback<Array<Uri>>? = null
+    private val textFile = 7314
     private val chrome = object : WebChromeClient() {
+        override fun onShowFileChooser(view: WebView, callback: android.webkit.ValueCallback<Array<Uri>>,
+                                       params: FileChooserParams): Boolean {
+            if (fileChooser != null || !Holon.visible || !Holon.platform.scopedWindow ||
+                view.url?.let(Uri::parse)?.let { mine(it) && it.path == "/" } != true ||
+                params.mode != FileChooserParams.MODE_OPEN || !params.acceptTypes.contains("text/plain")) return false
+            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "text/*"
+            }
+            fileChooser = callback
+            return try { startActivityForResult(pick, textFile); true }
+            catch (_: ActivityNotFoundException) { fileChooser = null; false }
+        }
+
         private var pending: PermissionRequest? = null
         override fun onPermissionRequestCanceled(request: PermissionRequest) {
             if (pending === request) pending = null
@@ -258,6 +275,30 @@ class MainActivity : Activity() {
                     said["do"].str() == "loop" && Holon.visible -> startLoop(said["mode"].str())
                     said["do"].str() == "readback" && Holon.visible -> readback(said["text"].str().orEmpty())
                     said["do"].str() == "voiceState" -> VoiceService.report(this@MainActivity)
+                    said["do"].str() == "web" && Holon.visible && Holon.platform.scopedWindow -> {
+                        val url=WebActivity.destination(said["url"].str()) ?: return@runOnUiThread
+                        val id=said["id"].str()?.takeIf { it.matches(webKey) } ?: return@runOnUiThread
+                        val space=said["space"].str()?.takeIf { it.matches(webKey) } ?: return@runOnUiThread
+                        if (webRequest != null) return@runOnUiThread
+                        if (WebActivity.supported()) {
+                            webRequest=id
+                            try {
+                                val colors=said["colors"].arr()?.mapNotNull { it.str()?.takeIf { color ->
+                                    color.matches(Regex("#[0-9a-fA-F]{6}"))
+                                } }?.takeIf { it.size==3 }
+                                startActivityForResult(Intent(this@MainActivity,WebActivity::class.java)
+                                    .putExtra("colors",colors?.toTypedArray())
+                                    .putExtra("url",url).putExtra("space",space), webResult)
+                            } catch (_:RuntimeException) { webRequest=null; outside(Uri.parse(url)) }
+                        } else {
+                            // A Custom Tab or the system browser owns all cookies.
+                            val tab=Intent(Intent.ACTION_VIEW,Uri.parse(url))
+                            tab.putExtras(android.os.Bundle().apply { putBinder("android.support.customtabs.extra.SESSION",null) })
+                            try { startActivity(tab) } catch (_:ActivityNotFoundException) { outside(Uri.parse(url)) }
+                        }
+                    }
+                    said["do"].str() == "webApps" && Holon.visible && Holon.platform.scopedWindow -> WebLauncher.apps(this@MainActivity)
+                    said["do"].str() == "webHome" && Holon.visible && Holon.platform.scopedWindow -> WebLauncher.home(this@MainActivity)
                     said["do"].str() == "sharePost" && Holon.visible && Holon.platform.scopedWindow -> {
                         val caption=said["text"].str()?.takeIf { it.isNotBlank() && it.length<=5000 } ?: return@runOnUiThread
                         if(said["attach"].str()=="pick")pickMedia(caption) else sharePost(caption)
@@ -288,6 +329,9 @@ class MainActivity : Activity() {
     // The dashboard can supply a caption, never a file name or URI. Only
     // the system picker can grant a temporary read of one chosen document.
     private var pendingCaption:String?=null
+    private val webKey=Regex("[0-9a-f]{32}")
+    private val webResult=7313
+    private var webRequest:String?=null
     private val postMedia=7312
     private fun pickMedia(caption:String) {
         if(pendingCaption!=null)return
@@ -304,6 +348,24 @@ class MainActivity : Activity() {
     @Deprecated("Activity result callback")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
+        if (requestCode == textFile) {
+            val cb = fileChooser ?: return
+            fileChooser = null
+            val uri = data?.data?.takeIf { resultCode == RESULT_OK && it.scheme == "content" &&
+                !it.authority.isNullOrBlank() && web?.url?.let(Uri::parse)?.let { page -> mine(page) && page.path == "/" } == true }
+            cb.onReceiveValue(uri?.let { arrayOf(it) })
+            return
+        }
+        if (requestCode==webResult) {
+            val id=webRequest ?: return
+            webRequest=null
+            if (resultCode!=RESULT_OK || !mine(web?.url?.let(Uri::parse))) return
+            val url=WebActivity.destination(data?.getStringExtra("url")) ?: return
+            val text=data?.getStringExtra("text")?.takeIf { it.length<=48000 } ?: return
+            val clip=JSONObject().put("id",id).put("url",url).put("text",text)
+            web?.evaluateJavascript("window.holonWebClip && holonWebClip("+JSONObject.quote(clip.toString())+")",null)
+            return
+        }
         if(requestCode!=postMedia)return
         val caption=pendingCaption ?: return
         pendingCaption=null

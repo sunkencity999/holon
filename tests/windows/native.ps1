@@ -48,7 +48,7 @@ $said = Invoke-Script $launcher @('help', 'doctor')
 Check 'holon help doctor says what the doctor checks' ($script:Exit -eq 0 -and $said -match '--quick' -and $said -match 'staged PRE') $said
 $same = Invoke-Script $launcher @('doctor', '--help')
 Check 'holon doctor --help is the same page' ($same -eq $said)
-foreach ($command in @('open', 'start', 'stop', 'restart', 'status', 'talk', 'resume', 'update', 'stage-pre', 'companion')) {
+foreach ($command in @('open', 'start', 'stop', 'restart', 'status', 'talk', 'resume', 'update', 'stage-pre', 'companion', 'web')) {
     $said = Invoke-Script $launcher @('help', $command)
     Check "holon help $command" ($script:Exit -eq 0 -and $said -match [regex]::Escape("holon"))
 }

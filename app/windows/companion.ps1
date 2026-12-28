@@ -1,4 +1,5 @@
 # Run Electron on Windows, not in WSLg. Keep native node_modules off the UNC share.
+param([switch]$Web, [int]$Port = 7750, [int]$PrePort = 7749)
 $ErrorActionPreference = 'Stop'
 $source = Join-Path (Split-Path $PSScriptRoot -Parent) 'companion'
 $dest = Join-Path $env:LOCALAPPDATA 'Holon\companion'
@@ -14,7 +15,13 @@ try {
         if ($LASTEXITCODE) { throw 'Companion setup needs Node.js and npm for Windows.' }
         Copy-Item 'package-lock.json' $stamp
     }
-    & '.\node_modules\electron\dist\electron.exe' .
+    if ($Web) {
+        $env:HOLON_WEB_PORT = "$Port"
+        $env:HOLON_PRE_PORT = "$PrePort"
+        & '.\node_modules\electron\dist\electron.exe' web-host.cjs
+    } else {
+        & '.\node_modules\electron\dist\electron.exe' .
+    }
     exit $LASTEXITCODE
 } finally {
     Pop-Location

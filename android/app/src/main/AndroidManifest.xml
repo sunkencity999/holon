@@ -102,6 +102,16 @@
                 <data android:scheme="holon" android:host="preview" />
             </intent-filter>
         </activity>
+        <activity android:name=".WebActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density" />
+        <activity-alias android:name=".HomeLauncher" android:targetActivity=".MainActivity"
+            android:exported="true" android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
         <activity android:name=".FieldActivity" android:exported="false" />
 
         <!-- The deck's hands: sees and operates the other apps, when the person has switched it on

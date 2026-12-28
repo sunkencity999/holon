@@ -79,7 +79,7 @@ if ($origins) { $env:PRE_ALLOWED_ORIGINS = $origins }
 
 # ---- help -------------------------------------------------------------------
 
-$HelpOrder = @('open', 'start', 'stop', 'restart', 'status', 'talk', 'doctor', 'resume', 'ears', 'mouth', 'update', 'stage-pre', 'companion', 'help')
+$HelpOrder = @('open', 'start', 'stop', 'restart', 'status', 'talk', 'doctor', 'resume', 'ears', 'mouth', 'update', 'stage-pre', 'companion', 'web', 'help')
 $Help = @{
     'open' = @('holon [--window | --tab | --kiosk | --fullscreen]',
         'Open the deck. Starts PRE, the ears and the dashboard first if they are down,',
@@ -194,6 +194,7 @@ $Help = @{
         '  -NoRestart     leave PRE stopped after the swap',
         '',
         'The copy that was replaced is kept beside it as pre.old.')
+    'web' = @('holon web', 'Open the deck with the isolated browser. Uses the optional Electron companion runtime.')
     'companion' = @('holon companion [--install | --remove]',
         'Start the companion: the floating panel for controlling one window and for',
         'the saved-chart routine. It is optional and not installed until this is',
@@ -231,6 +232,7 @@ function Show-Help {
     Write-Host '    holon --window         ... in a window rather than full-screen'
     Write-Host '    holon talk             talk to it in this terminal'
     Write-Host '    holon status           what is up, and which revisions are installed'
+    Write-Host '    holon web              open the deck with the isolated browser'
     Write-Host '    holon companion        the floating panel for window control'
     Write-Host ''
     Write-Host '  When something is off'
@@ -1165,6 +1167,14 @@ switch ($Command) {
         if (Test-InsidePre) { Stop-With 'staging restarts PRE, and this was started from inside a PRE turn. Run it from a terminal.' }
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $StagePre @Rest
         exit $LASTEXITCODE
+    }
+    'web' {
+        Start-Deck
+        $exe = Install-Companion
+        $env:HOLON_WEB_PORT = "$Port"
+        $env:HOLON_PRE_PORT = "$PrePort"
+        Push-Location $CompanionDir
+        try { & $exe web-host.cjs; exit $LASTEXITCODE } finally { Pop-Location }
     }
     'companion' {
         #   holon companion            start the panel

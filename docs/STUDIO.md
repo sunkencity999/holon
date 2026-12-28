@@ -2,6 +2,37 @@
 
 Open **Home** beside the composer. Choose **Style → Look → Hadal → Apply layout**. Write a sentence in the composer, tap **Catch a thought** and save it as a decision. Then use **Hold my place** to leave yourself one next step. When you return, **Resume** brings back the checkpoint. You decide when to send anything to the model.
 
+## Holon Web
+
+Choose **Home → Web** or press **⌘K** on Mac and **Ctrl+K** on Windows or Linux. A regular click on an HTTPS citation in Chat brings the address here for review. Opening the workspace, restoring tabs and reviewing a citation make no site or model request.
+
+### Open a page
+
+* **Read** opens a public page as text. Use the final HTTPS link without parameters, credentials or a fragment. The site sees anonymous requests for its robots policy and the page. The reader skips redirects, restricted network addresses, blocked paths, scripts, sign-ins and oversized responses. Select a passage to study it. Choose **Keep offline** to save a copy or **Save position** to mark your place.
+* **Open** uses a separate live site view. On macOS and Linux use `./holon web` from this checkout. The Mac app also offers **Open browser window** on the empty Web start page. On Windows use `holon web` in the native install or `./holon web` in WSL. The first launch installs the optional Electron companion packages with npm if needed. In an ordinary dashboard window **Outside** opens your usual browser.
+* On Android **Open** uses a separate WebView profile where supported. Older installations may open the device browser. The basic text-only dashboard does not include this workspace.
+* Use the address bar in the live view to navigate. **Copy to deck** brings a selection, or up to 48,000 characters of visible text, back for review. Check the excerpt for private details before keeping or sharing it. An ordinary site can show inaccurate or malicious text. No scripts, passwords or cookies are requested by the research model.
+* **Search DuckDuckGo** sends your terms to that service. Holon excludes query and fragment addresses from Web history. The browser or service can retain its own record. A live profile keeps site data across visits in the same workspace. Websites have no deck bridge, and webcam, microphone and location requests from live sites are denied. Complete sign-ins, submissions and purchases yourself. A download requires a desktop save dialog or an Android handoff to your browser.
+* **Private reader** uses temporary text tabs. Leaving Web discards them. It disables site sessions, saving, model requests and handoff. It does not hide traffic from sites or the network.
+
+### Work with the agent
+
+**Solo** keeps reading separate from model calls. **Together** lets you edit a selection and optionally compare it with a second loaded tab. **Save annotation** keeps one note locally. **Save to desk** opens an editable sheet. **Hand off** opens the existing portable note review. Only the reviewed title and text travel. Cookies, profiles, tab groups and permissions stay behind.
+
+**Ask about excerpts** sends the question, reviewed text and source labels to the configured model. Open **Tasks → Continue study** to edit the prior answer and ask a follow-up. The next question includes only the text shown for review.
+
+**Delegate** lists public tabs for one research task. Review the addresses and press **Approve research**. Holon can make two model requests, one to pick literal search terms and one to answer using up to 4,000 characters per readable page. The worker reads only those addresses with the anonymous reader. It cannot follow another link, submit a form, or use signed-in pages. The receipt lists which pages were read, matched or unavailable. Check citations against the originals.
+
+**Tasks** shows progress. **Take over** cancels further work and brings the approved addresses back to Web. **Stop task** cancels without changing views. Already sent requests cannot be recalled. A completion alert is opt-in for each research job. Android needs notification permission. Desktop alerts require notification permission and the original deck window and workspace to remain open.
+
+### Keep a workspace
+
+* Use **Group tab** and **Library** to return to a project. Tabs retain addresses and navigation history. Only one live site is active at a time. Save unfinished forms before switching. Live pages and model jobs never restart on their own.
+* **Bookmark** a page, then **Pin as web app** in Library to add it to **Launch**. **Watch** prepares a Heartbeat watch for your approval. **Follow feed** prepares an RSS or Atom address in Social. **Study** opens the local annotation and comparison tools.
+* **Launch** also opens deck tools, the media player, a local text file and, on supported native hosts, an app picker. The app picker requires a selection on this device. On Android choose **Android Home → Offer Holon** to make Holon available in the system Home picker. Switch back in Android settings. The Home option is disabled on installation.
+* Web uses the existing versioned workspace store. Each space holds up to 12 tabs with 10 navigation steps, 60 recent visits, 80 bookmarks, 40 annotations and three offline copies. All spaces share the existing 2 MiB workspace limit. A full or conflicting store rejects the write. Nothing is evicted from existing sheets, chat, memory or settings. **Clear visit history** only clears recent visits. Saved pages, back lists, site storage, existing chat links and task receipts are separate.
+* A background job can read up to four pages, one at a time, and has a two-minute limit. One job can run per engine. A stopped engine leaves an interrupted receipt. Web history, kept excerpts, annotations and research references may appear in workspace exports. Keep these backups private.
+
 ## Choose a look
 
 Your existing choice survives an update. Original **夜光 yakō** remains the default. **Settings** also lists all twelve looks. Switching the look keeps an unsent composer draft in the same window. Save sheet edits before changing it.
