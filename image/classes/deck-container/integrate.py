@@ -131,7 +131,7 @@ const deck = require('../holon-self.cjs');"""),
         ("tiers.resolveKeywords(sessionId, userMessage);", """tiers.resolveKeywords(sessionId, userMessage);
     if (senses.screenRequest(userMessage)) activeDomains.add('desktop');"""),
         # Route screen and camera requests like images. Explicit tier pins win.
-        ("const hasImages = !!(lastUserMsg", r"""const hasImages = senses.screenRequest(userMessage) || !!(signal?.holon?.camera &&
+        ("const hasImages = !!(lastUserMsg", r"""const hasImages = !!signal?.holon?.page?.picture || senses.screenRequest(userMessage) || !!(signal?.holon?.camera &&
     /\b(camera|webcam|look through (my|the) lens|what (can |do )?you see)\b/i.test(userMessage || '')) || !!(lastUserMsg"""),
         ("cachedTools = buildToolDefs({ activeDomains });", """cachedTools = [...buildToolDefs({ activeDomains }), senses.statusTool, deck.tool, require('../holon-heartbeat.cjs').tool];
       if (signal?.holon?.camera) cachedTools = [...cachedTools, require('../holon-jobs.cjs').cameraTool];
@@ -139,6 +139,8 @@ const deck = require('../holon-self.cjs');"""),
         ("if (turn === 1 && responseText) {", "if (turn === 1 && responseText && !signal?.holon?.present) {"),
         ("const lastAllowedTurn = turn === turnLimit - 1;", """const photo = signal?.holon?.camera?.take();
     if (photo) messages.push(photo);
+    const sharedPage = signal?.holon?.page?.frame();
+    if (sharedPage) messages.push(sharedPage);
     const lastAllowedTurn = turn === turnLimit - 1;"""),
         ("'request_tools', 'computer', 'browser', 'screenshot',", "'request_tools', 'computer', 'browser', 'screenshot', 'camera',"),
         ("case 'system_info': return systemTool.systemInfo();", """case 'deck_status': return senses.status(desktop, true, 2000);

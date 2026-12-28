@@ -783,7 +783,20 @@ function submit() {
     S.busy = true; S.activity = "thinking";
     const media = !!(window.holon.wantsMedia && window.holon.wantsMedia(text));
     tell("turn", {media});
-    ws.send(JSON.stringify(S.job ? { type:"holon_start", id:S.job, media, mode:S.mode, private:MOBILE && window.holon.privateGuide, preview:S.preview, camera:S.mode !== "guide" && cameraAvailable(), content:text } : { type: "message", content: text }));
+    const start = S.job ? { type:"holon_start", id:S.job, media, mode:S.mode, private:MOBILE && window.holon.privateGuide, preview:S.preview, camera:S.mode !== "guide" && cameraAvailable(), content:text } : { type: "message", content: text };
+    // Browsing together in Holon Web: the page beside the chat goes with the
+    // message, read once now. Without it the message goes as it is.
+    const look = S.job && window.holon.webPage ? window.holon.webPage() : null;
+    if (look) {
+      const link = ws, job = S.job;
+      look.then(web => {
+        if (link !== ws || link.readyState !== 1 || S.job !== job) return;
+        if (web) start.web = web;
+        link.send(JSON.stringify(start));
+        meta(web ? "· Chat was shown " + web.host + (web.image ? ", with a picture" : ", text only") :
+          "· the open page was not ready, so Chat did not see it", web ? undefined : "warn");
+      });
+    } else ws.send(JSON.stringify(start));
   }
   box.value = ""; if (MOBILE) tell("sent", {}); grow(); paint();
 }

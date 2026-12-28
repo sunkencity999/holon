@@ -3,13 +3,16 @@
 function webWorkspace(ui){
   "use strict";
   const {space,change,call,show,here,page,pane,btn,primary,row,field,checked,heading,label,
-    notice,panel,noteLine,stamp,cut,uid,capture,requestTask,api,allowed}=ui;
+    notice,panel,noteLine,stamp,cut,uid,capture,requestTask,api,allowed,fillDraft,toChat}=ui;
   const host=window.holonBrowser;
   const phone=MOBILE && HOLON.webWindow && WINDOW;
   const live=!!(host||phone);
   const fresh=()=>({version:1,profile:uid(),tabs:[],active:"",history:[],bookmarks:[],notes:[],copies:[]});
   const cache=new Map();
   let temporary=null, pending=null, clip=null, selected="", section="Browse", mode="Solo";
+  // Browsing together: the live page stays open beside Chat and goes with
+  // each message. The host owns the switch and tells this page its state.
+  let sharing=false, withPicture=true, sharePanel=null;
   const state=()=>temporary||space().web;
   const current=w=>w && w.tabs.find(t=>t.id===w.active);
   function address(value){
@@ -67,9 +70,15 @@ function webWorkspace(ui){
   }
   function leave(){
     if(temporary){cache.clear();temporary=null;}
-    clear();page.classList.remove("web-pad");
+    // A shared live page stays beside Chat: that is what sharing is for.
+    if(sharing&&pending){clip=null;selected="";section="Browse";mode="Together";}
+    else clear();
+    page.classList.remove("web-pad");
   }
-  function reset(){leave();cache.clear();}
+  function reset(){
+    if(sharing&&host)host.share(false);
+    sharing=false;leave();cache.clear();
+  }
   function repaint(item){show("Web",item);}
   function receive(value){
     if(!pending || !allowed() || temporary || pending.space!==(state()||{}).profile ||
@@ -82,6 +91,34 @@ function webWorkspace(ui){
     selected="";section="Browse";mode="Solo";repaint();
   }
   if(host)host.receive(receive);
+  if(host&&host.shared)host.shared(on=>{
+    sharing=on;
+    if(sharePanel&&sharePanel.isConnected)paintShare();
+  });
+  // Asked by the composer when a message is sent. Never rejects.
+  api.webPage=()=>{
+    if(!sharing||!host||!host.look||!pending||temporary)return null;
+    return Promise.race([host.look(withPicture),new Promise(done=>setTimeout(done,5000))]).then(seen=>{
+      if(!seen||typeof seen.url!=="string")return null;
+      try{seen.host=new URL(seen.url).hostname;}catch(e){return null;}
+      return seen;
+    },()=>null);
+  };
+  function paintShare(){
+    const box=sharePanel;box.textContent="";
+    box.append(heading(sharing?"Chat can see this page":"Browse together"),
+      noteLine(sharing?"Each message you send in Chat carries the page open on the right: its address, its text and what you have selected"+(withPicture?", with a picture of what is on screen.":".")+" Browse as usual. Holon cannot click or type in the page. Sharing ends when you close the site or stop it.":
+        "Let Chat see the page on the right while you browse. Each message you send then carries its address, its text and, if you like, a picture of what is on screen, to your configured model. That includes pages you are signed in to. Nothing is sent until you send a message."));
+    const pic=checked(box,"Include a picture of the page",withPicture);
+    pic.onchange=()=>{withPicture=pic.checked;paintShare();};
+    box.append(row(sharing?primary("Go to Chat",()=>toChat()):primary("Share this page with Chat",async()=>{
+      if(!pending)throw Error("Open a site first.");
+      if(!await host.share(true))throw Error("The page was not shared.");
+    }),sharing?btn("Stop sharing",()=>host.share(false)):btn("Copy text instead",()=>{mode="Solo";repaint();})));
+  }
+  function browse(){
+    sharePanel=el("div","web-share");page.append(sharePanel);paintShare();
+  }
   if(phone)window.holonWebClip=value=>{try{receive(JSON.parse(value));}catch(e){}};
   function outside(url){
     const a=el("a");a.href=address(url).href;a.rel="noreferrer noopener";a.target="_blank";a.click();
@@ -341,8 +378,8 @@ function webWorkspace(ui){
       });
       if(here(token)){selected="";section="Library";repaint();}
     }),btn("Save to desk",()=>capture(text(),"Web · "+cut(doc.url,90),"Document")),
-    btn("Hand off",handoff));
-    page.append(actions, noteLine("Annotations stay on this deck. Hand off opens a separate review before sending."));
+    btn("Hand off",handoff),btn("Discuss in Chat",()=>fillDraft(text())));
+    page.append(actions, noteLine("Annotations stay on this deck. Hand off opens a separate review before sending. Discuss in Chat puts the reviewed text in the composer for you to send."));
     if(study)goal.focus();
   }
   function delegate(w,token){
@@ -516,6 +553,7 @@ function webWorkspace(ui){
     }
     if(t&&item&&item.read){fetchPage(t,token);return;}
     const doc=clip||sourceView(t,w);
+    if(host&&host.share&&pending&&!clip&&(mode==="Together"||sharing)){mode="Together";browse();return;}
     if(!doc){
       const p=panel(address(t.url).hostname,t.url);
       p.append(row(primary("Read page",()=>fetchPage(t,token))));

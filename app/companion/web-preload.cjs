@@ -8,6 +8,10 @@ if(process.isMainFrame && location.protocol==='http:' && location.hostname==='12
     close:()=>ipcRenderer.send('web:close'),
     apps:()=>ipcRenderer.invoke('web:apps'),
     full:()=>ipcRenderer.send('web:full'),
-    receive:fn=>{ipcRenderer.on('web:clip',(_,value)=>fn(value));}
+    receive:fn=>{ipcRenderer.on('web:clip',(_,value)=>fn(value));},
+    // Browsing together. The main process decides whether a page is shared.
+    share:on=>ipcRenderer.invoke('web:share',on===true),
+    look:picture=>ipcRenderer.invoke('web:look',picture===true),
+    shared:fn=>{ipcRenderer.on('web:shared',(_,on)=>fn(on===true));}
   });
 }

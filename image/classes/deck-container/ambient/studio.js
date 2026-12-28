@@ -220,7 +220,7 @@
   const social=socialWorkspace({space,change,call,show,here,begin,page,btn,primary,row,field,choice,heading,label,
     notice,panel,noteLine,stamp,cut,uid,lastReply,capture,requestTask});
   const web=webWorkspace({space,change,call,show,here,page,pane,btn,primary,row,field,choice,checked,heading,label,
-    notice,panel,noteLine,stamp,cut,uid,capture,requestTask,api,clearButton,allowed:()=>allowed()});
+    notice,panel,noteLine,stamp,cut,uid,capture,requestTask,api,clearButton,fillDraft,toChat:()=>chat(),allowed:()=>allowed()});
   const front=frontPage({doc:()=>state,space,change,call,show,here,begin,page,btn,primary,row,heading,label,noteLine,panel,stamp,cut,
     choice,checked,field,uid,tile,notice,fillDraft,capture,lastReply,social,allowed:()=>allowed(),api});
   function releasePreview(){

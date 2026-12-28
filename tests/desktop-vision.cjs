@@ -196,6 +196,34 @@ server.listen(0,'127.0.0.1',async () => {
     assert.match(JSON.parse(requests[7].messages.at(-1).content).text,/holon ambient dashboard/);
     const history = JSON.stringify(getSessionMessages(session));
     assert(!history.includes(png) && !history.includes(preview));
+    // A page shared from Holon Web goes to the model with the turn, as text
+    // and a picture, and is not kept in the conversation.
+    {
+      const jpg = Buffer.from([255,216,255,1,2,3,4,255,217]).toString('base64');
+      const next = randomBytes(16).toString('hex'), talk = 'web:test-'+next, sent = [];
+      const second = new EventEmitter();
+      second.readyState = 1;
+      await new Promise((resolve,reject) => {
+        second.send = data => {
+          const event = JSON.parse(data);
+          sent.push(event);
+          if (event.type === 'error') reject(Error(event.message));
+          if (event.type === 'done') resolve();
+        };
+        attach(second,()=>talk,{appendMessage,cwd:root,
+          routeAndRespond:opts=>runWithProviderOverride({type:'openai',model:'fixture',
+            base_url:'http://127.0.0.1:'+server.address().port+'/v1'},()=>runToolLoop(opts))})(
+          {type:'holon_start',id:next,mode:'pre',content:'What does this page say?',
+            web:{url:'https://news.example/story',title:'A story',text:'The page text.',selection:'',image:jpg}});
+      });
+      const shown = requests.at(-1).messages.at(-1);
+      assert.equal(shown.role,'user');
+      assert.match(shown.content[0].text,/Address: https:\/\/news\.example\/story\nTitle: A story\nText of the page:\nThe page text\./);
+      assert.equal(shown.content[1].image_url.url,'data:image/jpeg;base64,'+jpg);
+      assert.equal(requests.at(-1).messages.filter(m=>m.role==='user').length,2);
+      const kept = JSON.stringify([getSessionMessages(talk),sent]);
+      assert(!kept.includes('news.example') && !kept.includes(jpg));
+    }
     // A bounded, structured review must not change chat or include tools.
     const curiosity=load('holon-curiosity.cjs');
     for (const model of ['acme/Qwen4-test','other-model']) {
@@ -216,7 +244,7 @@ server.listen(0,'127.0.0.1',async () => {
       assert.deepEqual(reading.response_format,model==='other-model'?undefined:load('holon-curiosity.json').format);
       assert.equal(chat.response_format,undefined);
     }
-    console.log('Holon identity, inspection, desktop tools, speech status, preview isolation and model image passed');
+    console.log('Holon identity, inspection, desktop tools, speech status, preview isolation, model image and shared page passed');
     finish();
   } catch (err) { finish(err); }
 });

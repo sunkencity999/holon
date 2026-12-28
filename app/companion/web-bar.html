@@ -7,9 +7,9 @@
 body{margin:0;padding:7px 10px;font:13px system-ui;background:var(--bg,#081920);color:var(--ink,#edfdfa)}
 form,div{display:flex;align-items:center;gap:5px;margin:0 0 5px}
 button,input{font:inherit;min-height:34px;padding:5px 9px;color:inherit;background:transparent;border:1px solid var(--accent,#39606a);border-radius:6px}
-button{cursor:pointer}button:hover,button:focus{outline:2px solid var(--accent,#7ff0db)}
+button{cursor:pointer;white-space:nowrap}button[aria-pressed=true]{background:var(--accent,#39606a);color:var(--bg,#081920)}button:hover,button:focus{outline:2px solid var(--accent,#7ff0db)}
 input,output{min-width:0;flex:1}input{font-size:14px;background:transparent}
 output{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--accent,#91efdb)}
 </style>
 <form><button type="button" id="back" aria-label="Back">←</button><button type="button" id="next" aria-label="Forward">→</button><button type="button" id="reload" aria-label="Reload">↻</button><input type="url" aria-label="Site address" autocomplete="off" spellcheck="false" required><button type="submit">Go</button></form>
-<div><output></output><button id="clip">Copy text to deck</button><button id="close">Close site</button></div>
+<div><output></output><button id="share" aria-pressed="false" title="Let Chat see this page with each message you send">Share with Chat</button><button id="clip">Copy text to deck</button><button id="close">Close site</button></div>

@@ -10,7 +10,7 @@ const base='http://127.0.0.1:'+port;
 const test=process.argv.includes('--web-smoke');
 app.setName('Holon Web');
 app.enableSandbox();
-let win,deck,bar,guest,grant,revision=0;
+let win,deck,bar,guest,grant,revision=0,shared=false;
 function view(partition,preload){
   const v=new WebContentsView({webPreferences:{partition,sandbox:true,contextIsolation:true,nodeIntegration:false,
     autoplayPolicy:"document-user-activation-required",webSecurity:true,webviewTag:false,allowRunningInsecureContent:false,disableDialogs:!preload,
@@ -34,9 +34,30 @@ function status(problem){
   const url=external(guest.webContents.getURL());
   bar.webContents.send('web:status',url||'',problem||(url?new URL(url).hostname:'Opening site…'));
 }
+// Browsing together: while this is on, the deck may ask for the text and a
+// picture of the open page, one read per chat message. Only the person turns
+// it on: in the bar, or in a native dialog the deck asked for. Closing the
+// site or opening another turns it off.
+function share(on){
+  shared=!!on&&!!guest;
+  for(const v of [bar,deck])if(v&&!v.webContents.isDestroyed())v.webContents.send('web:shared',shared);
+  if(guest)status(shared?'Chat sees this page with each message':undefined);
+}
+async function picture(wc){
+  const shot=await wc.capturePage();
+  const {width}=shot.getSize();
+  if(!width)return '';
+  const small=width>1280?shot.resize({width:1280,quality:'good'}):shot;
+  for(const quality of [72,45]){
+    const data=small.toJPEG(quality).toString('base64');
+    if(data.length<=1400000)return data;
+  }
+  return '';
+}
 function discard(){
   revision++;
   grant=null;
+  if(shared)share(false);
   if(!guest)return;
   const old=guest;
   guest=null;
@@ -138,10 +159,39 @@ ipcMain.handle('web:apps',async event=>{
 ipcMain.handle('web:open',(event,req)=>trusted(event)&&openSite(req));
 ipcMain.on('web:close',event=>{if(trusted(event))discard();});
 ipcMain.on('web:full',event=>{if(trusted(event))win.setFullScreen(!win.isFullScreen());});
+ipcMain.handle('web:share',async(event,on)=>{
+  if(!trusted(event)||!guest)return false;
+  if(on!==true){share(false);return false;}
+  if(shared)return true;
+  if(!test){
+    const open=guest;
+    const choice=(await dialog.showMessageBox(win,{type:'question',message:'Let Chat see the pages you browse here?',
+      detail:'With each message you send in Chat, Holon sends your configured model the address, the text and, if you choose, a picture of the page open here. That includes pages you are signed in to. Holon cannot click or type in the page. Sharing stops when you close the site or turn it off.',
+      buttons:['Cancel','Share with Chat'],defaultId:0,cancelId:0})).response;
+    if(choice!==1||guest!==open||!trusted(event))return false;
+  }
+  share(true);return true;
+});
+// One fixed read in an isolated world, as for Copy to deck, and one capture of
+// what is on screen. The address goes without its query string or fragment.
+ipcMain.handle('web:look',async(event,withPicture)=>{
+  if(!trusted(event)||!guest||!shared)return null;
+  const wc=guest.webContents,previous=revision,url=external(wc.getURL());
+  if(!url||wc.isLoadingMainFrame())return null;
+  try{
+    const data=await wc.executeJavaScriptInIsolatedWorld(101,[{code:
+      '({text:(document.body?document.body.innerText:"").slice(0,24000),selection:document.activeElement&&document.activeElement.matches("input,textarea,select")?"":window.getSelection().toString().trim().slice(0,6000),title:document.title.slice(0,120)})'}]);
+    const image=withPicture===true?await picture(wc).catch(()=>''):'';
+    if(previous!==revision||!shared||wc!==guest?.webContents||url!==wc.getURL())return null;
+    const u=new URL(url);
+    return {url:u.origin+u.pathname,title:data.title,text:data.text,selection:data.selection,image};
+  }catch{return null;}
+});
 ipcMain.on('web:command',async (event,action,text)=>{
   if(!allowedSender(event,bar)||!guest)return;
   const wc=guest.webContents, history=wc.navigationHistory;
   if(action==='ready')status();
+  if(action==='share')share(!shared);
   if(action==='close')discard();
   if(action==='back' && history.canGoBack())history.goBack();
   if(action==='next' && history.canGoForward())history.goForward();
@@ -217,9 +267,23 @@ async function smoke(){
   for(let i=0;i<50&&!await d.executeJavaScript('!!window.received');i++)
     await new Promise(resolve=>setTimeout(resolve,50));
   assert.deepEqual(await d.executeJavaScript('window.received'),{id:request.id,url:request.url,title:'',text:'fixture'});
+  assert.equal(await d.executeJavaScript('holonBrowser.look(true)'),null);
+  await d.executeJavaScript('holonBrowser.shared(on=>window.sharing=on)');
+  assert.equal(await d.executeJavaScript('holonBrowser.share(true)'),true);
+  const seen=await d.executeJavaScript('holonBrowser.look(false)');
+  assert.deepEqual(seen,{url:request.url,title:'',text:'fixture',selection:'',image:''});
+  await bar.webContents.executeJavaScript('document.querySelector("#share").click()');
+  for(let i=0;i<50&&await d.executeJavaScript('window.sharing!==false');i++)
+    await new Promise(resolve=>setTimeout(resolve,50));
+  assert.equal(await d.executeJavaScript('window.sharing'),false);
+  assert.equal(await d.executeJavaScript('holonBrowser.look(false)'),null);
+  assert.equal(await d.executeJavaScript('holonBrowser.share(true)'),true);
   await d.executeJavaScript('holonBrowser.close()');
   await new Promise(resolve=>setTimeout(resolve,100));
-  assert(!guest && wc.isDestroyed());console.log('Browser isolation, permissions, copy and close passed');win.close();
+  assert(!guest && wc.isDestroyed());
+  assert.equal(await d.executeJavaScript('window.sharing'),false);
+  assert.equal(await d.executeJavaScript('holonBrowser.look(false)'),null);
+  console.log('Browser isolation, permissions, copy, sharing and close passed');win.close();
 }
 app.whenReady().then(start).catch(e=>{
   console.error(test?e:e.message);
