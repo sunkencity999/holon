@@ -14,6 +14,8 @@ on:
     paths:
       - "android/**"
       - "image/classes/deck-container/ambient/**"
+      - "image/classes/deck-container/holon-models.json"
+      - "tests/browser/smart-pull.cjs"
       - "tests/test_android.py"
       - "tests/android/**"
       - "docs/android-review/**"

@@ -50,6 +50,12 @@ function handle(msg, session, send, api) {
     reply({error:'Select the conversation again.'}); return true;
   }
   try {
+    if(msg.action==='smartPull'){
+      const busy=()=>active.size>0 || !!api.chatBusy?.();
+      require('./holon-smart.cjs').request(msg,busy).then(smart=>reply({smart}),
+        ()=>reply({error:'Smart Pull could not check the local model service.'}));
+      return true;
+    }
     if(msg.action==='file'){
       require('./holon-drive.cjs').store(session).chunk(msg.id,msg.offset).then(file=>reply({file}),
         ()=>reply({error:'File unavailable in this conversation.'}));

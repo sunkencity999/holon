@@ -1,0 +1,86 @@
+[
+  {
+    "id": "granite-1b",
+    "name": "Granite 3.1 · 1B A400M",
+    "repo": "bartowski/granite-3.1-1b-a400m-instruct-GGUF",
+    "revision": "940d2e1f9f65330615c7c8e980e6c5ac73d3360c",
+    "file": "granite-3.1-1b-a400m-instruct-Q4_K_M.gguf",
+    "quant": "Q4_K_M",
+    "bytes": 821847360,
+    "sha256": "3a2ec1c2a78cb29d901e29bbf5162dcd03381e13803d2cbdcff838d4d08142eb",
+    "context": 4096,
+    "overheadMiB": 768
+  },
+  {
+    "id": "granite-3b",
+    "name": "Granite 3.1 · 3B A800M",
+    "repo": "bartowski/granite-3.1-3b-a800m-instruct-GGUF",
+    "revision": "be9a36f042806cb586bc65556c527079782b78e0",
+    "file": "granite-3.1-3b-a800m-instruct-Q4_K_M.gguf",
+    "quant": "Q4_K_M",
+    "bytes": 2016888384,
+    "sha256": "48e0edcd578fd4462f26127f04c651d0e650741110185297741089aea01a82b3",
+    "context": 4096,
+    "overheadMiB": 1100
+  },
+  {
+    "id": "granite-tiny",
+    "name": "Granite 4.0 H Tiny",
+    "repo": "ibm-granite/granite-4.0-h-tiny-GGUF",
+    "revision": "240a43d5efe7bdcfa4205b0019bb95e4cc6e5315",
+    "file": "granite-4.0-h-tiny-Q4_K_M.gguf",
+    "quant": "Q4_K_M",
+    "bytes": 4230976352,
+    "sha256": "5a38b08c441ae1adbafb1d2b8a7167e0d48734d83af68b268cefea1eec553dcd",
+    "context": 8192,
+    "overheadMiB": 1536
+  },
+  {
+    "id": "granite-tiny-q6",
+    "name": "Granite 4.0 H Tiny",
+    "repo": "ibm-granite/granite-4.0-h-tiny-GGUF",
+    "revision": "240a43d5efe7bdcfa4205b0019bb95e4cc6e5315",
+    "file": "granite-4.0-h-tiny-Q6_K.gguf",
+    "quant": "Q6_K",
+    "bytes": 5710939232,
+    "sha256": "08ba6d279731929c644683969324801dddd15cf1b2bd345e91311a4e5e988798",
+    "context": 12288,
+    "overheadMiB": 2304
+  },
+  {
+    "id": "qwen-30b",
+    "name": "Qwen3 30B A3B Instruct",
+    "repo": "unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF",
+    "revision": "eea7b2be5805a5f151f8847ede8e5f9a9284bf77",
+    "file": "Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf",
+    "quant": "Q4_K_M",
+    "bytes": 18556686752,
+    "sha256": "6c997b8af17debdfb01d890214400ccbab00db6acc0ba8da5de1cc906c4774d0",
+    "context": 16384,
+    "overheadMiB": 4096
+  },
+  {
+    "id": "qwen-35b",
+    "name": "Qwen3.5 35B A3B",
+    "repo": "unsloth/Qwen3.5-35B-A3B-GGUF",
+    "revision": "bc014a17be43adabd7066b7a86075ff935c6a4e2",
+    "file": "Qwen3.5-35B-A3B-Q4_K_M.gguf",
+    "quant": "Q4_K_M",
+    "bytes": 22016023168,
+    "sha256": "3b46d1066bc91cc2d613e3bc22ce691dd77e6f0d33c9060690d24ce6de494375",
+    "context": 16384,
+    "overheadMiB": 5120
+  },
+  {
+    "id": "qwen-35b-q6",
+    "name": "Qwen3.5 35B A3B",
+    "repo": "unsloth/Qwen3.5-35B-A3B-GGUF",
+    "revision": "bc014a17be43adabd7066b7a86075ff935c6a4e2",
+    "file": "Qwen3.5-35B-A3B-Q6_K.gguf",
+    "quant": "Q6_K",
+    "bytes": 28852861568,
+    "sha256": "56ddab06cc049b66fee8cff294c0b0e5e848f3381ed0da1a3a16a7bd80e8280a",
+    "context": 32768,
+    "overheadMiB": 8192
+  }
+]

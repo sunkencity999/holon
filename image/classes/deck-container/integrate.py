@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 # one per system; each machine runs the one that is its own.
 ADDED = ("holon-drive.cjs", "holon-jobs.cjs", "holon-studio.cjs", "holon-heartbeat.cjs", "holon-senses.cjs", "holon-self.cjs", "holon-gate.cjs", "holon-presence.cjs",
          "holon-presence.ps1", "holon-presence.jxa", "holon-presence.py",
-         "holon-body.cjs", "holon-public.cjs", "holon-curiosity.cjs", "holon-curiosity.json")
+         "holon-body.cjs", "holon-smart.cjs", "holon-models.json", "holon-public.cjs", "holon-curiosity.cjs", "holon-curiosity.json")
 
 # Snapshot only these source files. Never enumerate a checkout, installed
 # state, a user's home, generated configuration, or the app's working directory.
@@ -80,6 +80,16 @@ for (const o of ALLOWED_WS_ORIGINS) {"""),
          "type: 'session_history', messages: msg.displayLimit === 40 ? require('./holon-jobs.cjs').displayHistory(history) : history, sessionId")],
     # Stage the deck's identity only in the integrated copy. The PRE checkout
     # remains a general-purpose engine for other applications.
+    # A separate provider slot keeps every previous endpoint and secret
+    # intact. PRE and its settings UI see an OpenAI-compatible local server.
+    "src/connections.js": [
+        ("function getProvider() {\n  const store = _readProviderStore();",
+         "function getProvider() {\n  const store = getAllProviders();"),
+        ("function getAllProviders() {\n  return _readProviderStore();\n}", """function getAllProviders() {
+  const store = _readProviderStore();
+  if (store.active !== 'holon_local' || !store.holon_local) return store;
+  return {...store, active:'openai', openai:store.holon_local};
+}""")],
     "src/context.js": [
         ("Call the artifact tool directly with title, content, and type.",
          "Use artifact for requested HTML documents only. Deliver media directly in Chat."),

@@ -118,6 +118,12 @@ class Upgrade(unittest.TestCase):
 
 class Boot(unittest.TestCase):
     def test_upgrade_boot_leaves_provider_and_context_alone(self):
+        self.check_boot(preserve=True)
+
+    def test_smart_pull_survives_a_fresh_install_restart(self):
+        self.check_boot(preserve=False)
+
+    def check_boot(self, preserve):
         import importlib.util
         from unittest.mock import patch
         spec = importlib.util.spec_from_file_location("probe", ROOT / CLASS / "mind_probe.py")
@@ -126,7 +132,12 @@ class Boot(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             probe.BUILD_STAMP = root / "build.json"
-            probe.BUILD_STAMP.write_text('{"preserve_config":true}')
+            probe.BUILD_STAMP.write_text(json.dumps({"preserve_config": preserve}))
+            local = "http://host.docker.internal:11434/v1"
+            if not preserve:
+                (root / "connections.json").write_text(json.dumps({"_provider": {
+                    "active": "holon_local", "holon_local": {"base_url": local, "model": "tested"}
+                }}))
             probe.CONTEXT_FILE = root / "context"
             probe.CONTEXT_FILE.write_text("7777")
             probe.IDENTITY = str(root / "identity")
@@ -138,6 +149,9 @@ class Boot(unittest.TestCase):
                  patch.object(probe.urllib.request, "urlopen", side_effect=AssertionError("provider rewired")):
                 self.assertEqual(probe.probe(), 0)
                 self.assertEqual(probe.wire(), 0)
+                if not preserve:
+                    self.assertEqual(probe.measure.call_args.args[:2], (local, "tested"))
+                    self.assertEqual(probe.read_json(probe.IDENTITY)["mind"]["engine"], "Ollama")
             self.assertEqual(probe.CONTEXT_FILE.read_text(), "7777")
             self.assertFalse(probe.ROUTER_FILE.exists())
 

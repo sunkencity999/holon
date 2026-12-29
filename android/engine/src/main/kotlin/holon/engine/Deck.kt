@@ -32,6 +32,7 @@ import java.security.SecureRandom
 // the key the app made for this launch and gave to its own window alone.
 
 class Deck(private val engine: Engine) : Site {
+    private val smartPull = SmartPull(engine)
     private val platform get() = engine.platform
     private val studio = Studio(platform.dataDir)
     private val peer by lazy { PairedDeck(platform) }
@@ -425,13 +426,17 @@ class Deck(private val engine: Engine) : Site {
                 return reply(200,json("reply" to answer.text.take(3000),"ms" to ((maxOf(start,first)-start)/1000000)))
             }
             "POST /api/permission" -> platform.askPermission(body(req)["name"].str() ?: throw Refused("which permission?"))
+            "POST /api/smart-pull" -> return reply(200, smartPull.request(body(req)))
             "POST /api/local" -> {
                 val local = platform.localMind() ?: throw Refused("this machine cannot run a model itself")
                 val o = body(req)
                 when (o["do"].str()) {
                     "download" -> local.download(o["url"].str()?.trim()?.takeIf { it.startsWith("https://") } ?: throw Refused("a model is fetched from an https address"))
                     "cancel" -> local.cancelDownload()
-                    "choose" -> if (!local.choose(o["name"].str() ?: "")) throw Refused("no such model on this device")
+                    "choose" -> {
+                        if (!local.choose(o["name"].str() ?: "")) throw Refused("no such model on this device")
+                        engine.config.clearSmartPull()
+                    }
                     "remove" -> if (!local.remove(o["name"].str() ?: "")) throw Refused("no such model on this device")
                     "stop" -> local.stop()
                     "start" -> local.ensure(engine.config.mind.context)

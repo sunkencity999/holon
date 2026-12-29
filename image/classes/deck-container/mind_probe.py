@@ -179,8 +179,25 @@ def measure(url, wanted, wait):
     return mind
 
 
+def smart_target():
+    """A tested Settings choice takes precedence over first-install defaults."""
+    store = read_json(os.path.join(PRE_DIR, "connections.json")).get("_provider")
+    if not isinstance(store, dict) or store.get("active") != "holon_local":
+        return None
+    local = store.get("holon_local")
+    if not isinstance(local, dict):
+        return None
+    url = local.get("base_url")
+    if url not in (f"http://{host}:{port}/v1" for host in ("127.0.0.1", "host.docker.internal")
+                   for port in (1234, 11434)):
+        return None
+    return url, local.get("model") or ""
+
+
 def probe():
-    url = os.environ.get("MIND_URL", "").strip().rstrip("/")
+    smart = smart_target()
+    url, wanted = smart or (os.environ.get("MIND_URL", "").strip().rstrip("/"),
+                            os.environ.get("MODEL_NAME", "").strip())
     identity = {"deck": read_json(BUILD_STAMP) or {"class": "deck-container"}, "body": body(),
                 "checked_at": now()}
     if not url:
@@ -188,8 +205,11 @@ def probe():
         write_identity(identity)
         return 0
     wait = float(os.environ.get("MIND_WAIT", "20"))
-    mind = measure(url, os.environ.get("MODEL_NAME", "").strip(), wait)
-    preserve = identity["deck"].get("preserve_config")
+    mind = measure(url, wanted, wait)
+    if smart:
+        mind["engine"] = "LM Studio" if url.endswith(":1234/v1") else "Ollama"
+        mind["wired"] = True
+    preserve = bool(smart) or identity["deck"].get("preserve_config")
     if not preserve:
         mind["router"] = settle_router()
     identity["mind"] = mind
@@ -222,7 +242,7 @@ def probe():
 
 
 def wire():
-    if read_json(BUILD_STAMP).get("preserve_config"):
+    if smart_target() or read_json(BUILD_STAMP).get("preserve_config"):
         print("[holon] keeping the existing PRE provider")
         return 0
     identity = read_json(IDENTITY)

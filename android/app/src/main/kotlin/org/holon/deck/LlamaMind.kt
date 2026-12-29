@@ -11,6 +11,7 @@ import holon.engine.HttpError
 import holon.engine.LocalMind
 import holon.engine.Refused
 import holon.engine.Skip
+import holon.engine.SmartModel
 import holon.engine.json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -71,14 +72,16 @@ class LlamaMind(private val app: Application) : LocalMind {
 
     private fun models(): List<File> = (dir.listFiles { f -> f.isFile && f.name.endsWith(".gguf") } ?: emptyArray()).sortedBy { it.name.lowercase() }
 
-    /** The model in use: the one chosen, or the only one there is. */
+    /** Never make a newly downloaded Smart Pull candidate the implicit choice. */
     private fun chosen(): String {
         val all = models()
         val said = Files.readText(note)?.trim().orEmpty()
-        return all.firstOrNull { it.name == said }?.name ?: all.firstOrNull()?.name ?: ""
+        return all.firstOrNull { it.name == said }?.name
+            ?: all.firstOrNull { f -> SmartModel.catalog.none { it.file == f.name } }?.name.orEmpty()
     }
 
-    private fun ram(): Long = ActivityManager.MemoryInfo().also { (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it) }.totalMem
+    private fun memory() = ActivityManager.MemoryInfo().also { (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it) }
+    private fun ram(): Long = memory().totalMem
 
     override fun status(): JsonObject = json(
         "available" to true,
@@ -91,6 +94,8 @@ class LlamaMind(private val app: Application) : LocalMind {
         "metered" to (app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered,
         "suggested" to suggested(),
         "memory" to gb(ram()),
+        "capacity" to memory().let { json("ram" to it.totalMem, "available" to (if (it.lowMemory) 0L else it.availMem),
+            "disk" to dir.usableSpace) },
     )
 
     // ── running it ──
@@ -194,10 +199,35 @@ class LlamaMind(private val app: Application) : LocalMind {
 
     // ── the models on this device ──
 
+    override fun testCandidate(model: SmartModel, verify: (String) -> Unit) {
+        synchronized(starting) {
+            val candidate = File(dir, model.file)
+            if (fetching() || !candidate.isFile || candidate.length() != model.bytes ||
+                holon.engine.Recovery.digest(candidate.inputStream()) != model.digest)
+                throw Refused("The downloaded model could not be verified.")
+            if (memory().lowMemory) throw Refused("Memory is low. Close other apps first.")
+            if (android.os.Build.VERSION.SDK_INT >= 29 &&
+                (app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_SEVERE)
+                throw Refused("Let the device cool before testing a model.")
+            // Only one model fits in this runner. Leave the old choice on
+            // disk until the candidate answers. On failure it can start again.
+            stop()
+            try { verify(start(candidate, model.context)) }
+            catch (e: Exception) { stop(); throw e }
+        }
+    }
+
     override fun choose(name: String): Boolean {
         if (models().none { it.name == name }) return false
         Files.writeText(note, name)
         if (running.isNotEmpty() && running != name) stop()
+        return true
+    }
+
+    override fun restoreChoice(name: String): Boolean {
+        if (name.isNotEmpty()) return choose(name)
+        Files.writeText(note, "")
+        stop()
         return true
     }
 
@@ -211,13 +241,15 @@ class LlamaMind(private val app: Application) : LocalMind {
         val name = nameIn(url) ?: throw Refused("a model file's address ends in .gguf")
         synchronized(this) {
             if (fetch?.active == true) throw Refused("a model is already being fetched")
+            val smart = SmartModel.catalog.find { it.url == url }
+            if (smart != null && File(dir, name).exists()) throw Refused("That model file already exists.")
             if (url !in DIGESTS && File(dir,name).exists())
                 throw Refused("An unverified download cannot replace an installed model. Choose another filename.")
-            val need=OFFERS.firstOrNull { it.url == url }?.bytes
+            val need=smart?.bytes ?: OFFERS.firstOrNull { it.url == url }?.bytes
             if (need!=null && need-File(dir,"$name.part").length()+300000000 > dir.usableSpace)
                 throw Refused("Free more storage before downloading this model.")
             // What an earlier fetch of another file left unfinished is not kept for ever.
-            dir.listFiles { f -> f.name.endsWith(".part") && f.name != "$name.part" }?.forEach { it.delete() }
+            if (smart == null) dir.listFiles { f -> f.name.endsWith(".part") && f.name != "$name.part" }?.forEach { it.delete() }
             fetch = Fetch(url, name).also { it.begin() }
         }
     }
@@ -301,6 +333,11 @@ class LlamaMind(private val app: Application) : LocalMind {
             total = if (coming > 0) have + coming else 0
             val free = dir.usableSpace
             if (coming > 0 && coming + 300_000_000L > free) throw Refused("this needs ${gb(coming)} of storage and ${gb(free)} is free")
+            val expected = SmartModel.catalog.find { it.url == url }?.bytes
+            if (expected != null && total > 0 && total != expected) {
+                part.delete()
+                throw Refused("The file size differs from the catalog. Check again.")
+            }
             FileOutputStream(part, have > 0).use { out ->
                 c.inputStream.use { input ->
                     val buf = ByteArray(1 shl 16)
@@ -308,6 +345,10 @@ class LlamaMind(private val app: Application) : LocalMind {
                     while (!stopped) {
                         val n = input.read(buf)
                         if (n < 0) break
+                        if (expected != null && count + n > expected) {
+                            part.delete()
+                            throw Refused("The model exceeded its expected size.")
+                        }
                         out.write(buf, 0, n)
                         count += n
                         done = count
@@ -328,16 +369,20 @@ class LlamaMind(private val app: Application) : LocalMind {
                 throw Refused("what is at that address is not a GGUF model file")
             }
             val file = File(dir, name)
-            val trusted = DIGESTS[url]
+            val smart = SmartModel.catalog.find { it.url == url }
+            val trusted = smart?.digest ?: DIGESTS[url]
             if (trusted != null && holon.engine.Recovery.digest(part.inputStream()) != trusted) {
                 part.delete()
                 throw Refused("Model checksum mismatch. The existing model is unchanged.")
             }
             if (stopped) return
+            if (smart != null && file.exists()) throw Refused("The existing model was kept.")
+            val prior = chosen()
             if (running == name) stop()
             if (!part.renameTo(file)) throw Refused("the model could not be put in place")
             done = file.length(); total = file.length()
-            if (Files.readText(note).isNullOrBlank()) Files.writeText(note, name)
+            if (Files.readText(note).isNullOrBlank() && (smart == null || prior.isNotBlank()))
+                Files.writeText(note, if (smart == null) name else prior)
         }
     }
 

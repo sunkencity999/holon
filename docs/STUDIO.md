@@ -63,6 +63,19 @@ Existing settings, memories and conversations use their original stores. Install
 * Web uses the existing versioned workspace store. Each space holds up to 12 tabs with 10 navigation steps, 60 recent visits, 80 bookmarks, 40 annotations and three offline copies. All spaces share the existing 2 MiB workspace limit. A full or conflicting store rejects the write. Nothing is evicted from existing sheets, chat, memory or settings. **Clear visit history** only clears recent visits. Saved pages, back lists, site storage, existing chat links and task receipts are separate.
 * A background job can read up to four pages, one at a time, and has a two-minute limit. One job can run per engine. A stopped engine leaves an interrupted receipt. Web history, kept excerpts, annotations and research references may appear in workspace exports. Keep these backups private.
 
+## Smart Pull
+
+Open **Settings → Smart Pull** or **Home → More → Smart Pull** while Chat is idle. Opening the panel checks the device and its local model service. It uses a bundled catalog of seven mixture-of-experts (MoE) builds from Hugging Face. It does not search the Hub, send your chats, or fetch weights during the check.
+
+1. Review the recommended build, or select another that fits. Holon counts the **whole** quantized file, even though only some experts run for each token. It adds a memory allowance for the context window and model runtime, reserves space for the OS, and checks free storage and currently available memory. Close other apps and press **Check again** if necessary.
+2. Press **Download** to fetch the chosen build. You can close the panel and keep using your current provider. Reopen Smart Pull to check progress.
+3. Press **Test & switch** to load the candidate and ask it for a single fixed reply, without chat history or tools. Holon saves the new connection only after the check succeeds. This checks basic inference. It cannot establish whether a model handles your tools, images or long tasks well.
+4. **Restore previous model** returns to the connection you had before Smart Pull. It leaves downloaded files in place. Manually reconfiguring the provider can replace this restore point.
+
+**macOS, Windows and Linux** use the host's memory and home volume. Container installs need the connected Holon desktop helper. Start a local [LM Studio server](https://lmstudio.ai/docs/developer/rest/download) on port 1234 or [Ollama](https://huggingface.co/docs/hub/ollama) on 11434. The service must be reachable by the deck without a token. Smart Pull tries LM Studio first and never forwards your existing provider credentials. The local service manages its own download, model directory and verification. A different model volume, GPU memory, offloading and runtime context limits can affect actual fit. The context shown is a target. Ollama uses its configured context.
+
+**Android** needs the full ARM64 app and Android 9 or newer. The app downloads a pinned GGUF revision, verifies its SHA-256 checksum, and checks the file again before the trial. On metered networks the download button names the network and transfer size. A cancelled transfer can resume. The phone runs one model at a time, so testing may unload a previous on-device model. If the test fails, the previous selection stays saved and can reload on the next turn.
+
 ## Choose a look
 
 Your existing choice survives an update. Original **夜光 yakō** remains the default. **Settings** also lists all twelve looks. Switching the look keeps an unsent composer draft in the same window. Save sheet edits before changing it.

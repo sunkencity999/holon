@@ -130,6 +130,14 @@ interface LocalMind {
     fun cancelDownload()
     fun remove(name: String): Boolean
     fun choose(name: String): Boolean
+
+    /** The prior local selection may have been empty. */
+    fun restoreChoice(name: String): Boolean = choose(name)
+
+    /** Check a catalog file without changing the saved selection. */
+    fun testCandidate(model: SmartModel, verify: (String) -> Unit) {
+        throw Refused("This build cannot test an on-device model.")
+    }
 }
 
 /** Something was asked for that will not be done; the message is for the person. */

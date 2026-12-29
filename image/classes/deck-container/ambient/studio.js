@@ -206,7 +206,7 @@
       const request=uid(),session=talkingIn;
       // A shelf page or RSS source can need two independent 6.5 s reads
       // (robots policy and content). Keep the short deadline for local work.
-      const wait=action==="pilotPlan"?65000:action==="page"||action==="feed"?16000:9000;
+      const wait=action==="smartPull"?(values.op==="switch"?330000:18000):action==="pilotPlan"?65000:action==="page"||action==="feed"?16000:9000;
       const timer=setTimeout(()=>{requests.delete(request);reject(Error("No receipt. Refresh before retrying."));},wait);
       requests.set(request,m=>{
         clearTimeout(timer);requests.delete(request);
@@ -1039,10 +1039,115 @@
   setInterval(ping,60000);
   document.addEventListener("visibilitychange",ping);
 
+  // Settings only. No scans or downloads during normal chat or startup.
+  const picker=el("dialog","smart-pull");
+  picker.setAttribute("aria-label","Smart Pull");
+  const pickTitle=el("strong","","Smart Pull"),dismiss=btn("Close",()=>picker.close());
+  const pickHead=el("div","smart-head"),pickBody=el("div","smart-body");
+  pickHead.append(pickTitle,dismiss);picker.append(pickHead,pickBody);body.append(picker);
+  const gib=n=>(n/1073741824).toFixed(1)+" GiB";
+  const gb=n=>(n/1e9).toFixed(2)+" GB";
+  const smartNote=t=>el("p","smart-note",t);
+  let pickSeq=0,pickTimer,preferred="";
+  function openPicker(){
+    if(privateMode()||S.busy||active()||S.self)return failure(Error("Finish active tasks and return to regular Chat first."));
+    if(!picker.open)picker.showModal();
+    smart("scan");
+  }
+  $("model-pull").onclick=openPicker;
+  picker.addEventListener("close",()=>{clearTimeout(pickTimer);pickSeq++;});
+  api.closers.unshift(()=>{if(!picker.open)return false;picker.close();return true;});
+  async function smart(op,values,notice){
+    clearTimeout(pickTimer);
+    const n=++pickSeq;
+    const line=el("p","smart-status");
+    line.setAttribute("role","status");
+    line.textContent=op==="switch"?"Testing a local reply… The current connection stays selected until the test passes.":
+      op==="scan"?"Checking memory, storage and model service…":"Contacting the local model service…";
+    if(!pickBody.querySelector("progress")||op!=="scan"){pickBody.textContent="";pickBody.append(line);}
+    const retry=()=>smart("scan");
+    try{
+      if(privateMode()||S.self||S.busy||active())throw Error("Check models again when the deck is idle.");
+      const input=Object.assign({op},values||{});
+      const d=MOBILE?await apiJSON("/api/smart-pull","POST",input):(await call("smartPull",input)).smart;
+      if(op==="switch"||op==="restore")identify();
+      if(n!==pickSeq||!picker.open)return;
+      pickBody.textContent="";pickBody.append(line);
+      if(d.active){
+        line.textContent="Downloading · "+d.name;
+        const progress=el("progress");
+        progress.setAttribute("aria-label","Model download");
+        if(d.done>0&&d.total>0){progress.max=d.total;progress.value=d.done;}
+        const size=d.done>0?gb(d.done)+(d.total?" of "+gb(d.total):""):d.total?gb(d.total)+" total":"Starting transfer";
+        pickBody.append(progress,smartNote(size+" · You can close this panel."));
+        if(MOBILE)pickBody.append(btn("Cancel download",()=>smart("cancel")));
+        pickTimer=setTimeout(retry,2500);
+        return;
+      }
+      const restore=()=>btn("Restore previous model",()=>smart("restore"));
+      if(d.error&&!d.host){
+        line.textContent=d.error;
+        pickBody.append(btn("Check again",retry));
+        if(d.selected)pickBody.append(restore());
+        return;
+      }
+      if(op!=="scan")return smart("scan",{},d.message);
+      const h=d.host,options=d.choices||[];
+      line.textContent=notice||d.error||d.message||"";
+      const location=d.runtime||"This computer";
+      pickBody.append(el("div","smart-label",location+" · "+gib(h.ram)+" RAM"),
+        smartNote(gib(h.available)+" estimated available · "+gib(h.disk)+" storage free"));
+      if(!d.runtime)pickBody.append(smartNote("Start a local LM Studio server on port 1234 or Ollama on 11434, then check again. Remote connections stay separate."));
+      if(!options.length)pickBody.append(smartNote("No catalog MoE fits right now. Close other apps or free storage and check again."));
+      else {
+        const select=el("select"),card=el("div","smart-model");
+        select.setAttribute("aria-label","Model and quantization");
+        options.forEach(m=>{
+          const option=el("option","",m.name+" · "+m.quant+(m.installed?" · Installed":""));
+          option.value=m.id;select.append(option);
+        });
+        if(options.some(m=>m.id===preferred))select.value=preferred;
+        const paint=()=>{
+          const m=options.find(x=>x.id===select.value);
+          card.textContent="";
+          if(m.id===options[0].id)card.append(el("div","smart-label","Recommended for this device"));
+          card.append(el("strong","",m.name),smartNote("MoE · "+m.quant+" · "+m.context.toLocaleString()+" tokens"),
+            smartNote("Hugging Face · "+m.repo));
+          const meter=el("div","smart-meter");
+          const weights=el("i"),room=el("i");
+          weights.style.width=(100*m.bytes/h.available)+"%";
+          room.style.width=(100*(m.need-m.bytes)/h.available)+"%";
+          meter.append(weights,room);
+          card.append(meter,smartNote(gib(m.need)+" estimated for all weights, context and runtime. Actual usage can vary."));
+          if(!d.runtime)return;
+          const selected=d.selected===m.id,metered=d.metered&&!m.installed;
+          if(selected){card.append(smartNote("Current model"));return;}
+          const next=m.installed?"switch":"pull";
+          const run=()=>{
+            preferred=m.id;
+            smart(next,{runtime:d.runtime,id:m.id,metered:!!metered});
+          };
+          card.append(smartNote(m.installed?"Send a short readiness check without your chat. Switch only if the model answers correctly.":
+            (metered?"Metered connection. ":"")+"The download keeps your current connection. Test and switch separately."));
+          card.append(primary(m.installed?"Test & switch":(metered?"Download on metered network · ":"Download · ")+gb(m.bytes),run));
+        };
+        select.onchange=paint;paint();pickBody.append(select,card);
+      }
+      const actions=el("div","smart-head");
+      actions.append(btn("Check again",retry));
+      if(d.selected)actions.append(restore());
+      pickBody.append(actions);
+    }catch(e){
+      if(n!==pickSeq||!picker.open)return;
+      line.textContent=e.message||"Could not check this device.";
+      pickBody.textContent="";pickBody.append(line,btn("Check again",retry));
+    }
+  }
+
   function more(){
     begin("Workspace tools","Local to this deck. The PRE or Android engine owns conversation history and memory.");
     page.append(row(primary("Spaces",goTo("Spaces")),pulseButton(),btn("Social",goTo("Social")),btn("Hold my place",goTo("Mark")),btn("Catch this",()=>capture(box.value,"Composer")),
-      btn("What changed?",goTo("Briefing")),btn("Hand off",goTo("Transfer")),btn("Talk and theme settings",()=>{chat();$("talkset").click();})));
+      btn("What changed?",goTo("Briefing")),btn("Hand off",goTo("Transfer")),btn("Talk and theme settings",()=>{chat();$("talkset").click();}),btn("Smart Pull",openPicker)));
     const mind=(api.identity||{}).live || (api.identity||{}).mind || {};
     page.append(heading("Current deck"),noteLine((MOBILE?"Android":"Desktop")+" · "+(mind.model || S.mind || "model unknown")+" · "+(S.mode || "current")+" · "+look),
       noteLine("Ctrl/⌘ + Shift + J captures the composer while this window is active. No text is sent."));

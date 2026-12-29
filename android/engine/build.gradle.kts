@@ -31,6 +31,7 @@ dependencies {
 // The page is the deck's own: one copy, in the deck class, carried from there.
 val deckPage = rootProject.layout.projectDirectory.dir("../image/classes/deck-container/ambient")
 tasks.processResources {
+    from(deckPage.file("../holon-models.json")) { into("holon/page") }
     from(deckPage.file("../holon-curiosity.json")) { into("holon/page") }
     from(rootProject.layout.projectDirectory.file("../app/companion/pilot-dom.js")) { into("holon/page") }
     from(deckPage) {

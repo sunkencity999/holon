@@ -19,7 +19,19 @@ class Config(dir: File) {
 
     var mind: MindConfig
         get() = MindConfig.from(raw()["mind"].obj())
-        set(value) = put("mind", value.toJson())
+        @Synchronized set(value) {
+            Files.writeText(file, raw().with("mind" to value.toJson(), "smartPull" to Skip).pretty() + "\n")
+        }
+
+    @Synchronized fun clearSmartPull() {
+        if ("smartPull" in raw()) put("smartPull", Skip)
+    }
+
+    @Synchronized fun useTested(value: MindConfig, id: String, previousFile: String) {
+        val saved = raw()
+        val prior = saved["smartPull"].obj() ?: json("prior" to mind.toJson(), "file" to previousFile)
+        Files.writeText(file, saved.with("mind" to value.toJson(), "smartPull" to prior.with("id" to id)).pretty() + "\n")
+    }
 
     /** Speech to text by address: {url, model, name}. Empty url: the device's own ears, if it has them. */
     var ears: JsonObject

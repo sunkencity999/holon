@@ -23,7 +23,7 @@ On the full dashboard, open **Home → Style** to try Hadal, Riso or Relay. The 
 
 ## Put it on a device
 
-Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.9.1/holon-deck-1.9.1.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.9.1/holon-deck-1.9.1-lite.apk) for other processors. The [Android 1.9.1 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.9.1) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
+Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.10.0/holon-deck-1.10.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.10.0/holon-deck-1.10.0-lite.apk) for other processors. The [Android 1.10.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.10.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
 
 To install the download or a build of your own, choose either method below.
 
@@ -281,7 +281,10 @@ under 12,000 tokens only a core set is offered, so that there is room left to ta
   there is no network.
 - Its server asks for a key that the app makes anew at each start and never shows:
   another app on the device cannot use the model.
-- Fetching over mobile data asks twice.
+- For a device-sized MoE recommendation, use [Settings → Smart Pull](../docs/STUDIO.md#smart-pull).
+  Download and **Test & switch** are separate choices. Smart Pull shows the
+  download size on its metered network button. The manual fetch in Connections
+  asks twice over mobile data.
 
 ## Screens
 

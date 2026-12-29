@@ -328,6 +328,19 @@ server.listen(0,'127.0.0.1',async () => {
       assert.match(saved.at(-1).content,/Step limit reached/);
       assert(!saved.at(-1).content.includes('<tool_call>'));
     }
+    // Exercise the real PRE provider resolver without contacting a runtime.
+    {
+      const original=load('src/connections').getProvider();
+      const slot=load('holon-smart.cjs').store(connections);
+      slot.update(slot.current(),{model:'candidate',base_url:'http://127.0.0.1:'+server.address().port+'/v1',catalog_id:'granite-tiny',context_window:8192});
+      const live=load('src/connections').getProvider();
+      assert.equal(live.type,'openai');
+      assert.equal(live.model,'candidate');
+      assert.equal(live.api_key,'');
+      assert.equal(live.context_window,8192);
+      slot.update(slot.current(),null);
+      assert.deepEqual(load('src/connections').getProvider(),original);
+    }
     console.log('Holon identity, inspection, desktop tools, speech status, preview isolation, model image and shared page passed');
     finish();
   } catch (err) { finish(err); }
