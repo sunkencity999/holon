@@ -227,7 +227,10 @@
     });
   }
   const here=token=>token===seq&&!ui.hidden&&!privateMode();
-  const skills=learnedSkills({space,doc:()=>state,change,show,here,page,pane,begin,btn,primary,row,field,choice,
+  const learning=evolution({space,doc:()=>state,change,show,here,page,begin,btn,primary,row,field,choice,panel,
+    heading,noteLine,stamp,uid,notice,call,api,fillDraft});
+  api.strategy=learning.strategy;
+  const skills=learnedSkills({learning,space,doc:()=>state,change,show,here,page,pane,begin,btn,primary,row,field,choice,
     heading,noteLine,panel,stamp,cut,uid,notice,call,api,fillDraft,toChat:()=>chat(),load,apiJSON});
   const social=socialWorkspace({space,change,call,show,here,begin,page,btn,primary,row,field,choice,heading,label,
     notice,panel,noteLine,stamp,cut,uid,lastReply,capture,requestTask});
@@ -289,6 +292,8 @@
     if(next==="Web")web.render(token,item);
     if(next==="More")more();
     if(next==="Skills")skills.render(token,item);
+    if(next==="Reflection"&&!S.self)learning.render(token);
+    if(next==="SkillFile"&&!S.self)skills.portable(item);
     if(next==="Welcome")front.welcome(token);
     if(next==="Shelf")front.shelf(token,item);
     if(next==="Heartbeat")heartbeat(token);
@@ -297,6 +302,8 @@
     if(next==="Desk")surface();
     if(next==="Edit")edit(item);
     if(next==="Tasks")tasks(token);
+    if(next==="Changes"&&!S.self)reviews(token);
+    if(next==="Split"&&!S.self)split(token);
     if(next==="Recall")recall(token);
     if(next==="Style")style();
     if(next==="Transfer")transfer(item);
@@ -349,6 +356,7 @@
     const focus=top ? cut(top.text,215) : (tips[look] || "Keep a note or a checkpoint here. Your conversation stays in Chat.");
     const hdr=checkpoint?"Where you left off":recent?"Last edit · "+recent.kind:"Your workspace";
     copy.append(label(hdr),el("h2","",name()),el("p","",focus));
+    learning.badge(copy);
     if(top)copy.append(el("time","",stamp(top.at)));
     const continueWith=checkpoint ? primary("Resume →",goTo("Mark")) :
       recent?primary("Open "+recent.kind.toLowerCase()+" →",()=>show("Focus",recent)):primary("Catch a thought",()=>capture(box.value,"Composer"));
@@ -468,6 +476,15 @@
     page.append(help);kind.onchange=()=>{help.hidden=kind.value!=="Checklist";};kind.onchange();
     const text=field(page,"Contents",draft.text,8,64000);text.id="studioText";text.className="studio-editor";
     const pin=checked(page,"Pin on Home",pending?pending.pin:existing?existing.pin:true);pin.id="studioPin";
+    if(existing){
+      const preview=el("details","studio-card");
+      preview.append(el("summary","","Preview changes"));
+      const update=()=>{if(preview.open){
+        const last=preview.querySelector("pre");if(last)last.remove();
+        preview.append(holonDiff(existing.text,text.value));
+      }};
+      preview.ontoggle=update;text.addEventListener("input",update);page.append(preview);
+    }
     const saveCard=async fork=>{
       if(!text.value.trim() || text.value.length>64000)throw Error("Use 1 to 64,000 characters.");
       const record={id:existing&&!fork?existing.id:uid(),at:Date.now(),title:title.value.trim()||cut(text.value,60),
@@ -510,6 +527,8 @@
               const item=s.cards.find(x=>x.id===c.id);
               if(!item || item.at!==c.at)throw Error("This list changed. Reopen it to see the latest items.");
               if(text.length>64000)throw Error("Shorten the checklist to make room for check marks.");
+              const prior=Object.assign({},item);delete prior.versions;
+              item.versions=[prior].concat(item.versions||[]).slice(0,10);
               item.text=text;item.at=Date.now();
             });
             lines[i]=copy[i];
@@ -546,6 +565,16 @@
       page.append(heading("Earlier versions"));
       c.versions.forEach(v=>{
         const d=el("details","studio-card");d.append(el("summary","",stamp(v.at)+" · "+v.title),el("p","",v.text),
+          holonDiff(c.text,v.text),
+          btn("Restore this version",async()=>{
+            await change(s=>{
+              const live=s.cards.find(x=>x.id===c.id);
+              if(!live||live.at!==c.at)throw Error("The sheet changed. Reopen it.");
+              const prior=Object.assign({},live);delete prior.versions;
+              Object.assign(live,v,{at:Date.now(),id:c.id,versions:[prior].concat(c.versions).slice(0,10)});
+            });
+            show("Focus",cards().find(x=>x.id===c.id));
+          }),
           btn("Branch this version",()=>capture(v.text,"Earlier version of "+c.title,v.kind)));page.append(d);
       });
     }
@@ -562,7 +591,7 @@
     if(!items.length){page.append(noteLine("Save another sheet or revision to compare."));return;}
     const menu=choice(page,"Compare with",items.map((v,i)=>[String(i),v.title+" · "+stamp(v.at)]),"0");
     const grid=el("div","studio-grid");page.append(grid);
-    menu.onchange=()=>{const v=items[Number(menu.value)];grid.textContent="";grid.append(panel(c.title,c.text),panel(v.title,v.text));};
+    menu.onchange=()=>{const v=items[Number(menu.value)];grid.textContent="";grid.append(panel(c.title,c.text),panel(v.title,v.text),holonDiff(c.text,v.text));};
     menu.onchange();
     page.append(row(btn("Return to sheet",()=>show("Focus",c))));
   }
@@ -634,8 +663,103 @@
       }catch(e){failure(e);return;}
       if(token===seq)show("Tasks");
   }
+  function reviews(token){
+    begin("Review changes","This conversation · files, sheets and learned procedures");
+    const files=panel("File checkpoints","The latest 16 supported edits across the running engine are held in memory. Only existing text files up to 64 KiB inside the workspace can be restored. Shell commands, new files and deletions are excluded.");
+    page.append(files);
+    call("changes",{}).then(m=>{
+      if(!here(token))return;
+      if(!m.changes||!m.changes.length){files.append(noteLine("No restorable file edits here."));return;}
+      for(const entry of m.changes){
+        const section=el("div"),args={id:entry.id};
+        section.append(row(btn(entry.name+" · "+stamp(entry.at),async()=>{
+          const d=await call("diff",args);
+          if(!here(token))return;
+          section.textContent="";
+          const undo=btn("Restore file",()=>undo.replaceWith(btn("Confirm restore",async()=>{
+            const result=await call("undo",args);
+            if(here(token)&&result.restored)show("Changes");
+          })));
+          section.append(heading(entry.name),holonDiff(d.before,d.after),row(undo));
+        })));
+        files.append(section);
+      }
+    }).catch(()=>{if(here(token))files.append(noteLine("File review unavailable. Check the engine version or wait for active work."));});
+    page.append(heading("Workspace history"));
+    for(const c of cards().filter(c=>c.versions&&c.versions.length))
+      page.append(row(btn(c.title,()=>show("Focus",c)),noteLine(c.versions.length+" sheet versions")));
+    for(const s of (space().skills||[]).filter(s=>s.versions&&s.versions.length))
+      page.append(row(btn(s.name,()=>show("Skills",{id:s.id})),noteLine("Skill · revision "+s.rev)));
+    page.append(row(btn("Automatic procedures",goTo("Reflection")),btn("Back to Tasks",goTo("Tasks"))));
+  }
+  // A comparison is explicit and window-local. Only take visible dialogue
+  // text from the current chat. Never request another session's transcript.
+  const comparisons=new Map();
+  document.addEventListener("holon:disconnect",()=>comparisons.clear());
+  function compareButtons(parent,redraw){
+    if(S.self||privateMode())return;
+    const turns=Array.from(log.querySelectorAll(".turn")).slice(-8);
+    if(!turns.length&&!comparisons.size)return;
+    parent.append(row(turns.length&&btn(comparisons.has(talkingIn)?"Refresh pinned dialogue":"Pin dialogue for comparison",()=>{
+      if(S.self||S.busy||privateMode()||!turns.every(t=>log.contains(t)))throw Error("Reopen this conversation first.");
+      if(!comparisons.has(talkingIn)&&comparisons.size>=2)throw Error("Clear one pinned conversation first.");
+      comparisons.set(talkingIn,turns.map(t=>({speaker:t.classList.contains("you")?"You":"Holon",
+        text:cut(replySource.get(t)||t.textContent,2000)})));
+      redraw();
+    }),comparisons.size&&btn("Clear pinned dialogue",()=>{comparisons.clear();redraw();})));
+    parent.append(noteLine("Pin up to eight recent messages per conversation in this window only. Two pins maximum. Clear them here or close the window."));
+  }
+  function split(token){
+    begin("Side by side","Compare two local spaces. Select a pane to continue in that conversation. Background drafts keep running.");
+    compareButtons(page,goTo("Split"));
+    const choices=Object.keys(state.spaces);
+    for(const id of comparisons.keys())if(!choices.includes(id))choices.push(id);
+    if(!choices.includes(talkingIn))choices.push(talkingIn);
+    if(choices.length<2){page.append(row(primary("Create or fork a space",goTo("Spaces"))));return;}
+    const grid=el("div","watch-panes");page.append(grid);
+    const items=choices.map((k,i)=>[k,nameOf(k,space(state,k))+" · "+(i+1)]);
+    function column(id){
+      const col=el("section"),menu=choice(col,"Workspace",items,id),body=el("div");
+      col.append(body);grid.append(col);
+      const paint=()=>{
+        body.textContent="";
+        const key=menu.value,s=space(state,key);
+        body.append(row(primary(key===talkingIn?"Return to Chat":"Open conversation",()=>key===talkingIn?chat():switchTo(key))));
+        const pinned=comparisons.get(key);
+        if(pinned){
+          const transcript=el("details","studio-card compare-dialogue");
+          transcript.open=true;
+          transcript.append(el("summary","","Pinned dialogue · "+pinned.length));
+          for(const t of pinned)transcript.append(el("b","",t.speaker),el("p","",t.text));
+          transcript.append(btn("Unpin dialogue",()=>{comparisons.delete(key);show("Split");}));
+          body.append(transcript);
+        }
+        if(s.mark)body.append(panel("Checkpoint",s.mark.text));
+        for(const c of (s.cards||[]).slice(0,4))body.append(panel(c.title,c.text));
+        for(const j of (s.jobs||[]).slice(0,3)){
+          const c=panel(j.title),msg=noteLine("Checking status…");c.append(msg);body.append(c);
+          const poll=async()=>{
+            if(!here(token)||!body.contains(c)||document.hidden)return;
+            try{
+              const r=await call("pane",{space:key,id:j.id});
+              if(!r.task||!body.contains(c)||r.task.session!==key||r.task.id!==j.id)throw Error();
+              msg.textContent=r.task.progress||r.task.state;
+              if(r.task.state==="running")setTimeout(poll,5000);
+              else if(r.task.text)c.append(el("p","",r.task.text));
+            }catch(e){msg.textContent="Select this workspace to check Tasks.";}
+          };
+          poll();
+        }
+        if(!pinned&&!s.mark&&!(s.jobs||[]).length&&!(s.cards||[]).length)body.append(noteLine("This space has no pinned work yet."));
+      };
+      menu.onchange=paint;paint();
+    }
+    column(talkingIn);column(space().parent&&choices.includes(space().parent)?space().parent:choices.find(k=>k!==talkingIn));
+    page.append(row(btn("Manage spaces",goTo("Spaces")),btn("Tasks",goTo("Tasks"))));
+  }
   function tasks(token){
-    begin("Background drafts","Drafts use your selected model without chat history. Web research can also read approved public pages. Two minutes, up to 1,536 output tokens. You can leave the page. Stopping the engine interrupts the task.");
+    begin("Background drafts","Up to three spaces can work in parallel, one draft per space. Drafts use your selected model without chat history. Web research can also read approved public pages. Two minutes, up to 1,536 output tokens. You can leave the page. Stopping the engine interrupts the task.");
+    if(!S.self)page.append(row(btn("Side by side",goTo("Split")),btn("Review changes",goTo("Changes"))));
     const input=field(page,"Request",box.value,4,8000);
     page.append(row(primary("Start background task",async()=>{
       await requestTask(input.value,token);
@@ -720,14 +844,58 @@
   }
   function spaces(){
     begin("Spaces","A workspace follows one conversation. Other spaces keep their own sheets and checkpoints. The model and engine memory are shared across spaces.");
+    if(!S.self){
+      const fork=btn("Fork conversation",()=>{
+        if(box.value||dirty)throw Error("Keep your draft before branching.");
+        fork.replaceWith(row(noteLine("Copy up to 40 recent dialogue messages into a new space on this deck. No tool history, approvals or active jobs transfer."),
+          btn("Create branch",async()=>{
+            const source=talkingIn,old=name();
+            if(!state.spaces[source])await change(s=>{s.name=old;});
+            const result=await call("fork",{});
+            if(!/^web:branch-[a-f0-9]{32}$/.test(result.branch))throw Error("Branch unavailable. Start with a saved conversation.");
+            await change((s,d)=>{
+              if(d.spaces[result.branch])throw Error("Branch already exists.");
+              d.spaces[result.branch]={name:cut(old+" · branch",70),parent:source,mode:s.mode,at:Date.now()};
+            });
+            await switchTo(result.branch);
+          }),btn("Cancel",goTo("Spaces"))));
+      });
+      page.append(row(fork,btn("Side by side",goTo("Split")),btn("Review changes",goTo("Changes"))));
+    }
     const nameInput=field(page,"Name this space",name(),0,70);
     const theme=choice(page,"Look on return",[["","Use deck choice"]].concat(HOLON.themes.map(t=>[t.name,t.label])),space().theme||"");
     const mode=choice(page,"Start with",[["","Keep current tool policy"],["guide","Text only"],["step","Review every step"]],space().mode||"");
+    const fields=s=>({name:s.name||"",theme:s.theme||"",mode:s.mode||""});
+    const saved=fields(space());
+    const describe=x=>["Space · "+(x.name||"Automatic"),"Look · "+(x.theme||"Deck choice"),"Policy · "+(x.mode||"Keep current")].join("\n");
+    const proposed=()=>({name:nameInput.value.trim(),theme:theme.value,mode:mode.value});
+    const preview=el("div");
+    const update=()=>{
+      preview.textContent="";
+      if(describe(saved)!==describe(proposed()))preview.append(holonDiff(describe(saved),describe(proposed())));
+    };
+    [nameInput,theme,mode].forEach(input=>input.addEventListener("input",update));
+    page.append(preview);
+    const setValues=async next=>{
+      await change(s=>{
+        if(JSON.stringify(fields(s))!==JSON.stringify(saved))throw Error("Reopen Spaces before saving these changes.");
+        if(describe(next)!==describe(saved))s.previousPreferences=saved;
+        Object.assign(s,next);
+      });
+      applyPolicy();show("Home");
+    };
     page.append(row(primary("Save workspace",async()=>{
       if(!nameInput.value.trim())throw Error("Name the workspace.");
-      await change(s=>{s.name=nameInput.value.trim();s.theme=theme.value;s.mode=mode.value;});
-      applyPolicy();show("Home");
+      await setValues(proposed());
     })));
+    const prev=space().previousPreferences;
+    if(!S.self&&prev&&typeof prev.name==="string"&&prev.name.length<=70&&
+      (prev.theme===""||palette.includes(prev.theme))&&["","step","guide"].includes(prev.mode)){
+      const review=el("details");
+      review.append(el("summary","","Previous workspace settings"),holonDiff(describe(saved),describe(prev)),
+        btn("Restore these settings",()=>setValues(fields(prev))));
+      page.append(review);
+    }
     const title=field(page,"New workspace name","",0,70);
     page.append(row(btn("Create with a fresh conversation",async()=>{
       const text=title.value.trim();
@@ -850,7 +1018,7 @@
   function ping(){
     if(document.hidden || !S.link || privateMode() || Date.now()-lastPing<55000)return;
     lastPing=Date.now();
-    call("heartbeat",{op:"badge"}).then(m=>{badge(m.heartbeat.unread);skills.sync(m.heartbeat.enabled);}).catch(()=>{});
+    call("heartbeat",{op:"badge"}).then(m=>{badge(m.heartbeat.unread);skills.sync(m.heartbeat.enabled);learning.refresh();}).catch(()=>{});
   }
   function pulseButton(){
     const b=btn("Heartbeat",goTo("Heartbeat"));
@@ -1008,6 +1176,7 @@
         setTimeout(()=>{if(here())heartbeat(token,"status");},1500);
       }
       skills.heartbeat(h);
+      if(!S.self)page.append(row(btn("Reflection",goTo("Reflection"))));
       const watched=h.watches||[];
       page.append(btn("Pilot workflows",()=>show("Web",{pilot:{}})));
       if(h.pendingWorkflows)page.append(noteLine(h.pendingWorkflows+" scheduled web runs have results or need review. Open Pilot in the originating workspace."));
@@ -1171,6 +1340,7 @@
     page.append(row(primary("Spaces",goTo("Spaces")),pulseButton(),btn("Learned skills",goTo("Skills")),btn("Social",goTo("Social")),btn("Hold my place",goTo("Mark")),btn("Catch this",()=>capture(box.value,"Composer")),
       btn("What changed?",goTo("Briefing")),btn("Hand off",goTo("Transfer")),btn("Talk and theme settings",()=>{chat();$("talkset").click();}),btn("Smart Pull",openPicker)));
     const mind=(api.identity||{}).live || (api.identity||{}).mind || {};
+    if(!S.self)page.append(row(btn("Review changes",goTo("Changes")),btn("Reflection",goTo("Reflection")),btn("Side by side",goTo("Split"))));
     page.append(heading("Current deck"),noteLine((MOBILE?"Android":"Desktop")+" · "+(mind.model || S.mind || "model unknown")+" · "+(S.mode || "current")+" · "+look),
       noteLine("Ctrl/⌘ + Shift + J captures the composer while this window is active. No text is sent."));
     page.append(row(btn("Reload local workspace",async()=>{await load();applyStyle();show("Home");}),btn("Setup guide",goTo("Welcome"))));
@@ -1281,6 +1451,7 @@
     if(!ui.hidden)chat();if(!privateMode())activity("Started");
   });
   document.addEventListener("holon:paint",()=>{
+    if(privateMode())comparisons.clear();
     toggle.disabled=loading || !!active() || privateMode();
     ping();
     if(!ui.hidden && ((S.busy&&(!S.self||view==="Web"))||S.voiceLoop||(S.asks.size&&!(MOBILE&&S.self))||privateMode()))chat();
@@ -1290,6 +1461,7 @@
   });
   document.addEventListener("holon:event",e=>{
     const m=e.detail;
+    if(m.type==="session_history"&&!privateMode())learning.refresh();
     if(m.type==="studio_result"){
       const done=requests.get(m.request);if(done)done(m);return;
     }
@@ -1317,7 +1489,7 @@
   api.canSubmit=text=>!changing && !saving && !skills.command(text) && original(text);
   toggle.disabled=true;
   load().then(()=>{
-    loading=false;applyStyle();applyPolicy();toggle.disabled=!!active()||privateMode();
+    loading=false;applyStyle();applyPolicy();if(S.link)learning.refresh();toggle.disabled=!!active()||privateMode();
     // A deck nobody has set up opens on its guide once. HOLON.welcome is the
     // installer's word; a phone keeps its own first steps and offers the guide on Home.
     const guide=!state.welcomed && (state.welcoming || (HOLON.welcome===true && state.rev===0 && !MOBILE));

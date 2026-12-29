@@ -38,6 +38,29 @@ Open **Home → Learned skills** on desktop or Android. A procedure belongs to o
 5. **Hand off task** shows the exact text for a paired deck or a manual copy. Use **Receive copy** on the other deck and inspect it before saving and running locally. The other person can use **Share result** to return selected evidence. Approval, accounts and local confirmations stay on their originating deck. Pairing follows the same relay setup as a sheet handoff.
 6. With **Heartbeat** enabled, the hourly check compares counts of skills needing review. An increased count raises a badge. Open Heartbeat in the original space for suggestions after interruptions, missing proof or repeated corrections. The scheduler gets only the count and workspace revision for this check. It never rewrites or runs a procedure.
 
+### Reflection
+
+In 1.13, open **Home → Learned skills → Reflection**. Enable Heartbeat and then enable Reflection for the current space. The ordinary Heartbeat schedule and its model-based morning follow-up have their own data use. Reflection itself runs locally without another model request. It runs once after 8 a.m. local time when Heartbeat can run. **Reflect now** runs this review on demand.
+
+Try asking Holon to check the system's health during regular Chat. A successful measurement counts toward a procedure for inspecting the deck. After three verified runs and at least 75% verified outcomes, matching requests can use the remembered approach. The Chat log identifies the procedure. The model receives general operations and a suggested route with the new request. Holon still checks capabilities and approvals for that turn.
+
+* **What gets saved** includes a random run identifier, time, task category, route, operation names, action count and outcome. Each of up to 12 opted-in spaces keeps the last 48 observations. Reflection stores no prompt, tool arguments, output text, image or screen recording. Ordinary chat history and manually saved skills retain their own data as before.
+* **What qualifies** comes from completed tool-enabled turns observed by the dashboard. Private guidance, unknown tools and incomplete captures cannot teach an automatic success. A measurement, a verified file receipt or an exact short file read-back can check a mechanical result. They cannot establish whether you wanted that file or whether its contents are correct. Confirm other outcomes under **Recent evidence**, or mark a result incorrect.
+* **How suggestions evolve** starts with a small fixed vocabulary and nine task categories. Reflection ranks verified routes by reliability, then by action count. A failure suspends recall until fresh proof. **Practiced** needs three verified runs and a 75% rate. **Mastered** needs six and 90%. Inactive procedures go dormant after 45 days. These labels describe local evidence. They give no tool permissions.
+* **Review or reverse** a change by comparing revisions. The automatic procedure keeps up to eight versions. Restore and freeze an older version, retire it, or resume learning. Forget one pattern or clear this space's automatic procedures and observations. Pausing keeps the records. Your original Learned Skills remain separate. **Make editable copy** starts a hand-written skill from a pattern.
+* **Inspect PRE patterns** on desktop lists compatible automatic tool sequences with counts of related PRE experience entries. Review and save a copy to reuse one. This only transfers recognized operation names. PRE tools, scripts and grants stay on their original installation.
+* **Import SKILL.md** accepts a small Markdown file with single-line name and description fields between lines of three hyphens. Review the steps, permissions and evidence before saving. Export writes instructions only. **Sync copy** shares a reviewed procedure via the existing paired handoff or a manual copy. Use **Receive copy** on the destination and compare a matching name before saving a revision. No background replication occurs. Check free text for sensitive details yourself.
+
+### Comparing work and reviewing changes
+
+Open **Spaces → Fork conversation** to start a separate conversation from up to 40 recent text messages in the current one. The source remains available. No tool calls, approvals or running tasks move into the branch. The deck's ordinary shared memory still applies.
+
+**Side by side** compares notes, checkpoints and background work from two spaces. Pin recent dialogue from each conversation if you want the last eight visible messages in the comparison. Each message is limited to 2,000 characters. These snapshots stay in the current window and clear on disconnect or when entering private guidance. Select a pane to continue the conversation. Up to three workspaces can run independent background drafts. Foreground device control remains exclusive.
+
+**Review changes** shows recent eligible edits made through the deck's file tools. Only existing, small UTF-8 workspace files qualify. Desktop restricts undo to recognized text formats. Hidden files, newly created files, shell commands, remote changes and deletions have no automatic restore. The engine keeps up to 16 before-and-after pairs in memory, limited to 64 KiB per side. Undo checks the conversation and current contents first. Restarting the engine clears that list. Use Step mode to review proposed edits before allowing them. Keep normal file backups.
+
+Space settings have a separate previous-value preview. Edited skills and saved sheets also offer comparisons and a restore path that creates a revision.
+
 ### Pilot and recurring workflows
 
 **Home → Web → Pilot** lets you approve a goal for a live site. For example, choose **Drive** and enter “Find the latest project brief. Ask if there’s more than one project. Save a PDF.” Keep **Require a verified file** checked. You can also ask in Chat. **Review web task** opens the proposed goal without visiting the site.
@@ -72,7 +95,7 @@ Existing settings, memories and conversations use their original stores. Install
 * **Bookmark** a page, then **Pin as web app** in Library to add it to **Launch**. **Watch** prepares a Heartbeat watch for your approval. **Follow feed** prepares an RSS or Atom address in Social. **Study** opens the local annotation and comparison tools.
 * **Launch** also opens deck tools, the media player, a local text file and, on supported native hosts, an app picker. The app picker requires a selection on this device. On Android choose **Android Home → Offer Holon** to make Holon available in the system Home picker. Switch back in Android settings. The Home option is disabled on installation.
 * Web uses the existing versioned workspace store. Each space holds up to 12 tabs with 10 navigation steps, 60 recent visits, 80 bookmarks, 40 annotations and three offline copies. All spaces share the existing 2 MiB workspace limit. A full or conflicting store rejects the write. Nothing is evicted from existing sheets, chat, memory or settings. **Clear visit history** only clears recent visits. Saved pages, back lists, site storage, existing chat links and task receipts are separate.
-* A background job can read up to four pages, one at a time, and has a two-minute limit. One job can run per engine. A stopped engine leaves an interrupted receipt. Web history, kept excerpts, annotations and research references may appear in workspace exports. Keep these backups private.
+* A background job can read up to four pages, one at a time, and has a two-minute limit. Up to three background jobs can run per engine, one in each space. A stopped engine leaves an interrupted receipt. Web history, kept excerpts, annotations and research references may appear in workspace exports. Keep these backups private.
 
 ## Smart Pull
 
@@ -226,7 +249,7 @@ The deck keeps comparison fingerprints, tracked subjects with short supporting e
 
 ## Leave a draft running
 
-In **Tasks**, check the request and select **Start background task**. The configured model receives that request with a drafting instruction. Provider costs and retention may apply. Only one background request can run at once, for up to two minutes and 1,536 output tokens. It has no tools, chat history, memory or delegated permissions. You can close the page while the engine runs. If Android stops the engine or the desktop service restarts, check the receipt. Interrupted requests are never replayed automatically.
+In **Tasks**, check the request and select **Start background task**. The configured model receives that request with a drafting instruction. Provider costs and retention may apply. Up to three spaces can each run one request at a time, for up to two minutes and 1,536 output tokens per request. It has no tools, chat history, memory or delegated permissions. You can close the page while the engine runs. If Android stops the engine or the desktop service restarts, check the receipt. Interrupted requests are never replayed automatically.
 
 Use **Stop task** in Tasks to cancel the draft. The main Stop control is for foreground work. Reopen Tasks to read the result and use **Save to desk** for a durable working copy. Save important results before moving devices.
 

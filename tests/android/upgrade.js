@@ -124,6 +124,20 @@ const installed = () => {
     const set = await p.ask("PUT", "/settings", { ptt_release: "fill" });
     check("the settings are changed", prefs.status === 200 && set.status === 200, [prefs.status, set.status]);
 
+    // Starting with 1.12, an update must also keep the entire procedure
+    // (including prior outcomes) and unrelated or unknown workspace keys.
+    let savedSpace;
+    if (was.code >= 30) {
+      const d = (await p.ask("GET", "/studio")).body;
+      const current = (await held()).session;
+      const skill = {id:"a".repeat(32),rev:2,name:"Check the door",goal:"Find the blue door",
+        steps:"Read the note",ask:"Ask before editing",proof:"Compare the words",route:"tools",test:"review",
+        runs:[{id:"b".repeat(32),rev:1,count:1,route:"tools",status:"confirmed",at:100}],at:101};
+      d.spaces[current] = {...d.spaces[current],name:"Kept workspace",skills:[skill],extra:{keep:true}};
+      check("a learned skill is saved in the original deck", (await p.ask("PUT","/studio",d)).status === 200);
+      savedSpace = (await p.ask("GET","/studio")).body.spaces[current];
+      check("the old deck can read the saved procedure",savedSpace.skills[0].runs[0].status==="confirmed");
+    }
     const before = await held();
     check("there is something of every kind to lose", before.mind && before.mind.has_key && before.name === "Kept" && before.confirm === "always" && before.release === "fill" &&
       before.sessions.length >= 1 && before.sessions[0].messages >= 2 && before.memory.length === 1 && before.microphone === true, before);
@@ -149,6 +163,8 @@ const installed = () => {
     check("the deck's name and what it asks first are as they were set", after.name === before.name && after.confirm === before.confirm, [after.name, after.confirm]);
     check("the page's own settings are as they were set", after.release === before.release && after.theme === before.theme, [after.release, after.theme]);
     check("every conversation is still there, with every message", JSON.stringify(after.sessions) === JSON.stringify(before.sessions) && after.session === before.session, [before.sessions, after.sessions]);
+    if(savedSpace)check("the workspace, Learned Skill and its outcomes survived unchanged",
+      JSON.stringify((await p.ask("GET","/studio")).body.spaces[before.session])===JSON.stringify(savedSpace));
     check("every memory is still there", JSON.stringify(after.memory) === JSON.stringify(before.memory), [before.memory, after.memory]);
     check("a permission that was given is still given", after.microphone === true, after.microphone);
 

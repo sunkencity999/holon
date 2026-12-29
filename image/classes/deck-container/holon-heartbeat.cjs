@@ -185,6 +185,11 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
   async function tick(run='auto'){
     if(!state.enabled || active)return;
     const at=now(),{date,hour}=clock(at,state.zone);
+    // Run after 08:00 even on a late wake-up. No provider or web calls.
+    if(state.reflections?.length && (hour>=8||run==='review')){
+      const books=require('./holon-reflection.cjs').nightly(state.reflections,date,at);
+      if(books)save({...state,reflections:books});
+    }
     const retry=run==='retryReading'&&state.threadDay===date&&state.retryDay!==date&&state.curiosity?.status==='unavailable';
     if(run==='retryReading'&&!retry)return;
     const manual=run==='scan'||run==='watch';
@@ -299,6 +304,11 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
     }finally{if(active===task)active=null;}
   }
   function handle(m) {
+    if(['reflection','reflectOn','reflectOff','forgetReflection','observe','reflectNow','verdict','retire','restoreSkill','resumeSkill','forgetPattern'].includes(m.op)){
+      const result=require('./holon-reflection.cjs').handle(state.reflections,m,now(),state.enabled);
+      if(result.books)save({...state,reflections:result.books});
+      return result.summary;
+    }
     if(m.op==='skillCounts'){
       const {rev,attention}=m;
       if(!Number.isSafeInteger(rev)||rev<0||!Number.isInteger(attention)||attention<0||attention>100000)throw Error('Invalid skill count');
@@ -333,7 +343,7 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
       if(m.op==='watch')tick('watch').catch(()=>{});
     }else if(m.op==='disable'){
       if(active)active.abort();
-      active=null;save({version:1,enabled:false,day:state.day,threadDay:state.threadDay});
+      active=null;save({version:1,enabled:false,reflections:state.reflections?.map(b=>({...b,enabled:false})),day:state.day,threadDay:state.threadDay});
     }else if(m.op==='curious'&&state.enabled&&!state.curiosity){
       save({...state,curiosity:{}});
     }else if(m.op==='forgetThreads'&&state.curiosity){
@@ -351,7 +361,7 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
     if(['enable','check','review','retryReading','scan'].includes(m.op)||(m.op==='sense'&&state.around&&!state.around.at))tick(m.op==='sense'?'check':m.op).catch(()=>{});
     if(m.op==='badge')return {enabled:state.enabled,unread:!!state.unread};
     const today=clock(now(),state.zone).date;
-    return {...state,skillCounts:undefined,workflows:undefined,pendingWorkflows:(state.workflows||[]).filter(w=>w.last).length,watches:webReader.summary(state.watches||[]),curiosity:curiosity.summary(state.curiosity),around:surroundings(state.around),running:!!active,
+    return {...state,reflections:undefined,skillCounts:undefined,workflows:undefined,pendingWorkflows:(state.workflows||[]).filter(w=>w.last).length,watches:webReader.summary(state.watches||[]),curiosity:curiosity.summary(state.curiosity),around:surroundings(state.around),running:!!active,
       retryAllowed:state.threadDay===today&&state.retryDay!==today&&state.curiosity?.status==='unavailable',
       reviewed:state.day===today&&(!state.curiosity||state.threadDay===today)};
   }

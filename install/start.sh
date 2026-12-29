@@ -9,17 +9,20 @@ target="${HOME:?A home folder is required}/holon"
 fail() { printf '\n[holon] %s\n' "$*" >&2; exit 1; }
 usage() {
   printf '%s\n' 'Install Holon and PRE in ~/holon.' \
-    'Options: --dry-run (temporary checkout only), --desktop (allow host control), --no-voice.' \
+    'Options: --dry-run (temporary checkout only), --desktop (allow host control), --no-voice, --mouth (local spoken replies).' \
     'For an existing deck, run ./holon update from its checkout.'
 }
 preview=0
 desktop=0
+mouth=0
+hearing=1
 for option in "$@"; do
   case "$option" in
     --help|-h) usage; exit 0 ;;
     --dry-run) preview=1 ;;
     --desktop) desktop=1 ;;
-    --no-voice) ;;
+    --no-voice) hearing=0 ;;
+    --mouth) mouth=1 ;;
     *) usage; fail "Unknown option: $option" ;;
   esac
 done
@@ -59,6 +62,12 @@ else
   existing="$(docker ps -aq --filter label=com.docker.compose.project=holon)" ||
     fail 'Start Docker and check that your account can use it. In WSL, check Docker Desktop integration.'
   [[ -z "$existing" ]] || fail 'A Holon Docker project already exists. Use ./holon update in its original checkout.'
+  if [[ $mouth -eq 0 && $hearing -eq 1 && -t 0 ]]; then
+    echo 'Speech input is included by default. Optional offline spoken replies use a separate Piper voice download.'
+    printf 'Set up local spoken replies too? [y/N] '
+    read -r choice || choice=''
+    case "$choice" in y|Y|yes|YES|Yes) set -- "$@" --mouth ;; esac
+  fi
   if [[ $desktop -eq 0 && -t 0 ]]; then
     echo 'Optional desktop control lets PRE see your screen and operate apps through a helper that runs at login.'
     printf 'Enable it on this computer? Requires Node.js 18+ and OS permissions. [y/N] '

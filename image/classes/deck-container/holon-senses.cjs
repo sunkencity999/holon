@@ -4,12 +4,12 @@
 // networking use its loopback port. No model-supplied addresses or redirects.
 const http = require('node:http');
 
-function voice(timeout = 500) {
+function voice(timeout = 500, details) {
   const compose = process.env.HOLON_INTERNAL_HOST === 'harness';
   const port = compose ? 7750 : Number(process.env.AMBIENT_PORT || 7750);
   if (!Number.isInteger(port) || port < 1 || port > 65535) return Promise.resolve('unknown');
   return new Promise(resolve => {
-    const req = http.get({hostname:compose ? 'ambient' : '127.0.0.1', port, path:'/voice'}, res => {
+    const req = http.get({hostname:compose ? 'ambient' : '127.0.0.1', port, path:'/voice', headers:details?{'X-Holon-Senses':'1'}:{}}, res => {
       if (res.statusCode !== 200) return finish('unknown');
       let body = '';
       res.setEncoding('utf8');
@@ -21,6 +21,7 @@ function voice(timeout = 500) {
       res.on('end', () => {
         try {
           const data = JSON.parse(body);
+          if (details && typeof data.speechOutput === 'boolean') details.output=data.speechOutput;
           if (data.available === true) return finish('reachable');
           if (data.available === false && typeof data.configured === 'boolean') {
             return finish(data.configured ? 'unreachable' : 'unconfigured');
@@ -75,8 +76,12 @@ function describe(desk, audio, tools = true) {
 }
 
 async function status(desktop, tools = true, timeout) {
-  const audio = await voice(timeout);
-  return describe(desktop.describe(), audio, tools);
+  const details = {};
+  const audio = await voice(timeout, details);
+  const output = details.output === true ? 'configured, playback untested' :
+    details.output === false ? 'not configured (browser read-aloud may still be available)' : 'unknown';
+  return describe(desktop.describe(), audio, tools) + '\nDedicated speech output: ' + output +
+    '. Prefer these live checks over conflicting memories. A reachable service does not prove an individual action worked.';
 }
 
 const statusTool = {type:'function', function:{

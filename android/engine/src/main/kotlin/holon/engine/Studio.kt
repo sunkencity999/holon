@@ -40,11 +40,10 @@ class Briefs(private val platform: Platform, private val answer: (String, Abort)
     private val directory = File(platform.dataDir, "holon-briefs")
     private val idPattern = Regex("[a-f0-9]{32}")
     private val timer = java.util.Timer("holon-briefs", true)
-    private var progress = ""
-    private var running: String? = null
-    private var cancel: (() -> Unit)? = null
+    private class Draft(val session:String,val cancel:()->Unit) { var progress="" }
+    private val running=mutableMapOf<String,Draft>()
 
-    @Synchronized fun close() { cancel?.invoke(); timer.cancel() }
+    @Synchronized fun close() { running.values.toList().forEach { it.cancel() }; timer.cancel() }
 
     @Synchronized fun handle(session: String, msg: JsonObject): JsonObject {
         val id = requireNotNull(msg["id"].str()?.takeIf { idPattern.matches(it) })
@@ -53,23 +52,21 @@ class Briefs(private val platform: Platform, private val answer: (String, Abort)
         if (file.isFile) {
             val old = Files.readJson(file)
             require(old["session"].str() == session)
-            if (running == id && action == "stop") cancel?.invoke()
+            if (action == "stop") running[id]?.cancel?.invoke()
             val now = Files.readJson(file)
-            if (running == id && progress.isNotEmpty()) return now.with("progress" to progress)
-            return if (now["state"].str() == "running" && running != id) now.with("state" to "interrupted") else now
+            running[id]?.progress?.takeIf { it.isNotEmpty() }?.let { return now.with("progress" to it) }
+            return if (now["state"].str() == "running" && id !in running) now.with("state" to "interrupted") else now
         }
         require(action == "start")
-        if (running != null) throw Refused("One background task is already running.")
+        if (running.size>=3 || running.values.any { it.session==session })
+            throw Refused("Background work already running. Use one draft per space, up to three at a time.")
         val text = requireNotNull(msg["text"].str()?.takeIf { it.isNotBlank() && it.length <= 8000 })
         val sources = Research.scope(msg)
-        progress = ""
         val row = json("id" to id, "session" to session, "state" to "running", "at" to System.currentTimeMillis())
         Files.writeText(file, row.compact())
         val abort = Abort()
         fun finish(state: String, output: String = "") = synchronized(this) {
-            if (running == id) {
-                running = null
-                cancel = null
+            if (running.remove(id)!=null) {
                 if (state != "done") abort.fire()
                 try {
                     Files.writeText(file, row.with("state" to state, "text" to output.take(16000),
@@ -79,8 +76,7 @@ class Briefs(private val platform: Platform, private val answer: (String, Abort)
                 } catch (_: java.io.IOException) { /* interrupted on next read */ }
             }
         }
-        running = id
-        cancel = { finish("cancelled") }
+        running[id] = Draft(session) { finish("cancelled") }
         val timeout = object : java.util.TimerTask() { override fun run() = finish("timed out") }
         timer.schedule(timeout, 120000)
         kotlin.concurrent.thread(isDaemon = true, name = "holon-draft") {
@@ -88,7 +84,7 @@ class Briefs(private val platform: Platform, private val answer: (String, Abort)
                 if (!abort.on) {
                     val result = if (sources == null) answer(text, abort)
                         else Research.run(sources, text, abort, answer, { stage ->
-                            synchronized(this) { check(running == id); progress = stage }
+                            synchronized(this) { checkNotNull(running[id]).progress = stage }
                         })
                     if (result.isBlank()) finish("failed") else finish("done", result)
                 }

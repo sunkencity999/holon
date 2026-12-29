@@ -84,7 +84,12 @@ const mobile=process.env.HOLON_ENGINE;
       await p.goto(base+'/?theme='+theme);
       await p.waitForFunction(()=>window.holon.state().link && !document.querySelector('#studioToggle').disabled);
       if(theme==='plain'||theme==='yako')await p.click('#studioToggle');
-      await p.waitForSelector('#studio:not([hidden]) .studio-hero');
+      await p.waitForSelector('#studio:not([hidden]) .studio-hero').catch(async e=>{
+        console.error('Home did not appear',await p.evaluate(()=>({theme:HOLON.theme,hidden:$('studio').hidden,
+          linked:S.link,busy:S.busy,guide:!!window.holon.privateGuide,hasDraft:!!box.value,
+          heading:$('studio').querySelector("h2")?.textContent,location:location.pathname})));
+        throw e;
+      });
     };
     const colors=new Set();
     const door=async theme=>{
@@ -394,7 +399,26 @@ const mobile=process.env.HOLON_ENGINE;
     assert.equal(first.spaces[config.session].cards[0].versions.length,1);
     assert.equal((await (await fetch(base+'/settings')).json()).theme,config.theme);
     assert.equal(await p.$eval('.studio-info h2',h=>h.textContent),'Workshop');
-    await text('Switch space');await text('Main deck');await waitFor('Find the opening line');
+    await text('Switch space');
+    await p.$eval('#studio input',input=>{input.value='Temporary name';input.dispatchEvent(new Event('input'));});
+    await waitFor('Temporary name');
+    await text('Save workspace');await p.waitForFunction(()=>document.querySelector('.studio-info h2')?.textContent==='Temporary name');
+    await text('Switch space');await text('Restore these settings');await p.waitForFunction(()=>document.querySelector('.studio-info h2')?.textContent==='Workshop');
+    // A pin is a local comparison, never part of the saved workspace.
+    await p.evaluate(()=>{
+      log.replaceChildren();
+      showHistory([{role:"user",content:"PRIVATE COMPARISON"},{role:"assistant",content:"Draft"}]);
+    });
+    await text('Switch space');await text('Side by side');await text('Pin dialogue for comparison');
+    await waitFor('PRIVATE COMPARISON').catch(async error=>{
+      console.log(await p.evaluate(()=>[$("studio").innerText.slice(0,780),$("log").innerText.slice(-145),talkingIn]));
+      throw error;
+    });
+    assert.equal(await p.$$eval('.watch-panes section',nodes=>nodes.length),2);
+    assert(!JSON.stringify(await get()).includes('PRIVATE COMPARISON'));
+    await text('Clear pinned dialogue');
+    assert(!await p.$eval('#studio',node=>node.textContent.includes('PRIVATE COMPARISON')));
+    await text('Home');await text('Switch space');await text('Main deck');await waitFor('Find the opening line');
     await text('Desk');await text('New sheet');
     await p.select('#studioKind','Checklist');
     await p.type('#studioTitle','Keep moving');

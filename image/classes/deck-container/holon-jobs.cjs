@@ -143,6 +143,15 @@ function attach(ws, session, api) {
     // goes away. The page still sends heartbeats, for engines that count them.
     const signal = job.controller.signal;
     signal.holon = {mode, steers:job.steers, preview:msg.preview === true};
+    if(mode!=='guide' && typeof msg.strategy==='string'){
+      try {
+        const summary=require('./holon-heartbeat.cjs').handle({op:'reflection',session:sid});
+        signal.holon.advice=require('./holon-reflection.cjs').guidance(summary,msg.strategy);
+      } catch {
+        // Optional advice must never strand an otherwise valid job.
+        send({type:'holon_note',job:id,text:'Reflection unavailable. Continuing without a saved procedure.'});
+      }
+    }
     const emit = event => {
       if (active !== job) return;
       if (event.type === 'done' || event.type === 'error') finish(job, event.type);

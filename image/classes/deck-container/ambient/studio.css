@@ -342,3 +342,40 @@ body.living #studio .studio-info .studio-row button {padding-inline:.45rem;heigh
 #studio .skill-review pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:18rem;overflow:auto;font:inherit}
 #studio .skill-teach:not(:empty) {display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;padding:.4rem .7rem;border-bottom:1px solid var(--accent)}
 #studio .skill-teach p {color:var(--accent);margin:0 auto 0 0}
+
+/* A single review vocabulary in Yako, the plain deck and phone WebViews. */
+.holon-diff {display:block;font: .86rem/1.65 ui-monospace,monospace;max-height:22rem;
+  border:1px solid var(--line);padding:.65rem;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;text-align:left;
+  color:var(--ink);background:var(--bg);user-select:text;letter-spacing:normal;text-transform:none}
+.holon-diff .added,.holon-diff .removed {box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.holon-diff .added {background:rgba(22,193,145,.21);box-shadow:inset 2px 0 #18b394}
+.holon-diff .removed {background:rgba(238,83,89,.19);box-shadow:inset 2px 0 #e85559}
+.ask .holon-diff {max-height:8rem}
+#studio .orbit-signal {display:flex;align-items:center;gap:.65rem;color:var(--accent);font:500 .84rem/1.4 system-ui,sans-serif;
+  margin:.5rem 0;background:transparent;border:0;padding:.14rem .25rem}
+.skill-orbit {display:inline-block;position:relative;width:2.4rem;height:2.4rem;flex:none;border-radius:50%;
+  background:radial-gradient(circle at 40% 38%,currentColor 0 4%,transparent 24%),
+  radial-gradient(ellipse,transparent 44%,currentColor 47%,transparent 49%);
+  box-shadow:0 0 1rem -7px currentColor,inset 0 -.35rem .7rem -7px currentColor;transform:rotate(-24deg) scaleY(.85)}
+.skill-orbit i {position:absolute;width:.34rem;height:.34rem;left:calc(50% - .17rem);top:calc(50% - .17rem);border-radius:50%;
+  transform:rotate(var(--angle)) translateY(-1.06rem);background:currentColor;box-shadow:0 0 .45rem currentColor}
+.skill-orbit i.dim {opacity:.35}
+#studio .skill-score {width:min(22rem,100%);accent-color:var(--accent);height:1rem}
+#studio .skill-line {padding-left:1em;border-left:2px solid var(--accent);line-height:1.75}
+#studio .watch-panes {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(18rem,100%),1fr));gap:.85rem}
+#studio .watch-panes .studio-card {padding:.8rem;border:1px solid var(--line);min-width:0}
+#studio .watch-panes .studio-card p {max-height:36vh}
+#studio .awakening {padding:.9rem 1rem;border:1px solid var(--line);background:linear-gradient(125deg,var(--panel),transparent);margin:.8rem 0}
+#studio .awake-line {display:flex;align-items:baseline;gap:.6rem;border-bottom:1px solid var(--line);padding:.55rem 0;line-height:1.45}
+#studio .awake-line b {flex:0 0 5.2rem;color:var(--dim);font:500 .85rem/1.4 ui-monospace,monospace}
+#studio .awake-line:before {content:"○";color:var(--dim)}
+#studio .awake-line.ok:before {content:"◆";color:var(--accent);text-shadow:0 0 .6em currentColor}
+@media (prefers-reduced-motion:no-preference){
+  #studio .awake-line {animation:holon-arrive .3s ease-out both;animation-delay:var(--delay)}
+  .orbit-signal:hover .skill-orbit {transform:rotate(12deg);transition:transform .32s ease}
+}
+@keyframes holon-arrive {from{opacity:0;transform:translateY(.22rem)}to{opacity:1;transform:none}}
+#studio .watch-panes .studio-card p {overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+#studio .watch-panes .compare-dialogue {max-height:55vh;overflow:auto}
+#studio .compare-dialogue b {display:block;margin-top:.8rem;color:var(--accent)}
+#studio .compare-dialogue summary {cursor:pointer}

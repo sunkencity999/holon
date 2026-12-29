@@ -395,6 +395,10 @@ function ask(m) {
   // What is being approved, in full: the arguments, not just the tool's name.
   const dl = el("dl");
   const args = m.args && typeof m.args === "object" ? m.args : (m.args == null ? {} : { args: m.args });
+  if (typeof holonPreview==="function") {
+    const preview=holonPreview(m.tool,args);
+    if(preview)card.append(preview);
+  }
   for (const [k, v] of Object.entries(args)) {
     dl.appendChild(el("dt", "", k));
     dl.appendChild(el("dd", "", typeof v === "string" ? v : JSON.stringify(v, null, 1)));
@@ -670,6 +674,10 @@ function onEvent(m) {
         add(row);
       } else {
         meta(clip("↳ " + (m.failed === true ? "failed" : (m.status || "done")) + (first ? ": " + first.trim() : ""), 300));
+        if (m.failed && /\b(?:403|forbidden)\b/i.test(first))
+          meta("Access refused · Check the selected account and its permissions in Connections or the original app before retrying.", "warn");
+        else if (m.failed && /\b(?:timed out|timeout|ETIMEDOUT)\b/i.test(first))
+          meta("No receipt · Check the destination for a partial change before retrying. Work shows the current connection.", "warn");
       }
       break;
     }
@@ -678,6 +686,8 @@ function onEvent(m) {
     // PRE folded the older part of a long conversation into a summary (the transcript is kept).
     case "context_compacted": if (!m.forced) meta("· context was getting full: " + m.summarized + " earlier messages summarized"); break;
     case "done": {
+      // Check only the final live answer, never a quotation in saved history.
+      const answer = !m.aborted && cur && !window.holon.privateGuide ? cur.raw : "";
       if (m.aborted) discardSpeech();
       endTurn();
       const st = m.stats || {}, bits = [];
@@ -687,6 +697,10 @@ function onEvent(m) {
       if (m.context && m.context.pct != null) bits.push("ctx " + m.context.pct + "%");
       if (m.aborted) bits.push("cancelled");
       if (bits.length) meta("· " + bits.join(" · "));
+      if (answer && V.ears.available && /\b(?:i have no ears|no (?:stt|speech[- ]to[- ]text) (?:endpoint|service)|(?:my )?ears (?:aren't|are not) wired)\b/i.test(answer))
+        meta("Deck check · Speech input is available to the dashboard. Check the mic in Work to verify that it hears you.", "warn");
+      if (answer && window.holon.desktopReady && /\b(?:my container|i) (?:still )?(?:can't|cannot) (?:access|control|reach) (?:your|the) (?:desktop|screen|display)\b/i.test(answer))
+        meta("Deck check · The host helper reports control available. Check Screen Recording and approval in Work before assuming a capture will succeed.", "warn");
       S.tier = "";
       break;
     }
@@ -790,6 +804,10 @@ function submit() {
     const media = !!(window.holon.wantsMedia && window.holon.wantsMedia(text));
     tell("turn", {media});
     const start = S.job ? { type:"holon_start", id:S.job, media, mode:S.mode, private:MOBILE && window.holon.privateGuide, preview:S.preview, camera:S.mode !== "guide" && cameraAvailable(), content:text } : { type: "message", content: text };
+    if (S.job && S.mode !== "guide" && window.holon.strategy) {
+      const hint = window.holon.strategy();
+      if (hint) start.strategy = hint;
+    }
     // Browsing together in Holon Web: the page beside the chat goes with the
     // message, read once now. Without it the message goes as it is.
     const look = S.job && window.holon.webPage ? window.holon.webPage() : null;

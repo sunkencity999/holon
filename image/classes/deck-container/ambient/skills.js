@@ -2,7 +2,7 @@
 // or a system prompt. Only the draft the person actually sends reaches Chat.
 function learnedSkills(ui){
   "use strict";
-  const {space,doc,change,show,here,page,begin,btn,primary,row,field,choice,
+  const {learning,space,doc,change,show,here,page,begin,btn,primary,row,field,choice,
     heading,noteLine,panel,stamp,cut,uid,notice,call,api,fillDraft,toChat,load,apiJSON,pane}=ui;
   const routes={auto:"Best available",tools:"Deck tools",app:"Signed-in app",web:"Browser",connected:"Connected service"};
   const proofs={review:"Check the result together",observe:"Fresh read after action",file:"Verified file receipt",
@@ -56,7 +56,7 @@ function learnedSkills(ui){
     const read=["file_list","file_read","read_file","list_files","search_files","calendar_events","deck_health","deck_inspect","web_fetch"].includes(tool)||
       ["screen","computer","deck","browser","gdrive"].includes(tool)&&["see","read","list","inspect","get","screenshot","settings","heartbeat","about"].includes(verb);
     const family=/^(file_|read_file|write_file|list_files|search_files)/.test(tool)?"file":/^calendar_/.test(tool)?"calendar":tool;
-    return {name:tool+(verb?" · "+verb:""),read,family};
+    return {name:tool+(verb?" · "+verb:""),read,family,op:learning.operation(tool,m.args)};
   }
   let pending=null,active=null,sample=null,retry=null;
   // A person can also demonstrate a route directly in the deck. Observe the
@@ -92,7 +92,7 @@ function learnedSkills(ui){
     if(!S.job||S.mode==="guide"||p.item&&p.text!==box.value.trim()){
       meta("Skill tracking off · use the original plan in Step or full tool mode.");return;
     }
-    active={request:p,job:S.job,opened:new Map(),steps:[],blocked:false,readback:false,file:false};
+    active={request:p,job:S.job,opened:new Map(),trace:[],steps:[],blocked:false,readback:false,file:false};
     if(!p.item)meta("Learning this turn · operation names only.");
   });
   document.addEventListener("holon:steer",()=>{if(active)active.blocked=true;});
@@ -115,7 +115,7 @@ function learnedSkills(ui){
       }
       if(op.read&&a.action===op.family)a.readback=true;
       if(!op.read){a.action=op.family;a.readback=false;}
-      if(a.steps.length<60)a.steps.push(op.name);
+      if(a.steps.length<60){a.steps.push(op.name);if(a.trace.length<16)a.trace.push(op.op);}
     }
     if(m.type==="holon_web_card"&&m.display==="file"&&m.item&&Number.isSafeInteger(m.item.size)&&m.item.size>0&&
       /^[0-9a-f]{64}$/.test(m.item.sha256))a.file=true;
@@ -133,6 +133,7 @@ function learnedSkills(ui){
       message("Demonstration ready · review the steps before saving.","Review demonstration",()=>go({edit:sample}));return;
     }
     const receipt={id:uid(),at:Date.now(),rev:item.rev,route,status:"review",count:a.steps.length};
+    if(learning.learning()&&a.trace.length&&a.trace.every(Boolean))receipt.trace=a.trace;
     if(blocked)receipt.status="interrupted";
     else if(item.test==="observe"&&!a.readback||item.test==="file"&&!a.file)receipt.status="missing";
     else if(item.test==="on"||item.test==="off"){
@@ -183,11 +184,22 @@ function learnedSkills(ui){
         const live=source?current(s,source):null;
         if(live&&history(live).some(r=>!r.note))throw Error("Review outstanding runs first.");
         const next=Object.assign({},live||{},data,{id,rev:live?live.rev+1:1,at:Date.now()});
+        if(live)next.versions=[Object.assign(definition(live),{rev:live.rev,at:live.at})].concat(live.versions||[]).slice(0,8);
         s.skills=[next].concat(skills.filter(x=>x.id!==id));
       });
       if(value===sample)sample=null;
       go({id,input:details});
     });
+    if(source){
+      const review=el("details");
+      review.append(el("summary","","Compare with saved procedure"));
+      const refresh=()=>{if(review.open){
+        const before=review.querySelector("pre");if(before)before.remove();
+        review.append(holonDiff(describe(source),describe({name:name.value,goal:goal.value,steps:steps.value,ask:ask.value,
+          proof:proof.value,route:route.value,test:test.value})));
+      }};
+      review.ontoggle=refresh;card.addEventListener("input",refresh);card.append(review);
+    }
     page.append(card,row(save,btn("Cancel",source?()=>go({id:source.id}):home)));
   }
   function correction(item){
@@ -215,7 +227,7 @@ function learnedSkills(ui){
   function suggested(item,options,input){
     if(item.route!=="auto")return item.route;
     const last=history(item).find(x=>x.status==="confirmed"&&x.rev===item.rev);
-    if(last)return last.route;
+    if(last&&options.some(x=>x[0]===last.route))return last.route;
     const text=[item.goal,item.steps,input].join(" ");
     const has=key=>options.some(option=>option[0]===key);
     if(has("app")&&/\b(?:open the app|signed-in app|screen|desktop|computer)\b/i.test(text))return "app";
@@ -316,9 +328,16 @@ function learnedSkills(ui){
       return;
     }
     const controls=row();
+    if(!unresolved)controls.append(btn("Export SKILL.md",()=>show("SkillFile",item)),btn("Sync copy",()=>go({share:item})));
     if(!unresolved)controls.append(primary("Run skill",()=>go({prepare:item.id,input})),btn("Refine",()=>go({refine:item.id})));
     controls.append(btn("All skills",home));
     page.append(controls);
+    for(const old of item.versions||[]){
+      const d=el("details","studio-card");
+      d.append(el("summary","","Revision "+old.rev+" · "+stamp(old.at)),holonDiff(describe(item),describe(old)));
+      if(!unresolved)d.append(btn("Restore as new revision",()=>editor(item,old)));
+      page.append(d);
+    }
     const alert=diagnose(item,Date.now());
     if(alert)page.append(noteLine(alert));
     if(unresolved){
@@ -334,7 +353,7 @@ function learnedSkills(ui){
           if(!outcome||outcome.note)throw Error("This result changed. Review the latest run.");
           Object.assign(outcome,{note:text,status});
         });
-        if(here(token))go({id:item.id});
+        if(here(token)){learning.confirmed(item,r,status);go({id:item.id});}
       };
       c.append(row(ok&&primary("Confirm evidence",()=>record("confirmed")),btn("Save correction",()=>record("corrected"))));
       page.append(c);
@@ -397,6 +416,15 @@ function learnedSkills(ui){
         const content=summary(copy.edit);
         content.append(heading("Proposed input"),el("p","",copy.input||"No extra details"),
           row(btn("Review as new skill",()=>go(copy))));
+        const same=all().find(s=>s.name.toLowerCase()===copy.edit.name.toLowerCase());
+        if(same){
+          if(describe(same)===describe(copy.edit))content.append(noteLine("Already in sync."));
+          else{
+            content.append(heading("Compare with this deck"),holonDiff(describe(same),describe(copy.edit)));
+            if(history(same).some(r=>!r.note))content.append(noteLine("Review outstanding runs before syncing."));
+            else content.append(row(btn("Review sync as revision",()=>editor(same,copy.edit))));
+          }
+        }
         preview.append(content);
       }
     }
@@ -429,6 +457,7 @@ function learnedSkills(ui){
       page.append(btn("Write procedure",()=>go({edit:{}})));
       return;
     }
+    learning.ribbon(page);
     if(retry)page.append(row(primary("Retry saving receipt",retry),btn("Discard unsaved receipt",()=>{retry=null;home();})));
     if(pending)page.append(row(noteLine(pending.item?"Plan in Chat · "+pending.item.name:"Learning the next task"),btn("Cancel tracking",()=>{pending=null;home();})));
     if(sample)page.append(row(primary("Review demonstration",()=>go({edit:sample})),btn("Discard demonstration",()=>{sample=null;home();})));
@@ -473,5 +502,40 @@ function learnedSkills(ui){
     if(!$("studio").hidden){box.value="";box.dispatchEvent(new Event("input"));}
     return true;
   }
-  return {render,heartbeat,command,visit,stopPath,sync};
+  function describe(item){return ["name","goal","steps","ask","proof","route","test"].map(k=>k+" · "+item[k]).join("\n");}
+  function portable(item){
+    begin(item?"Export SKILL.md":"Import SKILL.md","Instructions only. Files, scripts, tools, credentials and approvals are never imported.");
+    const text=item?["---","name: "+(item.name.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"holon-skill"),
+      "description: "+JSON.stringify(item.goal),"---","","# "+item.name,"",item.steps,"","## Stop and ask",item.ask,"","## Evidence",item.proof].join("\n"):"";
+    const input=field(page,item?"Portable instructions":"Paste Markdown for review",text,12,8000);
+    if(item){
+      input.readOnly=true;
+      page.append(row(primary("Select to copy",()=>{input.focus();input.select();}),!MOBILE&&btn("Download SKILL.md",()=>{
+        const a=document.createElement("a"),url=URL.createObjectURL(new Blob([text],{type:"text/markdown"}));
+        a.download="SKILL.md";a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
+      })));
+    }else{
+      const pick=el("input");pick.type="file";pick.accept=".md,text/markdown";
+      pick.onchange=()=>{
+        const f=pick.files[0];if(!f||f.size>8000){notice("Choose a small Markdown file.",true);return;}
+        const reader=new FileReader();reader.onload=()=>{input.value=reader.result;};reader.readAsText(f);
+      };
+      page.append(pick,row(primary("Review imported skill",()=>{
+        const source=clean(input.value.replace(/\r\n/g,"\n"),8000);
+        const split=source.match(/^---\n([\s\S]*?)\n---\n([\s\S]+)$/);
+        if(!split)throw Error("Include name and description between --- lines, followed by instructions.");
+        const header=k=>{
+          const line=split[1].split("\n").find(s=>s.startsWith(k+":"));
+          const value=line?line.slice(k.length+1).trim():"";
+          return value.startsWith('"')?JSON.parse(value):value;
+        };
+        const parts=split[2].trim().split(/\n## (?:Stop and ask|Evidence)\n/);
+        go({edit:definition({name:header("name"),goal:header("description"),steps:parts[0].replace(/^# .+\n+/,""),
+          ask:parts[1]||"Ask before making changes or switching routes.",proof:parts[2]||"Check the requested outcome independently.",
+          route:"auto",test:"review"})});
+      })));
+    }
+    page.append(row(btn("All skills",home)));
+  }
+  return {render,heartbeat,command,visit,stopPath,sync,portable};
 }

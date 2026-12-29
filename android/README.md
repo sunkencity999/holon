@@ -21,9 +21,15 @@ another machine, is still there: [`docs/ANDROID.md`](../docs/ANDROID.md).
 
 On the full dashboard, open **Home → Style** for Yako, Yako II and nine more palettes. All use the same working voice dial. Swipe through a reply or tap **Expand** for more reading space. [Workspaces and sharing](../docs/STUDIO.md) explains where your work lives.
 
+## Learning and reviewing work in 1.13
+
+The full dashboard includes [Reflection](../docs/STUDIO.md#reflection), a local Heartbeat review for each workspace. Enable Heartbeat first, then choose **Home → Learned skills → Reflection**. Android runs the review at the next scheduled opportunity after 8 a.m. local time. A delayed job catches up while the engine is available. An update leaves learning off unless you have opted in. Keep your installed app and signing key for in-place upgrades.
+
+Use **Home → More → Review changes** for eligible file edits and **Spaces** to branch or compare work. A fork carries dialogue only. The phone still has a single foreground control session.
+
 ## Put it on a device
 
-Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.12.0/holon-deck-1.12.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.12.0/holon-deck-1.12.0-lite.apk) for other processors. The [Android 1.12.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.12.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
+Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.13.0/holon-deck-1.13.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.13.0/holon-deck-1.13.0-lite.apk) for other processors. The [Android 1.13.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.13.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
 
 To install the download or a build of your own, choose either method below.
 

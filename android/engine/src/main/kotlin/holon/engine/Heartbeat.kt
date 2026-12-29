@@ -179,6 +179,8 @@ class Heartbeat(
         if (op=="badge") return json("enabled" to enabled,"unread" to (state["unread"].bool()==true))
         require(state["version"].int()==1 && state["enabled"].bool()!=null)
         when (op) {
+            "reflection","reflectOn","reflectOff","forgetReflection","observe","reflectNow","verdict","retire","resumeSkill","forgetPattern","restoreSkill" ->
+                return Reflection.handle(state,op,input,now(),::save)
             "skillCounts" -> {
                 val rev=requireNotNull(input["rev"].long())
                 val count=requireNotNull(input["attention"].int())
@@ -202,7 +204,8 @@ class Heartbeat(
             }
             "disable" -> {
                 close()
-                save(json("version" to 1,"enabled" to false,"day" to state["day"],"threadDay" to state["threadDay"]))
+                save(json("version" to 1,"enabled" to false,
+                    "reflections" to (state["reflections"].arr()?.map { requireNotNull(it.obj()).with("enabled" to false) } ?: Skip),"day" to state["day"],"threadDay" to state["threadDay"]))
                 platform.scheduleHeartbeat(false)
             }
             "enable" -> {
@@ -230,7 +233,7 @@ class Heartbeat(
         }
         val today=SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(now()))
         val threads=state["curiosity"].obj()
-        return state.with("skillCounts" to Skip, "workflows" to Skip, "pendingWorkflows" to workflows().count{"last" in it},
+        return state.with("reflections" to Skip,"skillCounts" to Skip, "workflows" to Skip, "pendingWorkflows" to workflows().count{"last" in it},
             "watches" to watches().map { it.with("text" to Skip,
             "ready" to (it["text"].str()!=null),"matched" to !it["text"].str().isNullOrEmpty()) },
             "running" to (active!=null),"zone" to TimeZone.getDefault().id,
@@ -316,6 +319,7 @@ class Heartbeat(
         val at=now()
         val date=SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(at))
         val hour=SimpleDateFormat("HH",Locale.US).format(Date(at)).toInt()
+        if(hour>=8 || op=="review") Reflection.daily(state,date,at)?.let(::save)
         val retry=op=="retryReading"
         if(retry&&!retryAllowed(date))return
         val morning=!retry && (op=="review" || hour in 8..11) && state["day"].str()!=date

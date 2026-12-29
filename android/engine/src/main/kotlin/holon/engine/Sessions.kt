@@ -60,6 +60,21 @@ class Sessions(dir: File) {
 
     private fun file(id: String) = File(dir, id.replace(":", "--") + ".jsonl")
 
+    // A branch contains dialogue only. Never replay action frames, media,
+    // authorisations or a model's private representation of an earlier turn.
+    @Synchronized fun fork(source:String):JsonObject {
+        require(valid(source))
+        val messages=latest(source,40) { m ->
+            if (m.role in listOf("user","assistant") && m.calls.isEmpty() && m.content.isNotBlank())
+                Msg(m.role,m.content,ts=m.ts) else null
+        }
+        require(messages.isNotEmpty() && messages.sumOf { it.content.length }<=250000)
+        val id="web:branch-"+java.util.UUID.randomUUID().toString().replace("-","")
+        check(!exists(id))
+        Files.writeText(file(id),messages.joinToString("\n",postfix="\n") { it.toJson().compact() })
+        return json("branch" to id,"count" to messages.size)
+    }
+
     fun exists(id: String) = valid(id) && file(id).isFile
 
     @Synchronized

@@ -248,7 +248,13 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     val request = m["request"].str()?.takeIf { it.matches(Regex("[a-f0-9]{32}")) } ?: return
                     val result = try {
                         require(platform.unlocked() && client.session == m["session"].str())
-                        if (m["action"].str()=="pilotPlan") {
+                        if(m["action"].str() in listOf("changes","diff","undo")){
+                            require(runs.isEmpty())
+                            workspace.checkpoints.review(client.session,m)
+                        } else if(m["action"].str()=="fork"){
+                            require(!busy(client.session))
+                            sessions.fork(client.session)
+                        } else if (m["action"].str()=="pilotPlan") {
                             val id=requireNotNull(m["id"].str()?.takeIf { it.matches(Regex("[0-9a-f]{32}")) })
                             val input=requireNotNull(m["text"].str()?.takeIf { it.isNotBlank() && it.length<=16000 })
                             val session=client.session
@@ -293,6 +299,9 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                             val found = memory.all().filter { (it.name + " " + it.description + " " + it.body).contains(term, true) }
                             json("notes" to found.take(40).map { json("name" to it.name, "at" to it.created,
                                 "kind" to it.type, "body" to it.body.take(4000)) })
+                        } else if(m["action"].str()=="pane"){
+                            val target=requireNotNull(m["space"].str()?.takeIf { Sessions.valid(it) })
+                            json("task" to briefs.handle(target,json("action" to "status","id" to m["id"])))
                         } else json("task" to briefs.handle(client.session, m))
                     } catch (e: Refused) { json("error" to e.message) }
                     catch (_: Exception) { json("error" to "Task unavailable. No automatic retry.") }
@@ -335,7 +344,9 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                         return
                     }
                     val run = Run(client.session,client,job,mode!!,scoped,mode=="guide" && m["private"].bool()==true, scoped && m["camera"].bool()==true,
-                        scoped && mode != "guide" && m["media"].bool()==true)
+                        scoped && mode != "guide" && m["media"].bool()==true,
+                        if(scoped && mode!="guide" && m["strategy"].str()!=null)
+                            Reflection.guidance(heartbeat.handle("reflection",json("session" to client.session)),m["strategy"].str().orEmpty()) else "")
                     if (mode != "guide" && !operator.compareAndSet(null,run)) {
                         fail(client,"Another job has control. Stop it or wait for completion.")
                         return
@@ -370,7 +381,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
         }
 
         /** One turn: from what the person said to the mind's last word. */
-        private inner class Run(val session: String, val owner: Client, val job: String, val mode: String, val scoped: Boolean, val ephemeral: Boolean, val camera: Boolean, val media: Boolean) {
+        private inner class Run(val session: String, val owner: Client, val job: String, val mode: String, val scoped: Boolean, val ephemeral: Boolean, val camera: Boolean, val media: Boolean, val advice:String="") {
             @Volatile var photoRequest: PhotoRequest? = null
             private var photo: String? = null
             private var reviewed = false
@@ -489,7 +500,15 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                         transient[Triple(m.role,m.ts,m.callId ?: m.calls.firstOrNull()?.id.orEmpty())] ?: forReplay(m)
                     }
                     val system = buildString {
-                        append(system(tools, trimmed))
+                        append(system(tools, trimmed)).append(advice)
+                        if (Regex("""(?i)\b(yourself|your (?:own |)(?:hands|eyes|ears|skills|tools|settings|harness|memory|voice|capabilities)|holon|heartbeat|accessibility)\b""").containsMatchIn(first)) {
+                            val hands = if ("screen" in config.toolsOff) "disabled" else
+                                platform.hands()?.let { if (it.unavailable() == null) "connected" else "unavailable" } ?: "absent"
+                            val ears = if (!config.ears["url"].str().isNullOrBlank()) "server configured, untested" else
+                                platform.listener()?.let { if (it.unavailable() == null) "device listener available" else "temporarily unavailable" } ?: "unknown"
+                            append("\nLIVE SELF CHECK · Hands $hands. Speech input $ears. Heartbeat enabled ").append(heartbeat.handle("badge")["enabled"])
+                            append(". Learned skills support local reflection. Check deck(action=about) before comparisons. Correct contradictory memories. Availability never proves an action worked.\n")
+                        }
                         if (closing) {
                             append(if (recoverSilence) "\nYour last reply was empty." else "\nThe $MAX_STEPS working rounds are complete.")
                             append(" No more tools. Report only verified results, any remaining work and the next safe step. Do not claim unverified actions succeeded.")

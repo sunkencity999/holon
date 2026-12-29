@@ -190,6 +190,41 @@ function frontPage(ui) {
     const local=!where||["localhost","127.0.0.1","::1","[::1]","mind","host.docker.internal"].includes(where);
     begin("Welcome to Holon",mind.model?"This deck thinks with "+mind.model+(local?", on this machine.":", served from "+where+"."):
       "This deck has no mind wired yet. Open Connections to choose one.");
+    const awake=panel("Awakening","Live checks on this deck. No audio or screen is captured.");
+    awake.classList.add("awakening");
+    const list=el("div");
+    const refresh=async()=>{
+      list.textContent="Checking services…";
+      const probes=await Promise.all([
+        identify(),hearCheck(),call("pilotStatus",{}).catch(()=>null),
+        call("heartbeat",{op:"badge"}).catch(()=>null)
+      ]);
+      if(!here(token))return;
+      list.textContent="";
+      let index=0;
+      const add=(key,value,ok)=>{
+        const line=el("div","awake-line"+(ok?" ok":""));
+        line.style.setProperty("--delay",index++*65+"ms");
+        line.append(el("b","",key),el("span","",value));list.append(line);
+      };
+      const identity=api.identity||{},m=Object.assign({},identity.mind||{},identity.live||{}),ears=V.ears||{};
+      add("Body",MOBILE?"Android":"Desktop · "+(SYSTEM||"Holon"),true);
+      add("Engine",S.link?"Connected":"Offline · reconnect the deck",S.link);
+      const available=m.model&&m.reachable!==false&&m.served!==false;
+      add("Mind",available?m.model+(m.reachable===true?" · reachable":" · configured")+(m.context?" · "+m.context+" tokens":""):
+        "Check your model and address in Connections",!!available);
+      add("Hearing",ears.available?ears.name||"Service available":ears.reason||"Check input and speech settings",ears.available);
+      const hands=MOBILE?probes[2]&&probes[2].hands:api.desktopReady;
+      add("Control",hands?"Available · approvals apply":MOBILE?"Check Accessibility in Android settings":"Check the host helper in Work",hands);
+      const beat=probes[3]&&probes[3].heartbeat;
+      add("Heartbeat",beat?(beat.enabled?"Scheduled":"Off · optional"):"Status unknown",beat&&beat.enabled);
+    };
+    awake.append(list,row(btn("Check again",refresh),btn("Connections",()=>{
+      if(!$("door")||$("door").hidden)throw Error("Open Connections from the deck controls.");
+      $("door").click();
+    }),btn("Try a first task",()=>fillDraft("Check this device’s health and tell me what you can verify. Make no changes."))));
+    page.append(awake);
+    refresh().catch(()=>{list.textContent="Service check interrupted. Reconnect and check again.";});
     const step=(n,title,body)=>{
       const card=panel(title,body);card.classList.add("front-step");card.prepend(label("Step "+n+" of 5"));
       page.append(card);return card;
@@ -197,7 +232,7 @@ function frontPage(ui) {
 
     const talk=step(1,"Talk to it",TOUCH?"Hold the microphone, speak, and let go. Or type in the box below.":
       "Hold the talk key, speak, and let go. Or type in the box below. The key is named under the box and can be changed in settings.");
-    talk.append(noteLine(V.ears&&V.ears.available?"Ears · "+(V.ears.name||"ready")+" · What you say is turned into text on this deck.":
+    talk.append(noteLine(V.ears&&V.ears.available?"Ears · "+(V.ears.name||"ready")+" · Speech input available. Check the configured service before dictating private material.":
       "Ears · not available right now. "+(text(V.ears&&V.ears.reason)||"Typing works without them.")));
     voiceControl(talk);
 

@@ -301,6 +301,7 @@ fun memoryTools(memory: Memory): List<Tool> = listOf(
 // ── files: the deck's own folder, and nothing outside it ──────────────
 
 class Workspace(dir: File) {
+    internal val checkpoints=Checkpoints(this)
     val root: File = File(dir, "workspace").also { it.mkdirs() }
 
     /** The file a path names, if it is inside the folder. Throws [Refused]. */
@@ -345,7 +346,7 @@ fun fileTools(ws: Workspace): List<Tool> {
             override fun run(args: JsonObject, ctx: ToolContext) = guard {
                 val file = ws.resolve(args["path"].str() ?: "")
                 if (file == ws.root.canonicalFile || file.isDirectory) return@guard "Error: that is a folder"
-                Files.writeText(file, args["content"].str() ?: "")
+                ws.checkpoints.write(ctx.session,file, args["content"].str() ?: "")
                 "Wrote ${ws.name(file)} (${file.length()} bytes)."
             }
         },
@@ -360,7 +361,7 @@ fun fileTools(ws: Workspace): List<Tool> {
                 val at = text.indexOf(old)
                 if (at < 0) return@guard "Error: that passage is not in the file"
                 if (text.indexOf(old, at + 1) >= 0) return@guard "Error: that passage appears more than once — give more of it"
-                Files.writeText(file, text.substring(0, at) + (args["new"].str() ?: "") + text.substring(at + old.length))
+                ws.checkpoints.write(ctx.session,file, text.substring(0, at) + (args["new"].str() ?: "") + text.substring(at + old.length))
                 "Edited ${ws.name(file)}."
             }
         },

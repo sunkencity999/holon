@@ -12,6 +12,14 @@ Open **Home → Style** to change the look of the deck. The [workspace guide](ST
 4. Enable desktop control only on a computer you want the agent to operate. It needs Node.js 18 or newer on the host, including Windows Node.js for WSL. Without it you can still use PRE inside the container. The installer can set up local voice recognition independently.
 5. Open the Holon icon or visit [the local deck](http://127.0.0.1:7750). If you have no model running, open **Connections** to configure one.
 
+### Check the deck on first launch
+
+The 1.13 setup guide includes **Awakening**. Check the model, context when reported, speech input, host control and Heartbeat. Use **Check again** after reconnecting a service. A configured address alone cannot establish reachability. Confirm the microphone by speaking and review the host's system permissions in Work. A service check takes no picture and records no audio.
+
+The packaged interactive installer offers a separate local voice download for spoken replies. Choose **--mouth** to request it explicitly. The existing input setup remains available independently. Windows uses the same install script in WSL.
+
+The [Reflection and changes guide](STUDIO.md#reflection) explains how to review PRE patterns, keep a previous version of a procedure and restore eligible local edits.
+
 ### How PRE is installed
 
 The [installer](../image/classes/deck-container/install.sh) fetches the public [PRE repository](https://github.com/sunkencity999/pre) at [PRE_REVISION](../image/classes/deck-container/PRE_REVISION). It verifies the commit, stages the server from `web/`, and applies the Holon integration to the staged copy. Docker installs the runtime packages from PRE’s lockfile. The required `harness` service runs PRE and setup checks its health. Models and provider credentials are separate.

@@ -86,6 +86,14 @@ class Upgrade(unittest.TestCase):
         return result
 
     def test_upgrade(self):
+        skill = {"id": "1"*32, "rev": 2, "name": "Example", "runs": [{"status": "confirmed"}]}
+        keep = {
+            ("holon", "studio-v1.json"): {"version": 1, "rev": 4, "spaces": {"web:general": {"skills": [skill]}}},
+            ("pre", "holon-heartbeat-v1.json"): {"version": 1, "enabled": True, "day": "2026-12-01",
+                                               "workflows": [{"session": "web:general"}]},
+        }
+        for (volume, filename), saved in keep.items():
+            (self.d / volume / filename).write_bytes(json.dumps(saved).encode())
         before = (self.build / ".env").read_bytes()
         self.update("--dry-run")
         self.assertFalse((self.d / "calls").exists())
@@ -101,6 +109,11 @@ class Upgrade(unittest.TestCase):
         for name in ("pre", "holon"):
             with tarfile.open(backup / (name + ".tar")) as archive:
                 self.assertEqual(archive.extractfile("./state").read(), (self.d / name / "state").read_bytes())
+                for (volume, filename), saved in keep.items():
+                    if volume == name:
+                        expected = json.dumps(saved).encode()
+                        self.assertEqual((self.d / volume / filename).read_bytes(), expected)
+                        self.assertEqual(archive.extractfile("./"+filename).read(), expected)
 
     def test_rollback(self):
         (self.d / "fail").touch()

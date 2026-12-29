@@ -18,6 +18,7 @@ on:
       - "tests/test_launcher.py"
       - "tests/presence.cjs"
       - "tests/desktop-*.cjs"
+      - "tests/reflection.cjs"
       - "tests/smart-pull.cjs"
       - "tests/browser/smart-pull.cjs"
       - ".github/workflows/desktop.yml"
@@ -177,7 +178,7 @@ jobs:
           for f in server.js src/context.js src/ollama.js src/tools.js src/host-bridge-agent.js src/tools/computer.js src/tools/desktop-local.js \
                    holon-jobs.cjs holon-studio.cjs holon-senses.cjs holon-self.cjs holon-gate.cjs holon-presence.cjs; do node --check "$web/$f"; done
           npm ci --prefix "$web" --ignore-scripts --no-audit --no-fund
-          node --test tests/desktop-jobs.cjs tests/smart-pull.cjs
+          node --test tests/desktop-jobs.cjs tests/smart-pull.cjs tests/reflection.cjs
           node tests/desktop-vision.cjs "$web"
           if [ "$RUNNER_OS" = Linux ]; then
             python -m unittest tests.test_container.Dashboard.test_service_name_only_exposes_boolean_voice_status_in_compose tests.test_container.SourceCatalog

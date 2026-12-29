@@ -50,6 +50,33 @@ function handle(msg, session, send, api) {
     reply({error:'Select the conversation again.'}); return true;
   }
   try {
+    if(['changes','undo','diff'].includes(msg.action)){
+      if(msg.action==='undo'&&api.chatBusy?.())throw Error();
+      reply(require('./holon-checkpoints.cjs').review(session,msg));return true;
+    }
+    if(msg.action==='patterns'){
+      // Only export the fixed operation vocabulary. No tool arguments,
+      // instructions, provider data or result contents leave PRE here.
+      const tools=require('./src/custom-tools').loadCustomTools();
+      const lessons=require('./src/experience').listExperiences();
+      const allowed=/^(?:file_(?:search|list|read|write|edit)|web_(?:search|fetch|pilot)|deck_(?:inspect|status|health)|read_file|list_dir|glob|grep|browser|calendar_events|memory_search|gdrive|present_media)$/;
+      const patterns=tools.filter(x=>x.source==='auto' && Array.isArray(x.implementation?.steps)).slice(0,24)
+        .map(t=>t.implementation.steps.map(s=>s?.tool))
+        .filter(ops=>ops.length>=2&&ops.length<=16&&ops.every(t=>typeof t==='string'&&allowed.test(t)))
+        .map(ops=>({ops,lessons:lessons.filter(l=>ops.some(t=>String(l.body).includes(t))).length}));
+      reply({patterns});return true;
+    }
+    if(msg.action==='fork'){
+      if(api.chatBusy?.())throw Error();
+      const sessions=require('./src/sessions');
+      const lines=sessions.getSessionMessages(session)
+        .filter(r=>['user','assistant'].includes(r.role)&&!r.tool_calls?.length&&typeof r.content==='string'&&r.content.trim())
+        .slice(-40).map(({role,content})=>({role,content}));
+      if(!lines.length || JSON.stringify(lines).length>250000)throw Error();
+      const branch=sessions.createSession('web','branch-'+uuid(),true);
+      for(const row of lines)sessions.appendMessage(branch,row);
+      reply({branch,count:lines.length});return true;
+    }
     if(msg.action==='smartPull'){
       const busy=()=>active.size>0 || !!api.chatBusy?.();
       require('./holon-smart.cjs').request(msg,busy).then(smart=>reply({smart}),
@@ -114,19 +141,21 @@ function handle(msg, session, send, api) {
     const file = path.join(dir,id+'.json');
     const read = () => {
       const row = JSON.parse(fs.readFileSync(file,'utf8'));
-      if (row.session !== session) throw Error();
+      if (row.session !== (msg.action==='pane'?msg.space:session)) throw Error();
       if (row.state === 'running' && !active.has(id)) row.state='interrupted';
       if(row.state==='running'&&active.get(id).progress)row.progress=active.get(id).progress;
       return row;
     };
-    if (msg.action === 'stop' || msg.action === 'status') {
+    if (msg.action === 'stop' || msg.action === 'status' || msg.action==='pane') {
       const row = read();
       if (msg.action === 'stop' && row.state === 'running') active.get(id)('cancelled');
       reply({task:read()}); return true;
     }
     if (msg.action !== 'start' || typeof msg.text !== 'string' || !msg.text.trim() || msg.text.length>8000) throw Error();
     if (fs.existsSync(file)) {reply({task:read()});return true;}
-    if (active.size) {reply({error:'One background task is already running.'});return true;}
+    if (active.size>=3 || [...active.values()].some(job=>job.session===session)) {
+      reply({error:'Background work already running. Use one draft per space, up to three at a time.'});return true;
+    }
     const sources=msg.sources===undefined?null:scope(msg.sources);
     const record = {id,session,at:Date.now(),state:'running'};
     fs.writeFileSync(file,JSON.stringify(record),{mode:0o600,flag:'wx'});
@@ -142,6 +171,7 @@ function handle(msg, session, send, api) {
         fs.renameSync(tmp,file);
       } catch { fs.rmSync(tmp,{force:true}); } // interrupted on next read
     }
+    finish.session=session;
     active.set(id,finish);
     const answer=async text=>{
       if(controller.signal.aborted)throw Error();
