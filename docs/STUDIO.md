@@ -78,28 +78,32 @@ Open **Settings → Smart Pull** or **Home → More → Smart Pull** while Chat 
 
 ## Choose a look
 
-Your existing choice survives an update. Original **夜光 yakō** remains the default. **Settings** also lists all twelve looks. Switching the look keeps an unsent composer draft in the same window. Save sheet edits before changing it.
+**夜光 yakō** is the default. In **Home → Style** or **Settings**, choose Yako II or any of the nine other palettes. All eleven use one working dial, the same seven presence states, the machine’s live readouts and the same controls. Ghost keeps the dial still. The other palettes respect reduced motion.
 
-**Connections** follows the current look on Android, macOS, Linux and Windows. A temporary preview also applies to Connections. Opening PRE separately keeps its own theme.
+**Home** keeps the return point and the same three default shortcuts in every palette. Existing style profiles keep their own font, text size, shortcuts and key bindings. Changing the palette keeps the current conversation, unsent text and your place in Chat or Home. Save sheet edits before changing it.
 
-On Android phones in **Yako** or **Yako II**, swipe vertically through a long reply or tap **Expand** above the conversation. The ring folds into a small mic beside **Connections**. Hold it to speak as usual. Tap **Full mic** or use Android **Back** to bring back the ring. A new conversation starts with the full ring.
+**Connections** follows the palette on Android, macOS, Linux and Windows. A temporary palette preview also applies to Connections. Opening PRE separately keeps its own theme.
+
+**On a wide desktop**, choose **Expand** above the conversation to give longer replies more room while keeping the dial and live readouts nearby. Choose **Restore** to return.
+
+**On Android phones**, swipe vertically through a long reply or tap **Expand**. The ring folds into a small microphone beside **Connections**. Hold it to speak as usual. Tap **Full mic** or use Android **Back** to bring back the ring. A new conversation starts with the full ring.
 
 | Look | A place to start |
 |---|---|
 | Yako | The original cockpit, voice ring and live gauges |
-| Yako II | A second cockpit with brighter type and warm highlights |
+| Yako II | Brighter type, turquoise light and warm highlights |
 | Hadal | A nautical chart with waypoints for an empty space, a saved sheet and a checkpoint |
-| Riso | Paper, print textures and a desk for writing and reviewing decisions |
-| Relay | High contrast controls for voice and field notes |
-| Canopy | Branching illustrations and quick observation capture |
+| Riso | Blue ink, warm paper and an illustrated ferry |
+| Relay | Amber signals and a radio scale |
+| Canopy | A green dial and branching leaves |
 | Kintsugi | Warm ink and gold for reflective writing |
-| Orrery | A ringed planet, moons marking your progress and a shortcut to Recall |
+| Orrery | A ringed planet with moons marking your progress |
 | Strata | A field notebook with contour lines |
-| Monolith | Monochrome, compact instrument graphics |
-| Ghost | A quiet workspace without an illustration |
+| Monolith | A near-white dial on charcoal |
+| Ghost | A still dial on white, without an illustration |
 | Plain | The original simple chat page |
 
-Yako, Yako II and Plain open in Chat. The other looks open on Home when idle with an empty composer. You can switch between Chat and Home without changing the conversation. Active turns and approvals bring Chat forward. The full dashboard is shared by desktop and Android. Older Android devices using the basic page keep their lightweight chat view.
+On a fresh launch, original Yako and Plain start in Chat. Yako II and the other palettes show Home when idle with an empty composer. Active turns and approvals bring Chat forward. Plain remains the fallback when a theme cannot load. Older Android devices using the basic page keep their lightweight chat view.
 
 ## The front page
 

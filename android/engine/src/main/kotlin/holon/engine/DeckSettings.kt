@@ -42,7 +42,7 @@ object PageFiles {
             if (text.lowercase().contains(closer) || text.contains("<!--")) return "" to ""
             parts.add(text)
         }
-        if (name == "yako-ii" && parts[0].isNotEmpty()) {
+        if (name != STARTS_IN && "/* base: yako */" in parts[0].lineSequence().take(2)) {
             val (base, cockpit) = themeParts("yako")
             return if (base.isEmpty() || cockpit.isEmpty()) "" to "" else (base + "\n" + parts[0]) to cockpit
         }

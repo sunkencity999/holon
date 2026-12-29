@@ -1,2 +1,4 @@
 /* label: 夜光 yakō II */
-.wear-yako-ii #yk {--yk-cy:#41eee5;--yk-mg:#ff9966;--yk-ink:#eff5ff} .wear-yako-ii #yk .yk-comm .turn {line-height:1.7;font-size:1.08rem} .wear-yako-ii #yk .yk-logo {filter:none}
+/* base: yako */
+#yk .yk-comm .turn {line-height:1.7;font-size:var(--read-size,1.08rem)}
+#yk .yk-logo {filter:none}

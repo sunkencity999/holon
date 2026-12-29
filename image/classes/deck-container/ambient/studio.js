@@ -5,10 +5,10 @@
   "use strict";
   const api = window.holon, look = HOLON.theme;
   const palette = HOLON.themes.map(t => t.name);
-  const legacy = ["plain","yako","yako-ii"].includes(look);
+  const cockpit = document.body.dataset.theme === "yako";
   const body = document.body;
   body.classList.add("wear-" + look);
-  if (!legacy) {
+  if (!cockpit && look !== "plain") {
     body.classList.add("living");
     document.querySelector("header h1").append(el("span","",look));
   }
@@ -131,6 +131,15 @@
       box.value=saved;box.dispatchEvent(new Event("input"));sessionStorage.removeItem(oldDraftKey());
     }
   } catch(e){ /* Storage can be disabled. Never reload with an unsaved draft in that case. */ }
+  // A palette reload returns to the same surface, even when the new look
+  // has a different first-launch default. This hint is local to this window.
+  const surfaceKey=()=>"holon.lookSurface."+talkingIn;
+  let resumeSurface="";
+  try {
+    const next=sessionStorage.getItem(surfaceKey());
+    sessionStorage.removeItem(surfaceKey());
+    if(next===look+".Chat" || next===look+".Home")resumeSurface=next.split(".")[1];
+  } catch(e) { /* The deck can still open normally without session storage. */ }
   api.chooseLook=async theme=>{
     if(!palette.includes(theme) || active() || saving || dirty || scratch.size || privateMode()){
       failure(Error("Finish the turn and save open edits before switching themes."));return;
@@ -148,6 +157,7 @@
     try {
       await save({theme});
       if (V.set.theme === theme && !S.busy && before===talkingIn && text===box.value && V.state==="idle"){
+        try { sessionStorage.setItem(surfaceKey(),theme+(ui.hidden?".Chat":".Home")); } catch(e) {}
         location.replace(location.pathname);
       }else if (V.set.theme === theme && S.self && before===talkingIn){
         // Chosen by the deck's own hands in the middle of a turn. Loading the page again would end the turn: the look is worn when it ends.
@@ -238,7 +248,7 @@
     releasePreview();
     if(view==="Web")page.textContent="";
     if(!ui.hidden && dirty) rememberEditor();
-    ui.hidden=true;body.classList.remove("studio-open");seq++;
+    ui.hidden=true;body.classList.remove("studio-open","studio-home");seq++;
     toggle.textContent="Home";toggle.setAttribute("aria-expanded","false");dirty=false;
     log.scrollTop=readingPlace && readingPlace.session===talkingIn && !S.busy && !S.asks.size ?
       readingPlace.y : log.scrollHeight;
@@ -265,7 +275,7 @@
       tell("leaveChat",{});
     }
     if(next!=="Web")web.leave();
-    opened=true;view=next;
+    opened=true;view=next;body.classList.toggle("studio-home",next==="Home");
     ui.hidden=false;body.classList.add("studio-open");
     toggle.textContent="Chat";toggle.setAttribute("aria-expanded","true");
     const token=++seq;
@@ -338,7 +348,7 @@
     const continueWith=checkpoint ? primary("Resume →",goTo("Mark")) :
       recent?primary("Open "+recent.kind.toLowerCase()+" →",()=>show("Focus",recent)):primary("Catch a thought",()=>capture(box.value,"Composer"));
     copy.append(row(continueWith,btn("Hold my place",goTo("Mark")),pulseButton(),btn("Social",goTo("Social"))));
-    if(!legacy && look!=="ghost")hero.append(art);
+    if(cockpit && look!=="ghost")hero.append(art);
     else hero.classList.add("text-only");
     hero.append(copy);land.append(hero);
     const pads=el("div","studio-pads");
@@ -738,10 +748,7 @@
   const hotActions=["Home","Desk","Mark","Capture","Tasks","Recall"];
   function defaults(theme){
     theme=theme||look;
-    const pads={riso:["desk","decisions","recall"],relay:["capture","desk","tasks"],canopy:["capture","brief","decisions"],
-      strata:["capture","desk","projects"],kintsugi:["desk","capture","brief"],orrery:["recall","projects","brief"]};
-    return {version:1,theme,font:["riso","kintsugi","orrery"].includes(theme)?"Book":["monolith","strata"].includes(theme)?"Terminal":"System",
-      size:16,layout:"Standard",pads:pads[theme]||["desk","tasks","brief"],key:"Off",action:"Capture"};
+    return {version:1,theme,font:"System",size:16,layout:"Standard",pads:["desk","tasks","brief"],key:"Off",action:"Capture"};
   }
   // Import only known values. Never evaluate user or model CSS, scripts,
   // paths, markup, URLs or bindings for privileged actions.
@@ -766,7 +773,7 @@
     pane.classList.toggle("compact",d.layout==="Compact");pane.classList.toggle("focus",d.layout==="Focus");
   }
   function style(){
-    begin("Personalize","Preview a look and three Home widgets. Each theme keeps its own layout. Original Yako and Plain stay available.");
+    begin("Personalize","Choose a Yako palette and three Home widgets. Your dial, readouts and controls stay in place. Plain turns off the cockpit.");
     const d=design(),grid=el("div","studio-grid"),preview=el("div","studio-preview");
     page.append(preview,grid);
     const pairs=arr=>arr.map(k=>[k,k]);
@@ -791,6 +798,11 @@
       preview.style.fontFamily=fonts[font.value];preview.style.fontSize=size.value+"px";
       preview.style.padding=layout.value==="Compact"?".5rem":"1.2rem";
       const head=el("h3","",name());head.style.color=colors[2];
+      if(theme.value!=="plain"){
+        const dial=el("i","studio-dial");
+        dial.style.color=colors[2];dial.setAttribute("aria-hidden","true");
+        preview.append(dial);
+      }
       preview.append(el("span","",theme.value.toUpperCase()),head,el("p","",pads.map(p=>p.value).join("  /  ")));
     }
     theme.onchange=()=>reflect(design(theme.value));
@@ -1264,7 +1276,7 @@
     if(!ui.hidden && ((S.busy&&(!S.self||view==="Web"))||S.voiceLoop||S.asks.size||privateMode()))chat();
     // A turn that ended with the link (no "done" came): the look it chose is saved, and is worn the next time the page loads.
     if(api.lookWaiting && !S.busy && !S.link){api.lookWaiting=null;const waits=$("looknote");if(waits)waits.hidden=true;}
-    if(!legacy && !MOBILE && presence()==="listening")$("state").textContent="Ready · mic closed";
+    if(!cockpit && look!=="plain" && !MOBILE && presence()==="listening")$("state").textContent="Ready · mic closed";
   });
   document.addEventListener("holon:event",e=>{
     const m=e.detail;
@@ -1303,7 +1315,7 @@
       if(guide)show("Welcome");else if(location.search==="?web=1"){
         const pending=(space().web||{}).pendingPilot;
         show("Web",pending&&Date.now()-pending.at<10*60000?{pilot:pending}:undefined);
-      }else if(look!=="plain" && look!=="yako")show("Home");
+      }else if(resumeSurface==="Home" || (!resumeSurface && look!=="plain" && look!=="yako"))show("Home");
     }
   }).catch(()=>{loading=false;toggle.disabled=!!active()||privateMode();});
 })();

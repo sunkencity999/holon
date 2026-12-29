@@ -1,2 +1,3 @@
 /* label: Ghost */
-.wear-ghost * {animation:none !important;transition:none !important} .wear-ghost .studio-art {display:none}
+/* base: yako */
+.wear-ghost * {animation:none !important;transition:none !important}

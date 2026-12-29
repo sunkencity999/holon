@@ -17,14 +17,26 @@
     return n;
   };
   const JP = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", "Noto Sans JP", "Yu Gothic", "Meiryo", sans-serif';
-  // One colour and one word per presence: the page's vocabulary, restated.
-  const HUE = { offline: "#6c7aa8", listening: "#36e6ff", hearing: "#ff3d8b", thinking: "#ffb02e",
-                speaking: "#5dff9e", acting: "#b48cff", asking: "#ff4438" };
+  // Resolve one palette per page, never per animation frame. The same
+  // semantic colours drive the CSS instruments, the lamps and both canvases.
+  const body = document.body;
+  body.dataset.holonLook = HOLON.theme;
+  const palette = getComputedStyle(body);
+  const colour = name => palette.getPropertyValue("--" + name).trim();
+  const HUE = { offline: colour("dim"), listening: colour("accent"), hearing: colour("signal"),
+    thinking: colour("notice"), speaking: colour("positive"), acting: colour("act"), asking: colour("ask") };
+  const background = colour("bg"), face = colour("panel"), edge = colour("line"), ink = colour("ink");
+  const paper = palette.colorScheme === "light" || colour("paper") === "1";
+  const quiet = HOLON.theme === "ghost";
+  body.classList.toggle("yk-light", paper);
+  document.querySelector('meta[name="theme-color"]').content = background;
   const WORD = { offline: "回線断", listening: "待機中", hearing: "聴取中", thinking: "思考中",
                  speaking: "応答中", acting: "実行中", asking: "承認待ち" };
-  const FAINT = "#38436b";
+  const FAINT = edge;
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
   const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  for (const key of ["accent","signal","ask","notice","panel","bg","line"])
+    body.style.setProperty("--yk-"+key+"-rgb",rgb(colour(key)).join(","));
   const rgba = (hex, a) => { const [r, g, b] = rgb(hex); return `rgba(${r}, ${g}, ${b}, ${a})`; };
   const num = (n) => (typeof n === "number" && isFinite(n) ? n.toLocaleString("en-US") : "—");
   const dash = (v) => (v == null || v === "" ? "—" : String(v));
@@ -40,6 +52,10 @@
   const full = make("button"); full.id = "yk-full"; full.type = "button";
   full.append(make("b", "", "全画面"), "FULL");
   brand.append(logo, make("span", "yk-word", "HOLON"), serial);
+  if (HOLON.theme !== "yako") {
+    const edition = make("span","yk-edition",HOLON.theme === "yako-ii" ? "II" : HOLON.theme);
+    brand.insertBefore(edition,serial);
+  }
   right.append($("presence"), date, clock, full);
   top.append(brand, right);
 
@@ -53,6 +69,24 @@
   const [commHead, commNote] = heading("交信記録", "COMM LOG");
   // A new conversation is started where the conversation is. Taken now, while the
   // bar it comes from is still in the page: once moved, the page cannot find it by name.
+  if (HOLON.desktop) {
+    // Keep the original text nodes, microphone and approvals mounted. Resizing
+    // the panel must not discard a draft or jump to a different reply.
+    const expand = make("button", "", "Expand");
+    expand.id = "yk-expand"; expand.type = "button";
+    expand.setAttribute("aria-controls", "log");
+    expand.setAttribute("aria-pressed", "false");
+    expand.setAttribute("aria-label", "Expand chat");
+    expand.onclick = () => {
+      const bottom = log.scrollHeight - log.clientHeight - log.scrollTop <= 6;
+      const open = root.classList.toggle("yk-wide");
+      expand.textContent = open ? "Restore" : "Expand";
+      expand.setAttribute("aria-pressed", String(open));
+      expand.setAttribute("aria-label", open ? "Restore cockpit" : "Expand chat");
+      if (bottom) log.scrollTop = log.scrollHeight;
+    };
+    commHead.append(expand);
+  }
   if ($("fresh")) commHead.append($("fresh"));
 
   const core = make("div", "yk-core"), stage = make("div", "yk-stage");
@@ -200,11 +234,11 @@
     }
   }
   const flat = (hex) => { const c = rgb(hex); return () => c; };
-  // The name, in the colours of a title card: hot pink running down to amber. On a
+  // The name, in the colours of a title card: the voice and thought colours. On a
   // narrow screen it is made of smaller dots, not fewer.
   const slim = window.matchMedia("(max-width: 34rem)");
   const title = () => dots(logo, "ホロン", 13, slim.matches ? 2 : 3,
-    (t) => { const a = rgb("#ff3d8b"), b = rgb("#ffb02e"); return a.map((v, i) => Math.round(v + (b[i] - v) * t)); }, 800);
+    (t) => { const a = rgb(HUE.hearing), b = rgb(HUE.thinking); return a.map((v, i) => Math.round(v + (b[i] - v) * t)); }, 800);
   title();
   slim.addEventListener("change", title);
 
@@ -338,7 +372,7 @@
   document.addEventListener("holon:event", (ev) => {
     const m = ev.detail || {};
     if (m.type === "route" && K.st.busy) K.tier = m.tier || "";
-    else if (m.type === "token" && visible() && !still.matches) {
+    else if (m.type === "token" && visible() && !(quiet || still.matches)) {
       const now = performance.now();
       if (!K.ripples.length || now - K.ripples[K.ripples.length - 1] > 140) K.ripples.push(now);
     } else if (m.type === "done") {
@@ -429,12 +463,12 @@
   function stroke(r, a0, a1, width, colour, glow) {
     g2.beginPath(); g2.arc(W / 2, H / 2, r, a0, a1);
     g2.lineWidth = width; g2.strokeStyle = colour;
-    g2.shadowColor = colour; g2.shadowBlur = glow || 0;
+    g2.shadowColor = colour; g2.shadowBlur = paper ? 0 : glow || 0;
     g2.stroke(); g2.shadowBlur = 0;
   }
   function draw(now) {
     const t = now / 1000, dt = then ? Math.min(0.1, t - then) : 0; then = t;
-    const p = K.st.presence, hue = HUE[p] || HUE.offline, spin = still.matches ? [0, 0, 0] : (SPIN[p] || SPIN.offline);
+    const p = K.st.presence, hue = HUE[p] || HUE.offline, spin = (quiet || still.matches) ? [0, 0, 0] : (SPIN[p] || SPIN.offline);
     rotA += dt * spin[0]; rotB += dt * spin[1]; rotC += dt * spin[2];
     g2.setTransform(dpr, 0, 0, dpr, 0, 0);
     g2.clearRect(0, 0, W, H);
@@ -442,7 +476,7 @@
     g2.lineCap = "butt";
 
     // The mind's sweep.
-    if (p === "thinking" && !still.matches && g2.createConicGradient) {
+    if (p === "thinking" && !(quiet || still.matches) && g2.createConicGradient) {
       const sweep = g2.createConicGradient(rotA * 1.6, cx, cy);
       sweep.addColorStop(0, rgba(hue, 0)); sweep.addColorStop(0.78, rgba(hue, 0)); sweep.addColorStop(1, rgba(hue, 0.3));
       g2.beginPath(); g2.arc(cx, cy, R * 0.88, 0, Math.PI * 2); g2.arc(cx, cy, R * 0.54, 0, Math.PI * 2, true);
@@ -459,16 +493,16 @@
     }
 
     // The outer ring: three arcs — or blocks, or hazard stripes.
-    const breathe = still.matches ? 1 : 0.78 + 0.22 * Math.sin(t * 2.2);
+    const breathe = (quiet || still.matches) ? 1 : 0.78 + 0.22 * Math.sin(t * 2.2);
     const thick = R * 0.045 * (p === "hearing" ? 1 + K.level * 2.2 : 1);
     if (p === "asking") {
-      const lit = still.matches || Math.floor(t * 2) % 2 === 0;
+      const lit = (quiet || still.matches) || Math.floor(t * 2) % 2 === 0;
       for (let i = 0; i < 36; i++) {
         const a = (i * Math.PI) / 18;
         if (i % 2 === 0) stroke(R * 0.8, a, a + Math.PI / 18, R * 0.07, i % 4 === 0 ? rgba(HUE.asking, lit ? 1 : 0.4) : rgba(HUE.thinking, lit ? 0.9 : 0.35), lit ? 14 : 0);
       }
     } else if (p === "acting") {
-      const head = still.matches ? 0 : Math.floor(t * 7) % 12;
+      const head = (quiet || still.matches) ? 0 : Math.floor(t * 7) % 12;
       for (let i = 0; i < 12; i++) {
         const a = (i * Math.PI) / 6 - Math.PI / 2, behind = (head - i + 12) % 12;
         stroke(R * 0.8, a + 0.05, a + Math.PI / 6 - 0.05, R * 0.05, rgba(hue, behind < 5 ? 1 - behind * 0.19 : 0.14), behind === 0 ? 16 : 0);
@@ -551,18 +585,18 @@
       return gradient;
     }
     const metal = shade(dial.createLinearGradient(-.53, -.86, .53, .86),
-      [[0, "#92afc9"], [.13, "#293c5b"], [.39, "#0e1627"], [.51, "#547b91"], [.74, "#101d32"], [1, "#38556d"]]);
+      [[0, HUE.offline], [.13, edge], [.39, face], [.51, HUE.offline], [.74, face], [1, edge]]);
     const glass = shade(dial.createRadialGradient(-.18, -.29, 0, 0, 0, .54),
-      [[0, rgba(hue, .13)], [.48, rgba(hue, .02)], [.86, "#00020b66"], [1, rgba(hue, .15)]]);
-    disc(1, metal); disc(.991, "#070e1a"); disc(.887, metal); disc(.875, "#030611");
+      [[0, rgba(hue, .13)], [.48, rgba(hue, .02)], [.86, rgba(background, .42)], [1, rgba(hue, .15)]]);
+    disc(1, metal); disc(.991, face); disc(.887, metal); disc(.875, background);
     disc(.86, shade(dial.createRadialGradient(0, 0, .53, 0, 0, .86),
-      [[0, "#040816"], [.53, "#101c2c"], [.77, "#020510"], [1, rgba(hue, .11)]]));
-    rail(.858, .004, rgba(hue, .38)); rail(.80, .066, "#000612"); rail(.80, .046, rgba(hue, .13));
+      [[0, background], [.53, face], [.77, background], [1, rgba(hue, .11)]]));
+    rail(.858, .004, rgba(hue, .38)); rail(.80, .066, background); rail(.80, .046, rgba(hue, .13));
     rail(.745, .009, metal); rail(.728, .003, rgba(hue, .27));
-    rail(.553, .014, metal); disc(.535, "#060f1d"); disc(.535, glass);
+    rail(.553, .014, metal); disc(.535, face); disc(.535, glass);
     dial.beginPath(); dial.arc(0, 0, .526, Math.PI * 1.07, Math.PI * 1.80);
     dial.quadraticCurveTo(-.16, -.6, -.513, -.115);
-    dial.fillStyle = "#cff9ff15"; dial.fill();
+    dial.fillStyle = rgba(ink, .07); dial.fill();
     for (let band = 0; band < 3; band++) {
       const r0 = [.955, .935, .90][band];
       dial.beginPath();
@@ -573,12 +607,12 @@
         dial.moveTo(x * start, y * start); dial.lineTo(x * .975, y * .975);
       }
       dial.lineWidth = (band === 2 ? 1.7 : 1) / R;
-      dial.strokeStyle = band === 2 ? hue : band === 1 ? rgba(hue, .6) : "#415b76";
+      dial.strokeStyle = band === 2 ? hue : band === 1 ? rgba(hue, .6) : edge;
       dial.stroke();
     }
     if (R > 150) {
       dial.font = "bold " + Math.max(.031, 8 / R) + "px monospace";
-      dial.textAlign = "center"; dial.textBaseline = "middle"; dial.fillStyle = "#a4bed6";
+      dial.textAlign = "center"; dial.textBaseline = "middle"; dial.fillStyle = HUE.offline;
       for (let i = 0; i < 12; i++) {
         dial.rotate(Math.PI / 6);
         if (i % 3 !== 2) dial.fillText(String((i + 1) * 30).padStart(3, "0"), 0, -.91);
@@ -599,7 +633,7 @@
     then = 0;
     bezel(HUE[p] || HUE.offline);
     draw(performance.now());
-    if (still.matches || p === "offline") return;
+    if ((quiet || still.matches) || p === "offline") return;
     const delay = p === "listening" ? 66 : p === "asking" ? 240 : 24;
     function advance(now) {
       if (!visible()) return;

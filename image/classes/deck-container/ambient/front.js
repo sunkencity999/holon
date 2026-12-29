@@ -201,7 +201,7 @@ function frontPage(ui) {
       "Ears · not available right now. "+(text(V.ears&&V.ears.reason)||"Typing works without them.")));
     voiceControl(talk);
 
-    const looks=step(2,"Choose a look","A look changes how the deck is dressed, never what it does. You can change it later under Style.");
+    const looks=step(2,"Choose a look","Yako keeps the same presence dial and controls in every palette. Plain turns off the cockpit. Change your choice any time in Style.");
     const picks=row();
     HOLON.themes.forEach(t=>{
       const b=btn(t.label,async()=>{

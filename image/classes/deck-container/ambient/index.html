@@ -1479,6 +1479,9 @@ for (const r of document.querySelectorAll('input[name="rel"]')) {
 // deck, and worn from the next load — the page is served already dressed.
 if ((HOLON.themes || []).length > 1) {
   $("lookrow").hidden = false;
+  // Keep the two originals together, and Plain as the recovery choice.
+  const order = t => t.name === "yako" ? 0 : t.name === "yako-ii" ? 1 : t.name === "plain" ? 3 : 2;
+  HOLON.themes.sort((a,b) => order(a)-order(b));
   for (const t of HOLON.themes) {
     const label = el("label"), r = el("input");
     r.type = "radio"; r.name = "look"; r.value = t.name; r.checked = t.name === HOLON.theme;
@@ -1492,7 +1495,10 @@ if ((HOLON.themes || []).length > 1) {
       // (A look chosen in the middle of a turn is kept and worn when the turn ends: until then it is the one marked.)
       for (const radio of $("looks").querySelectorAll("input")) radio.checked = radio.value === (window.holon.lookWaiting || HOLON.theme);
     });
-    label.append(r, " " + t.label);
+    const sample = el("i","look-sample");
+    sample.dataset.holonLook = t.name;
+    sample.setAttribute("aria-hidden","true");
+    label.append(r, sample, " " + t.label);
     $("looks").appendChild(label);
   }
 }

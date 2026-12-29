@@ -160,6 +160,12 @@ const mobile=process.env.HOLON_ENGINE;
       const middle=await metrics();
       await p.click('#yk-reading');
       { const now=await metrics();assert(Math.abs(now.offset-middle.offset)<2,JSON.stringify([middle,now])); }
+      // Reading mode belongs to Chat. Home still needs the working dial.
+      await p.click('#studioToggle');
+      await p.waitForSelector('.studio-hero');
+      assert(await p.$eval('#yk-ring',ring=>ring.clientWidth>80 && ring.clientHeight>80),theme+' Home dial');
+      await p.click('#studioToggle');
+      assert.equal((await metrics()).read,'true');
       await p.click('#yk-reading');
       { const now=await metrics();assert(Math.abs(now.offset-middle.offset)<2,JSON.stringify([middle,now])); }
     };
@@ -167,6 +173,20 @@ const mobile=process.env.HOLON_ENGINE;
     for(const theme of looks){
       await go(theme);
       assert.equal(await p.$eval('.studio-info h2',h=>h.textContent),'Main deck',theme);
+      const signature=await p.evaluate(()=>{
+        const b=document.body,css=getComputedStyle(b),stage=document.querySelector('#yk .yk-stage');
+        return [b.dataset.holonLook,document.querySelectorAll('#yk').length,!!(stage && stage.querySelector('#mic') &&
+          stage.querySelector('#yk-ring') && document.querySelector('.yk-side .yk-gauges') &&
+          document.querySelector('.yk-comm #studio') && document.querySelector('.yk-comm #box')),
+          css.getPropertyValue('--accent').trim(),css.getPropertyValue('--yk-cy').trim(),css.getPropertyValue('--yk-p').trim()];
+      });
+      if(theme==='plain')assert.equal(signature[1],0);
+      else {
+        assert.deepEqual(signature.slice(0,3),[theme,1,true],theme);
+        assert.match(signature[3],/^#[0-9a-f]{6}$/i);
+        assert.equal(signature[4],signature[3],theme);
+        assert.equal(signature[5],signature[3],theme+' listening ring');
+      }
       for(const width of [320,390,820,1360]){
         await p.setViewport({width,height:width===320?640:830,isMobile:!!mobile,hasTouch:!!mobile});
         const size=await p.evaluate(()=>{
@@ -184,23 +204,32 @@ const mobile=process.env.HOLON_ENGINE;
       }
       // A wide Home can hide a collapsed Chat. Measure the actual messages
       // on both sides of the deck's width limit and after resizing back.
-      if(!mobile && !['plain','yako','yako-ii'].includes(theme)){
+      if(!mobile && theme!=='plain'){
+        const homeWidth=await p.$eval('.yk-core',el=>el.clientWidth);
         await p.click('#studioToggle');
         await p.evaluate(()=>{
           log.textContent='';
           showHistory(['user','assistant'].map(role=>({role,content:'A longer message with plenty of words. '.repeat(20)})));
         });
+        await p.type('#box','keep this draft');
+        await p.click('#yk-expand');
+        await p.click('#studioToggle');
+        await p.waitForSelector('.studio-hero');
+        assert.equal(await p.$eval('.yk-core',el=>el.clientWidth),homeWidth,theme+' Home after Expand');
+        await p.click('#studioToggle');
+        assert.equal(await p.$eval('#yk-expand',el=>el.getAttribute('aria-pressed')),'true');
+        assert.equal(await p.$eval('#box',el=>el.value),'keep this draft');
         for(const width of [1200,1728,2560,390]){
           await p.setViewport({width,height:830});
           const m=await p.evaluate(()=>{
             const reply=log.querySelector('.turn:not(.you)').getBoundingClientRect();
             const prompt=log.querySelector('.turn.you').getBoundingClientRect();
-            return {width:reply.width,center:(reply.left+reply.right)/2,prompt:prompt.width,
+            return {width:reply.width,center:(reply.left+reply.right)/2,axis:log.getBoundingClientRect().left+log.clientWidth/2,prompt:prompt.width,
               right:prompt.right-reply.right,overflow:log.scrollWidth-log.clientWidth};
           });
           const label=theme+' Chat at '+width+' '+JSON.stringify(m);
           assert(m.width>=(width===390?320:800) && m.width<=850,label);
-          assert(Math.abs(m.center-width/2)<=12 && m.overflow<=1,label);
+          assert(Math.abs(m.center-m.axis)<=12 && m.overflow<=1,label);
           assert(m.prompt>=m.width*.8 && m.prompt<=m.width && Math.abs(m.right)<=1,label);
         }
       }
@@ -210,7 +239,7 @@ const mobile=process.env.HOLON_ENGINE;
       assert.equal(colors.size,looks.length);
       await p.goto(base+'/connections?theme=%22bad%22');
       assert.equal(await p.$eval('html',el=>el.dataset.holonLook),config.theme);
-      for(const look of ['yako','yako-ii']){
+      for(const look of ['yako','yako-ii','hadal','canopy']){
         await reading(look,390,830);
         await reading(look,320,640);
       }
@@ -411,11 +440,28 @@ const mobile=process.env.HOLON_ENGINE;
     await selectChat(config.session);
     await text('Style');
     await p.$eval('#studio select',s=>{s.value='riso';s.dispatchEvent(new Event('change'));});
-    assert.deepEqual(await p.$$eval('#studio select',ns=>ns.slice(4,7).map(n=>n.value)),['desk','decisions','recall']);
+    assert.deepEqual(await p.$$eval('#studio select',ns=>ns.slice(4,7).map(n=>n.value)),['desk','tasks','brief']);
+    // A saved personal profile still wins over the new shared defaults.
+    await p.evaluate(()=>{
+      const fields=document.querySelectorAll('#studio select');
+      fields[1].value='Book';fields[5].value='decisions';fields[6].value='recall';
+      fields[1].dispatchEvent(new Event('change',{bubbles:true}));
+    });
     await p.$eval('#box',b=>{b.value='An unsent draft';b.dispatchEvent(new Event('input'));});
     await Promise.all([p.waitForNavigation(),text('Apply layout')]);
     assert.equal(await p.$eval('#box',b=>b.value),'An unsent draft');
     assert.equal((await get()).styles.riso.font,'Book');
+    assert.deepEqual((await get()).styles.riso.pads,['desk','decisions','recall']);
+    await p.waitForFunction(()=>window.holon.state().link && !document.querySelector('#studioToggle').disabled);
+    assert.deepEqual(await p.$$eval('#looks input',rs=>rs.slice(0,2).map(r=>r.value)),['yako','yako-ii']);
+    assert.equal(await p.$eval('#looks label:last-child input',r=>r.value),'plain');
+    // A change through Settings on an idle Chat must not redirect it to Home.
+    await p.$eval('#box',field=>{field.value='';field.dispatchEvent(new Event('input'));});
+    await p.click('#talkset');
+    await Promise.all([p.waitForNavigation(),p.click('#looks input[value="hadal"]')]);
+    await p.waitForFunction(()=>window.holon.state().link && !document.querySelector('#studioToggle').disabled);
+    assert(await p.$eval('#studio',s=>s.hidden));
+    assert.equal(await p.$eval('body',s=>s.dataset.holonLook),'hadal');
     assert.deepEqual(errors,[]);
     console.log('All looks at 320–1360px, origin, revisions, notes, versions, checkpoints, style rejection and space recovery passed');
     await require('./front.cjs')(browser,base,mobile);

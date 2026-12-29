@@ -217,7 +217,7 @@ def theme_parts(name):
         if closer in text.lower() or "<!--" in text:
             return "", ""
         parts.append(text)
-    if name == "yako-ii" and parts[0]:
+    if name != STARTS_IN and "/* base: yako */" in parts[0].splitlines()[:2]:
         base, cockpit = theme_parts("yako")
         if not base or not cockpit:
             return "", ""

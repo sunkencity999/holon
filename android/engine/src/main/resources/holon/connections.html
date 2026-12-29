@@ -177,33 +177,39 @@
 
   /*HOLON_PALETTES*/
   html[data-holon-look]:not([data-holon-look="yako"]) {
-    --deep:var(--bg); --cy:var(--accent); --mg:var(--accent); --vi:var(--act);
+    --deep:var(--bg); --cy:var(--accent); --mg:var(--signal); --vi:var(--act);
     --rd:var(--ask); --am:var(--notice); --gr:var(--positive); --faint:var(--dim);
   }
-  html[data-holon-look="yako-ii"] body {--mg:#ff9966}
-  html[data-holon-look]:not([data-holon-look^="yako"]) {
+  html[data-holon-look]:not([data-holon-look="yako"]) body {background:var(--bg)}
+  html[data-holon-look]:not([data-holon-look="yako"]) body::before {display:none}
+  html[data-holon-look]:not([data-holon-look="yako"]) .top {background:var(--panel);border-color:var(--line)}
+  html[data-holon-look]:not([data-holon-look="yako"]) .top::after {background:var(--signal)}
+  html[data-holon-look]:not([data-holon-look="yako"]) .card h2 b {color:var(--signal)}
+  html[data-holon-look]:not([data-holon-look="yako"]) .chips button {border-color:var(--line);color:var(--act)}
+  html[data-holon-look]:not([data-holon-look="yako"]) #chip {box-shadow:none}
+  html[data-holon-look="plain"] {
     --tech:var(--deck-face);
   }
-  html[data-holon-look]:not([data-holon-look^="yako"]) body {background:var(--bg)}
-  html:not([data-holon-look^="yako"]) body::before,
-  html:not([data-holon-look^="yako"]) .top::after,
-  html:not([data-holon-look^="yako"]) .top b,
-  html:not([data-holon-look^="yako"]) .card h2 b,
-  html:not([data-holon-look^="yako"]) button b {display:none}
-  html:not([data-holon-look^="yako"]) .top h1 span {display:inline}
-  html:not([data-holon-look^="yako"]) .chips button {border-color:var(--line);color:var(--act)}
-  html:not([data-holon-look^="yako"]) .chips button:hover {border-color:var(--act)}
-  html:not([data-holon-look^="yako"]) #chip::before {box-shadow:none}
-  html:not([data-holon-look^="yako"]) input:focus {box-shadow:0 0 0 1px var(--accent)}
-  html:not([data-holon-look^="yako"]) .top h1,
-  html:not([data-holon-look^="yako"]) .card h2 {font-size:1.05rem;letter-spacing:normal;text-transform:capitalize;color:var(--ink)}
-  html:not([data-holon-look^="yako"]) label.f>span,
-  html:not([data-holon-look^="yako"]) summary {font-size:.78rem;letter-spacing:.06em}
-  html:not([data-holon-look^="yako"]) #chip {max-width:37%;min-width:0;box-shadow:none;letter-spacing:normal}
-  html:not([data-holon-look^="yako"]) .card,
-  html:not([data-holon-look^="yako"]) .card>div {clip-path:none;border-radius:var(--deck-radius)}
-  html:not([data-holon-look^="yako"]) button,
-  html:not([data-holon-look^="yako"]) a.btn {font:600 .85rem/1.25 system-ui,sans-serif;text-transform:capitalize;letter-spacing:normal;border-radius:var(--deck-radius);color:var(--ink)}
+  html[data-holon-look="plain"] body {background:var(--bg)}
+  html[data-holon-look="plain"] body::before,
+  html[data-holon-look="plain"] .top::after,
+  html[data-holon-look="plain"] .top b,
+  html[data-holon-look="plain"] .card h2 b,
+  html[data-holon-look="plain"] button b {display:none}
+  html[data-holon-look="plain"] .top h1 span {display:inline}
+  html[data-holon-look="plain"] .chips button {border-color:var(--line);color:var(--act)}
+  html[data-holon-look="plain"] .chips button:hover {border-color:var(--act)}
+  html[data-holon-look="plain"] #chip::before {box-shadow:none}
+  html[data-holon-look="plain"] input:focus {box-shadow:0 0 0 1px var(--accent)}
+  html[data-holon-look="plain"] .top h1,
+  html[data-holon-look="plain"] .card h2 {font-size:1.05rem;letter-spacing:normal;text-transform:capitalize;color:var(--ink)}
+  html[data-holon-look="plain"] label.f>span,
+  html[data-holon-look="plain"] summary {font-size:.78rem;letter-spacing:.06em}
+  html[data-holon-look="plain"] #chip {max-width:37%;min-width:0;box-shadow:none;letter-spacing:normal}
+  html[data-holon-look="plain"] .card,
+  html[data-holon-look="plain"] .card>div {clip-path:none;border-radius:var(--deck-radius)}
+  html[data-holon-look="plain"] button,
+  html[data-holon-look="plain"] a.btn {font:600 .85rem/1.25 system-ui,sans-serif;text-transform:capitalize;letter-spacing:normal;border-radius:var(--deck-radius);color:var(--ink)}
   html:not([data-holon-look="yako"]) #chip,
   html:not([data-holon-look="yako"]) .card>div {background:var(--panel)}
   html:not([data-holon-look="yako"]) input,

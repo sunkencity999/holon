@@ -36,7 +36,7 @@ body.studio-open #mobile-latest {display:none}
 @media(max-height:395px){body.typing #mobile-tools:not(.active){display:none} body.typing #mobile-tools.active {position:fixed;top:3px;right:8px;z-index:125;width:auto}body.typing #mobile-tools.active button:not(#mobile-stop){display:none}}
 @media(max-width:62rem) and (min-height:30.01rem) and (max-height:42rem) {
   body:not(.typing)[data-theme="yako"] .yk-stage {min-height:5.25rem}
-  /* Home collapses the ring on narrow screens, leaving a three-row grid. */
+  /* Home and the other workspace views size their own rows. */
   body:not(.typing):not(.studio-open)[data-theme="yako"] #yk {grid-template-rows:auto minmax(min-content,27vh) minmax(0,1fr) auto}
   body[data-theme="yako"] #talkhint:not(.warn):not(.live) {display:none}
   body[data-theme="yako"] form {padding-top:.24rem}
@@ -44,34 +44,51 @@ body.studio-open #mobile-latest {display:none}
 }
 @media(max-width:390px){#mobile-tools.active button:disabled{display:none}}
 
-/* In portrait the ring shares a row with Connections while reading. The
-   keyboard and Home already have their own layouts without a ring. */
+/* Fold the mic only in Chat. Keep Home’s dial visible and restore the
+   reading layout when returning to Chat. */
 #yk-reading {display:none}
 @media(max-width:62rem) and (min-height:30.01rem) {
   body:not(.typing) #yk-reading {display:block;min-height:44px;font:700 .72rem/1 system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;color:var(--yk-cy);background:none;border:1px solid var(--yk-line);padding:0 .55rem;cursor:pointer}
   #yk-reading[aria-pressed=true] {border-color:var(--yk-cy)}
   body:not(.typing):not(.studio-open)[data-theme="yako"] #yk.yk-reading {grid-template-rows:auto auto minmax(0,1fr) auto}
-  #yk.yk-reading .yk-core {flex-direction:row;align-items:flex-start;gap:.4rem;padding:.35rem 0 0}
-  #yk.yk-reading .yk-core::before,#yk.yk-reading .yk-readout,#yk.yk-reading #yk-ring {display:none}
-  #yk.yk-reading .yk-stage {flex:0 0 48px;min-height:48px;height:48px}
-  #yk.yk-reading #mic {width:48px;height:48px;align-items:center;border-color:var(--yk-cy)}
-  #yk.yk-reading #mic.live {border-color:var(--yk-mg)}
-  #yk.yk-reading #mic svg {margin:0;width:1.35rem;height:1.35rem;color:var(--yk-cy)}
-  #yk.yk-reading #mic.live svg {color:var(--yk-mg)}
-  #yk.yk-reading #mic.deaf svg {color:var(--yk-dim)}
-  #yk.yk-reading #mic:focus-visible {outline:2px solid var(--yk-cy);outline-offset:1px}
-  #yk.yk-reading #talkbar {flex:1;min-width:0;gap:.3rem;padding:2px 0}
-  #yk.yk-reading #talkhint:not(.warn):not(.live) {display:none}
-  #yk.yk-reading #talkends {gap:.35rem}
-  #yk.yk-reading #talkends>* {font:650 .7rem/1 system-ui,sans-serif;letter-spacing:.03em;color:var(--yk-ink);padding:.35rem .45rem;min-height:44px;display:inline-flex;align-items:center}
-  #yk.yk-reading #talkends>[hidden] {display:none}
+  body:not(.studio-open) #yk.yk-reading .yk-core {flex-direction:row;align-items:flex-start;gap:.4rem;padding:.35rem 0 0}
+  body:not(.studio-open) #yk.yk-reading .yk-core::before,body:not(.studio-open) #yk.yk-reading .yk-readout,body:not(.studio-open) #yk.yk-reading #yk-ring {display:none}
+  body:not(.studio-open) #yk.yk-reading .yk-stage {flex:0 0 48px;min-height:48px;height:48px}
+  body:not(.studio-open) #yk.yk-reading #mic {width:48px;height:48px;align-items:center;border-color:var(--yk-cy)}
+  body:not(.studio-open) #yk.yk-reading #mic.live {border-color:var(--yk-mg)}
+  body:not(.studio-open) #yk.yk-reading #mic svg {margin:0;width:1.35rem;height:1.35rem;color:var(--yk-cy)}
+  body:not(.studio-open) #yk.yk-reading #mic.live svg {color:var(--yk-mg)}
+  body:not(.studio-open) #yk.yk-reading #mic.deaf svg {color:var(--yk-dim)}
+  body:not(.studio-open) #yk.yk-reading #mic:focus-visible {outline:2px solid var(--yk-cy);outline-offset:1px}
+  body:not(.studio-open) #yk.yk-reading #talkbar {flex:1;min-width:0;gap:.3rem;padding:2px 0}
+  body:not(.studio-open) #yk.yk-reading #talkhint:not(.warn):not(.live) {display:none}
+  body:not(.studio-open) #yk.yk-reading #talkends {gap:.35rem}
+  body:not(.studio-open) #yk.yk-reading #talkends>* {font:650 .7rem/1 system-ui,sans-serif;letter-spacing:.03em;color:var(--yk-ink);padding:.35rem .45rem;min-height:44px;display:inline-flex;align-items:center}
+  body:not(.studio-open) #yk.yk-reading #talkends>[hidden] {display:none}
 }
 @media(max-width:34rem) {
   #yk .yk-comm .yk-head {gap:.35rem;letter-spacing:.1em}
   #yk .yk-comm .yk-head i {font-size:0;letter-spacing:0}
   #yk .yk-comm #fresh {margin-left:0}
-  #yk.yk-reading #talkends>*::before {display:none}
+  body:not(.studio-open) #yk.yk-reading #talkends>*::before {display:none}
 }
 @media(max-width:23rem) {
   #yk .yk-comm .yk-head b {display:none}
 }
+
+/* The Work sheet lives outside #yk. Use the active instrument palette. */
+body[data-theme="yako"] #mobile-work>div {
+  background:var(--bg);color:var(--ink);border-color:var(--line);border-radius:0
+}
+body[data-theme="yako"] #mobile-work .mHead {border-color:var(--line)}
+body[data-theme="yako"] #mobile-work :is(button,input,select,textarea) {
+  color:var(--ink);background:var(--panel);border-color:var(--line);border-radius:2px
+}
+body[data-theme="yako"] #mobile-work h3 {color:var(--accent)}
+body[data-theme="yako"] #mobile-work p {color:var(--dim)}
+body[data-theme="yako"] #mobile-work button.primary {color:var(--bg);background:var(--accent);border-color:var(--accent)}
+body[data-theme="yako"] #mobile-work button.danger,body[data-theme="yako"] #mobile-tools #mobile-stop {
+  color:var(--ask);border-color:currentColor;background:var(--bg)
+}
+body[data-theme="yako"] #mobile-work [role=alert] {color:var(--notice)}
+body[data-theme="yako"] #mobile-work button:focus-visible,body[data-theme="yako"] #mobile-tools button:focus-visible {outline-color:var(--notice)}
