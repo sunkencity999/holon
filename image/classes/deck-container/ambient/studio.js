@@ -227,6 +227,8 @@
     });
   }
   const here=token=>token===seq&&!ui.hidden&&!privateMode();
+  const skills=learnedSkills({space,doc:()=>state,change,show,here,page,pane,begin,btn,primary,row,field,choice,
+    heading,noteLine,panel,stamp,cut,uid,notice,call,api,fillDraft,toChat:()=>chat(),load,apiJSON});
   const social=socialWorkspace({space,change,call,show,here,begin,page,btn,primary,row,field,choice,heading,label,
     notice,panel,noteLine,stamp,cut,uid,lastReply,capture,requestTask});
   const web=webWorkspace({space,change,call,show,here,page,pane,btn,primary,row,field,choice,checked,heading,label,
@@ -244,6 +246,7 @@
   }
   let readingPlace=null;
   function chat() {
+    skills.stopPath();
     web.leave();
     releasePreview();
     if(view==="Web")page.textContent="";
@@ -281,9 +284,11 @@
     const token=++seq;
     releasePreview();pane.scrollTop=0;page.textContent="";notice("");
     tabButtons.forEach((b,i)=>b.setAttribute("aria-pressed",String(tabs[i]===next)));
+    skills.visit(next);
     if(next==="Home")home();
     if(next==="Web")web.render(token,item);
     if(next==="More")more();
+    if(next==="Skills")skills.render(token,item);
     if(next==="Welcome")front.welcome(token);
     if(next==="Shelf")front.shelf(token,item);
     if(next==="Heartbeat")heartbeat(token);
@@ -347,7 +352,7 @@
     if(top)copy.append(el("time","",stamp(top.at)));
     const continueWith=checkpoint ? primary("Resume →",goTo("Mark")) :
       recent?primary("Open "+recent.kind.toLowerCase()+" →",()=>show("Focus",recent)):primary("Catch a thought",()=>capture(box.value,"Composer"));
-    copy.append(row(continueWith,btn("Hold my place",goTo("Mark")),pulseButton(),btn("Social",goTo("Social"))));
+    copy.append(row(continueWith,btn("Hold my place",goTo("Mark")),pulseButton(),btn("Learned skills",goTo("Skills")),btn("Social",goTo("Social"))));
     if(cockpit && look!=="ghost")hero.append(art);
     else hero.classList.add("text-only");
     hero.append(copy);land.append(hero);
@@ -845,7 +850,7 @@
   function ping(){
     if(document.hidden || !S.link || privateMode() || Date.now()-lastPing<55000)return;
     lastPing=Date.now();
-    call("heartbeat",{op:"badge"}).then(m=>badge(m.heartbeat.unread)).catch(()=>{});
+    call("heartbeat",{op:"badge"}).then(m=>{badge(m.heartbeat.unread);skills.sync(m.heartbeat.enabled);}).catch(()=>{});
   }
   function pulseButton(){
     const b=btn("Heartbeat",goTo("Heartbeat"));
@@ -979,7 +984,7 @@
     const run=action=>()=>heartbeat(token,action);
     let zone;
     try{zone=Intl.DateTimeFormat().resolvedOptions().timeZone;}catch(e){}
-    if(!op){begin("Heartbeat","Checking the deck…");op="read";}
+    if(!op){begin("Heartbeat","Checking the deck…");op=S.self?"status":"read";}
     try{
       const h=(await call("heartbeat",{op,zone})).heartbeat;
       if(!here())return;
@@ -988,17 +993,21 @@
       page.textContent="";
       begin("Heartbeat",h.enabled?"Hourly checks · Morning review at 8 a.m. · "+(h.zone||"device time"):"Off · No scheduled checks or reviews");
       if(!h.enabled){
+        skills.sync(false);
         page.append(panel("Check system health every hour","Holon checks the computer or phone and deck services, then suggests fixes. Desktop host checks require a connected helper or a native installation. It can consult public Holon releases and issues on GitHub without sending private text. It never applies repairs or upgrades on its own."),
           panel("Review previous work at 8 a.m.","Once each morning, short excerpts from saved memory and recent conversations across this deck go to your configured model. This may use a paid provider. If unavailable, a local review looks for unfinished work."),
           noteLine("Only the latest report stays on this deck. Turning Heartbeat off clears it. "+
             (MOBILE?"Android may delay background work. Alerts use your existing notification permission.":"The desktop harness must be running. New reports appear in Home.")),
-          row(primary("Enable heartbeat",run("enable")),btn("Back to Home",goTo("Home"))));
+          row(primary(h.paused?"Resume heartbeat":"Enable heartbeat",run("enable")),btn("Back to Home",goTo("Home"))));
+        if(h.paused)page.append(noteLine("Paused · Reports and history are saved. Resuming also restarts any scheduled workflows, watches and curiosity threads."),
+          clearButton("Turn off and clear report","Erase all Heartbeat reports, watches, workflows and curiosity history?",run("disable")));
         return;
       }
       if(h.running){
         page.append(noteLine("Checking the deck… You can leave this page."));
         setTimeout(()=>{if(here())heartbeat(token,"status");},1500);
       }
+      skills.heartbeat(h);
       const watched=h.watches||[];
       page.append(btn("Pilot workflows",()=>show("Web",{pilot:{}})));
       if(h.pendingWorkflows)page.append(noteLine(h.pendingWorkflows+" scheduled web runs have results or need review. Open Pilot in the originating workspace."));
@@ -1043,6 +1052,7 @@
           controls.append(btn("Review today",run("review")));
         if(h.unread)controls.append(btn("Mark read",run("read")));
       }
+      if(MOBILE)controls.append(btn("Pause heartbeat",run("pause")));
       controls.append(h.curiosity||watched.length?clearButton("Turn off and clear report","Turn off Heartbeat and erase this report, all page watches and curiosity history?",run("disable")):
         btn("Turn off and clear report",run("disable")));
       page.append(controls,noteLine("Changes to watched pages get a badge. "+(h.curiosity?"New health findings and curiosity items also get badges. Morning follow-ups stay here.":"New health findings and the morning review also get badges.")));
@@ -1158,7 +1168,7 @@
 
   function more(){
     begin("Workspace tools","Local to this deck. The PRE or Android engine owns conversation history and memory.");
-    page.append(row(primary("Spaces",goTo("Spaces")),pulseButton(),btn("Social",goTo("Social")),btn("Hold my place",goTo("Mark")),btn("Catch this",()=>capture(box.value,"Composer")),
+    page.append(row(primary("Spaces",goTo("Spaces")),pulseButton(),btn("Learned skills",goTo("Skills")),btn("Social",goTo("Social")),btn("Hold my place",goTo("Mark")),btn("Catch this",()=>capture(box.value,"Composer")),
       btn("What changed?",goTo("Briefing")),btn("Hand off",goTo("Transfer")),btn("Talk and theme settings",()=>{chat();$("talkset").click();}),btn("Smart Pull",openPicker)));
     const mind=(api.identity||{}).live || (api.identity||{}).mind || {};
     page.append(heading("Current deck"),noteLine((MOBILE?"Android":"Desktop")+" · "+(mind.model || S.mind || "model unknown")+" · "+(S.mode || "current")+" · "+look),
@@ -1273,7 +1283,7 @@
   document.addEventListener("holon:paint",()=>{
     toggle.disabled=loading || !!active() || privateMode();
     ping();
-    if(!ui.hidden && ((S.busy&&(!S.self||view==="Web"))||S.voiceLoop||S.asks.size||privateMode()))chat();
+    if(!ui.hidden && ((S.busy&&(!S.self||view==="Web"))||S.voiceLoop||(S.asks.size&&!(MOBILE&&S.self))||privateMode()))chat();
     // A turn that ended with the link (no "done" came): the look it chose is saved, and is worn the next time the page loads.
     if(api.lookWaiting && !S.busy && !S.link){api.lookWaiting=null;const waits=$("looknote");if(waits)waits.hidden=true;}
     if(!cockpit && look!=="plain" && !MOBILE && presence()==="listening")$("state").textContent="Ready · mic closed";
@@ -1304,7 +1314,7 @@
   });
   // Releasing a conversation never submits a draft or starts an old job.
   const original=api.canSubmit;
-  api.canSubmit=text=>!changing && !saving && original(text);
+  api.canSubmit=text=>!changing && !saving && !skills.command(text) && original(text);
   toggle.disabled=true;
   load().then(()=>{
     loading=false;applyStyle();applyPolicy();toggle.disabled=!!active()||privateMode();

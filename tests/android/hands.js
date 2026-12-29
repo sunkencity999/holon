@@ -299,6 +299,23 @@ const noticesOn = (on) => {
       await p.ev("(function(){var all=document.querySelectorAll('#looks input');for(var i=0;i<all.length;i++)if(all[i].value===" + JSON.stringify(look0) + ")all[i].click();return true})()");
       const back = await p.wait(WORN(look0), 20000);
       check("the look is put back for the rest of this", !!back && !(await panel()) && !(await home()), await p.ev("HOLON.theme"));
+      // Real WebView accessibility trees change as the person approves. The
+      // named Home button and its Heartbeat tile must remain operable.
+      const mode = name => p.ev("Array.from(document.querySelectorAll('#mobile-tools button')).find(b=>b.textContent==='" + name + "').click(),true");
+      await mode("Step");
+      const reviewed = async () => {
+        for (let i=0;i<3;i++) await onPage(true)();
+      };
+      r = await screen({action:"run",steps:[{action:"see"},{action:"tap",on:"button: Home"},
+        {action:"tap",on:"button: Heartbeat"},{action:"see"}]}, {during:reviewed});
+      check("in Step, the deck can open its own Heartbeat panel through the review overlay",
+        !/^Error/.test(r) && await p.ev("document.querySelector('#studio h2').textContent==='Heartbeat'"), r.slice(0,300));
+      if(await home())await p.ev("(document.getElementById('studioToggle').click(),true)");
+      r = await screen({action:"run",steps:[{action:"see"},{action:"tap",on:opener},
+        {action:"tap",on:radio[other]}]}, {during:reviewed});
+      check("Step can change a setting after review", !/^Error/.test(r) && (await release())===other,r.slice(0,300));
+      await p.ev("(document.querySelector('input[name=rel][value=" + was + "]').click(),document.getElementById('setdone').click(),true)");
+      await mode("Ask");
     }
 
     if (quiet("pm path org.holon.fixture")) {

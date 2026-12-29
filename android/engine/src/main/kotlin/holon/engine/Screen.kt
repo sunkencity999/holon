@@ -313,7 +313,7 @@ object Care {
 
 /**
  * What of the deck's own page its hands may work: its settings and its Home
- * panels, and the two buttons that open them. A thing is placed by the names
+ * panels, and the named buttons that open them. A thing is placed by the names
  * the page's own code gave its parts (element ids), which the web view tells.
  * Where it tells none, nothing of the page is the hands' to press. What a
  * conversation holds cannot give itself such a name: a part is placed by what
@@ -322,13 +322,14 @@ object Care {
 object Own {
     private const val PANEL = "settings"
     private val SURFACES = setOf(PANEL, "studio")
-    private val OPENERS = setOf("talkset", "studioToggle")
+    private val OPENERS = setOf("talkset", "studioToggle", "studioHeartbeat")
+    fun opener(item: Outline.Item) = item.node.id in OPENERS && item.node.pressable
     /** The ways to the connections page: the mind, the keys, the tools, what the deck asks first. */
     private val DOORS = setOf("door", "doorconn", "doorpre", "doormem")
     /** Where the person speaks to the deck. */
     private val SPEECH = setOf("f", "box", "go", "mic")
     /** What the conversation holds, the card that asks for approval among it. */
-    private val TALK = setOf("log")
+    private val TALK = setOf("log", "review", "camera-review", "stop")
 
     class Plan(val open: Set<UiNode>, val doors: Set<UiNode>, val speech: Set<UiNode>, val named: Boolean, val panel: Set<UiNode> = emptySet())
 
@@ -369,7 +370,7 @@ object Own {
     const val ASK = "this lets the deck work its own page with its hands for this turn: its settings and its Home panels"
 
     /** Home buttons that clear what is kept, hand something off this phone, or start what then runs on its own. */
-    private val WEIGHTY = Regex("(?i)\\b(clear|removal|offer|hand off|restore default|start background|start watching|enable|request a suggestion|i published)\\b")
+    private val WEIGHTY = Regex("(?i)\\b(clear|removal|offer|hand off|restore default|start background|start watching|enable|disable|resume|pause|save skill|save revision|request a suggestion|i published)\\b")
 
     /**
      * A choice in the deck's own settings panel (a radio, a switch): the turn's yes was for exactly this, and a word in
@@ -562,13 +563,34 @@ fun screenTool(hands: Hands): Tool {
             hold("dispatch",ctx)
         }
 
-        private fun matches(old: Outline, fresh: Outline): Boolean =
-            old.place == fresh.place && old.screen.keyboard == fresh.screen.keyboard && old.screen.width == fresh.screen.width && old.screen.height == fresh.screen.height &&
-                old.items.size == fresh.items.size && old.items.indices.all { i ->
-                    val a = old.items[i]; val b = fresh.items[i]
-                    a.key == b.key && a.depth == b.depth && a.node.value == b.node.value &&
-                        a.node.flags == b.node.flags && a.node.box.toString() == b.node.box.toString()
+        private fun matches(old: Outline, fresh: Outline, target: Outline.Item? = null): Boolean {
+            if (old.place != fresh.place || old.screen.own != fresh.screen.own || old.screen.keyboard != fresh.screen.keyboard ||
+                old.screen.width != fresh.screen.width || old.screen.height != fresh.screen.height) return false
+            // A confirmation appends a receipt and Home may finish loading unrelated
+            // cards. For a known navigation button require a unique, identical control
+            // in both trusted trees. Dispatch still refreshes the original node handle.
+            fun same(a: Outline.Item, b: Outline.Item) =
+                a.key == b.key && a.depth == b.depth && a.node.id == b.node.id && a.node.value == b.node.value &&
+                    a.node.flags == b.node.flags && a.node.box.toString() == b.node.box.toString()
+            if (old.screen.own && target != null && Own.opener(target)) {
+                fun button(o: Outline): Outline.Item? {
+                    val found=o.items.singleOrNull { it.node.id==target.node.id } ?: return null
+                    return found.takeIf { Own.opener(it) && it.node in Own.plan(o.screen).open }
                 }
+                val a=button(old) ?: return false
+                val b=button(fresh) ?: return false
+                return same(a,target) && same(a,b)
+            }
+            // For edits compare the whole operable panel. Other apps keep the full screen check.
+            fun controls(o: Outline): List<Outline.Item> {
+                if (!o.screen.own) return o.items
+                val plan = Own.plan(o.screen)
+                return o.items.filter { it.node in plan.open }
+            }
+            val left = controls(old)
+            val right = controls(fresh)
+            return left.size == right.size && left.indices.all { i -> same(left[i],right[i]) }
+        }
 
         private fun step(args: JsonObject, ctx: ToolContext, mine: Eyes, full: Boolean, chained: Boolean = false): String {
             val action = requireNotNull(args["action"].str())
@@ -587,15 +609,27 @@ fun screenTool(hands: Hands): Tool {
             var plan: Own.Plan? = null           // set when it is the deck's own page that is worked
             if (action != "open" && action != "wait") {
                 before = look(mine, ctx.abort)
-                val screen = before.screen
+                var screen = before.screen
                 if (ctx.step) {
-                    if (screen.own || Care.guarded(screen)) throw Refused("Choose an ordinary app for Step.")
+                    if (Care.guarded(screen)) throw Refused("Choose an ordinary app for Step.")
                     if (ctx.scope == null) {
-                        if (!ctx.confirm("Inspect only ${screen.app} · ${screen.title.take(80)} in this job?")) throw Refused("Window not selected.")
+                        val why = if (screen.own) "Inspect Holon and work its settings and Home panels for this turn? Each change needs your approval."
+                            else "Inspect only ${screen.app} · ${screen.title.take(80)} in this job?"
+                        if (!ctx.confirm(why)) throw Refused("Window not selected.")
                         ctx.scope = before.place
+                        if (screen.own) {
+                            mine.letSelf = ctx.turn
+                            ctx.tell(json("type" to "holon_self", "on" to true))
+                            before = settled(mine, ctx.abort)
+                            screen = before.screen
+                            if (!screen.own) throw Refused("Holon is no longer in front. Inspect again.")
+                        }
                     }
                     if (ctx.scope != before.place) throw Refused("The selected window has changed. Start a new job.")
-                    if (does && (previous == null || !matches(previous,before))) throw Refused("The target changed. Inspect again.")
+                    if (does) {
+                        val target = if (screen.own && action=="tap") find(args,mine) else null
+                        if (previous == null || !matches(previous,before,target)) throw Refused("The target changed. Inspect again.")
+                    }
                 }
                 // An app that guards something is asked about once a turn, looking included.
                 if (Care.guarded(screen) && mine.letInto != ctx.turn + "|" + screen.pkg) {
@@ -628,9 +662,10 @@ fun screenTool(hands: Hands): Tool {
                 }
             }
 
-            fun recheck() {
+            fun recheck(target: Outline.Item? = null) {
                 hold(action,ctx)
-                if (before != null && !matches(before, Outline.of(hands.look(), Refs())))
+                if (before?.screen?.own == true && ctx.asking()) throw Refused("Answer the pending question first.")
+                if (before != null && !matches(before, Outline.of(hands.look(), Refs()),target))
                     throw Refused("Target changed before dispatch. Review again.")
                 hold(action,ctx)
             }
@@ -699,7 +734,7 @@ fun screenTool(hands: Hands): Tool {
                     val name = item?.let { (if (it.n > 0) "[${it.n}] " else "") + it.role + " \"" + it.label + "\"" } ?: "the point $x, $y"
                     // A named thing by its own action where it has one; otherwise a finger where it is.
                     val ms = if (long) 650L else 60L
-                    recheck()
+                    recheck(named)
                     val done = if (named != null) (named.n > 0 && hands.act(named.node, if (long) "long_click" else "click"))
                         else hands.touch(listOf(x!! to y!!), ms)
                     if (!done) throw Refused("the device would not press $name")

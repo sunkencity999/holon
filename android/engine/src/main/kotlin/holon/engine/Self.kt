@@ -181,6 +181,7 @@ class Self(private val engine: Engine) {
         append("- pace: ").append(config.pace).append("   (").append(Config.PACE.keys.joinToString(" | ")).append(": how long you show where you are about to press)\n")
         append("- look: ").append(page["theme"].str() ?: PageFiles.defaultTheme).append("   (").append(PageFiles.themes.keys.joinToString(" | ")).append(": how your page is dressed; seen when the page is next opened)\n")
         append("- talk_release: ").append(page["ptt_release"].str() ?: "send").append("   (send | fill: what becomes of spoken words when the talk key is let go)\n")
+        append("- heartbeat: ").append(now("heartbeat")).append("   (on | off, pauses without clearing history)\n")
         append("- confirm: ").append(config.confirm).append("   (").append(ORDER.joinToString(" < ")).append(": what you ask the person first. You may only move it to the right, to more careful)\n")
         append("\nThese are the person's alone, on the connections page:\n")
         val cfg = config.mind
@@ -205,6 +206,7 @@ class Self(private val engine: Engine) {
     private fun now(name: String): String? = when (name) {
         "name" -> config.name
         "pace" -> config.pace
+        "heartbeat" -> if (engine.heartbeat.handle("badge")["enabled"].bool()==true) "on" else "off"
         "confirm" -> config.confirm
         "look" -> engine.settings.load()["theme"].str() ?: PageFiles.defaultTheme
         "talk_release" -> engine.settings.load()["ptt_release"].str() ?: "send"
@@ -219,6 +221,7 @@ class Self(private val engine: Engine) {
         fun oneOf(choices: Collection<String>) = if (value in choices) null else "Error: $name is one of " + choices.joinToString(", ")
         return when (name) {
             "name" -> if (value.length > 40) "Error: a name is 40 characters at most" else null
+            "heartbeat" -> oneOf(listOf("on","off"))
             "pace" -> oneOf(Config.PACE.keys)
             "look" -> oneOf(PageFiles.themes.keys)
             "talk_release" -> oneOf(listOf("send", "fill"))
@@ -237,6 +240,9 @@ class Self(private val engine: Engine) {
         val value = args["value"].text()?.trim().orEmpty()
         val was = now(name) ?: return null
         if (was == value) return null
+        if (name == "heartbeat") return if (value=="on")
+            "Start hourly device checks and morning reviews? Memory and chat excerpts go to your configured model. Saved curiosity, page watches and scheduled workflows resume."
+            else "Pause Heartbeat and its scheduled work? Reports, watches and history stay saved."
         return "this changes one of the deck's own settings: $name, from \"$was\" to \"${value.take(60)}\""
     }
 
@@ -248,6 +254,7 @@ class Self(private val engine: Engine) {
         if (was == value) return "$name was already $value."
         try {
             when (name) {
+                "heartbeat" -> engine.heartbeat.handle(if (value=="on") "enable" else "pause")
                 "name" -> config.name = value
                 "pace" -> config.pace = value
                 "confirm" -> config.confirm = value
@@ -260,6 +267,16 @@ class Self(private val engine: Engine) {
             "name" -> " You go by it from the next thing the person says."
             else -> ""
         }
+    }
+
+    fun heartbeat(): String {
+        val status = engine.heartbeat.handle("status")
+        // Don't send the private brief, watched addresses or report text to the model.
+        return json("enabled" to status["enabled"], "paused" to (status["paused"].bool()==true),
+            "running" to status["running"], "zone" to status["zone"], "lastCheckMs" to status["at"],
+            "reviewedToday" to status["reviewed"], "unread" to (status["unread"].bool()==true),
+            "curiosity" to (status["curiosity"].obj()!=null), "watchCount" to status["watches"].arr().orEmpty().size,
+            "pendingWorkflows" to status["pendingWorkflows"]).compact()
     }
 
     fun tools(): String = buildString {
@@ -367,8 +384,8 @@ fun selfTool(engine: Engine): Tool = object : Tool("deck",
         "every tool you have and why one is missing (tools), and the source code you were built from, which the app carries " +
         "(source_list, source_search, source_read). Use it rather than guess when asked what you are, what you can do, or how you work.",
     params(listOf("action"),
-        "action" to oneOf("what to look at", "about", "settings", "set", "tools", "source_list", "source_search", "source_read"),
-        "name" to text("set: which setting (name, pace, look, talk_release, confirm)"),
+        "action" to oneOf("what to look at", "about", "settings", "heartbeat", "set", "tools", "source_list", "source_search", "source_read"),
+        "name" to text("set: which setting (name, pace, look, talk_release, confirm, heartbeat on/off)"),
         "value" to text("set: what it should be"),
         "path" to text("source_read: the file, as source_list names it. source_list and source_search: a folder to keep to (engine, app, page, docs, build)"),
         "query" to text("source_search: the words or the name to look for"),
@@ -383,11 +400,12 @@ fun selfTool(engine: Engine): Tool = object : Tool("deck",
     override fun run(args: JsonObject, ctx: ToolContext): String = when (args["action"].str()) {
         "about" -> self.about(ctx.session)
         "settings" -> self.settings()
+        "heartbeat" -> self.heartbeat()
         "set" -> self.set(args)
         "tools" -> self.tools()
         "source_list" -> self.sourceList(args["path"].str() ?: "")
         "source_search" -> self.sourceSearch(args["query"].str() ?: "", args["path"].str() ?: "")
         "source_read" -> self.sourceRead(args["path"].str() ?: "", args["offset"].int() ?: 0, engine.mind(false).context)
-        else -> "Error: action is one of about, settings, set, tools, source_list, source_search, source_read"
+        else -> "Error: action is one of about, settings, heartbeat, set, tools, source_list, source_search, source_read"
     }
 }

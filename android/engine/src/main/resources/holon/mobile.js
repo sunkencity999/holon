@@ -134,7 +134,7 @@
   const tabs = [["pre","Ask"],["guide","Show me"],["step","Step"]].map(pair => button(bar,pair[1],() => {
     if (S.busy) return;
     if (api.privateGuide) {api.privateGuide=false;box.value="";restore();grow();}
-    mode = pair[0]; refresh();
+    S.mode = mode = pair[0]; refresh();
     status(mode==="guide"?"Only this question · no tools or history":mode==="step"?"Review every step · one target window":"Phone tools · your approval settings");
   }));
   api.restrictMode = next => {

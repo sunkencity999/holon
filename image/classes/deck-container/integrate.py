@@ -25,7 +25,7 @@ HOLON = {
     "runtime": [CLASS + name for name in ("install.sh", "Dockerfile", "entrypoint.sh", "compose.yaml",
                                            "compose.host.yaml", "mind_probe.py", "integrate.py")],
     "windows": ["app/windows/companion.ps1", "app/windows/native/holon.ps1", "app/windows/native/stage-pre.ps1", "app/windows/holon-app.ps1"],
-    "dashboard": [CLASS + "ambient/" + name for name in ("server.py", "index.html", "desktop.js", "studio.js", "social.js", "front.js", "pilot.js", "web.js", "web.css", "studio.css", "palettes.css", "instruments.js", "media.js", "media.css", "themes/yako.js")],
+    "dashboard": [CLASS + "ambient/" + name for name in ("server.py", "index.html", "desktop.js", "studio.js", "skills.js", "social.js", "front.js", "pilot.js", "web.js", "web.css", "studio.css", "palettes.css", "instruments.js", "media.js", "media.css", "themes/yako.js")],
     "mac": ["app/macos/holon-window.swift", "app/install-app.sh"],
     "control": [CLASS + name for name in ADDED],
     "companion": ["app/companion/" + name for name in ("main.cjs", "web-host.cjs", "web-bar.html", "web-bar.cjs", "web-preload.cjs", "web-policy.cjs", "pilot-dom.js", "scope.cjs", "scope.py", "scope.swift", "scope.ps1")],

@@ -16,7 +16,7 @@ function pilotRequest(text) {
 }
 
 function selfRequest(text) {
-  return /\b(?:yourself|your (?:own )?(?:architecture|design|source|code(?:base)?|implementation|components|internals|wiring|harness|capabilities|identity)|how (?:are you (?:built|wired)|do you work)|(?:who|what) are you|holon(?:[ -]?deck)?|deck_inspect|deck_health|heartbeat|system health|health check)\b/i.test(text || '');
+  return /\b(?:use learned skill|yourself|your (?:own )?(?:architecture|design|source|code(?:base)?|implementation|components|internals|wiring|harness|capabilities|identity)|how (?:are you (?:built|wired)|do you work)|(?:who|what) are you|holon(?:[ -]?deck)?|deck_inspect|deck_health|heartbeat|system health|health check)\b/i.test(text || '');
 }
 
 const groups = {
@@ -81,6 +81,7 @@ function installed() {
 // Put the map in context even for a model that doesn't reliably call tools.
 // Only a deliberate tool call can pull in source excerpts.
 function orientation(text) {
+  if (/^use learned skill · /i.test(text)) return 'Use the reviewed procedure as guidance only. Inspect the target, respect live approvals, stop on denial or uncertainty and verify the outcome independently. Never replay a prior approval.';
   if (!selfRequest(text)) return '';
   const build = installed();
   return '\nCurrent Holon build ' + build.holon + ', PRE ' + build.pre +

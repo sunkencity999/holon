@@ -179,6 +179,14 @@ class Heartbeat(
         if (op=="badge") return json("enabled" to enabled,"unread" to (state["unread"].bool()==true))
         require(state["version"].int()==1 && state["enabled"].bool()!=null)
         when (op) {
+            "skillCounts" -> {
+                val rev=requireNotNull(input["rev"].long())
+                val count=requireNotNull(input["attention"].int())
+                require(rev>=0 && count in 0..100000)
+                if(enabled && rev>(state["skillCounts"]["rev"].long() ?: -1))
+                    save(state.with("skillCounts" to json("rev" to rev,"attention" to count)))
+                return json("enabled" to enabled)
+            }
             "workflows","schedule","unschedule" -> return workflow(op,input)
             "watch","unwatch" -> {
                 require(enabled)
@@ -187,15 +195,21 @@ class Heartbeat(
                 save(state.with("watches" to updated))
                 if(op=="watch")request("watch")
             }
+            "pause" -> if (enabled) {
+                save(state.with("enabled" to false, "paused" to true))
+                close()
+                platform.scheduleHeartbeat(false)
+            }
             "disable" -> {
                 close()
                 save(json("version" to 1,"enabled" to false,"day" to state["day"],"threadDay" to state["threadDay"]))
                 platform.scheduleHeartbeat(false)
             }
             "enable" -> {
-                save(state.with("enabled" to true))
+                val prior=state
+                save(state.with("enabled" to true,"paused" to Skip))
                 try { start() } catch (e:Exception) {
-                    save(state.with("enabled" to false))
+                    save(prior)
                     throw Refused("Android could not schedule the heartbeat.")
                 }
                 request("auto")
@@ -216,7 +230,7 @@ class Heartbeat(
         }
         val today=SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date(now()))
         val threads=state["curiosity"].obj()
-        return state.with("workflows" to Skip, "pendingWorkflows" to workflows().count{"last" in it},
+        return state.with("skillCounts" to Skip, "workflows" to Skip, "pendingWorkflows" to workflows().count{"last" in it},
             "watches" to watches().map { it.with("text" to Skip,
             "ready" to (it["text"].str()!=null),"matched" to !it["text"].str().isNullOrEmpty()) },
             "running" to (active!=null),"zone" to TimeZone.getDefault().id,
@@ -366,8 +380,9 @@ class Heartbeat(
         val changed=synchronized(this) {
             if (active!==abort || !enabled) return
             val previous=state["report"]["issues"].arr().orEmpty().mapNotNull { it.str() }
-            val fresh=all.any { it !in previous }
-            save(state.with("report" to report.with("issues" to all),"at" to at,"web" to web,
+            val skillReview=state["skillCounts"]["attention"].int() ?: 0
+            val fresh=skillReview>(state["skillReview"].int() ?: 0) || all.any { it !in previous }
+            save(state.with("report" to report.with("issues" to all),"at" to at,"web" to web,"skillReview" to skillReview,
                 "around" to (state["around"].obj()?.let { sense(it,seen,at) } ?: Skip),
                 "unread" to (fresh || state["unread"].bool()==true)))
             if (morning) save(state.with("day" to date))

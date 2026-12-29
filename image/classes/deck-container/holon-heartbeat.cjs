@@ -272,8 +272,9 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
       }
       if(!safe())return;
       report.issues.push(...web.extra);
-      const changed=report.issues.some(x=>!state.report?.issues.includes(x));
-      save({...state,at,report,web,around:around(),unread:Boolean(state.unread||changed)});
+      const skillReview=state.skillCounts?.attention||0;
+      const changed=skillReview>(state.skillReview||0)||report.issues.some(x=>!state.report?.issues.includes(x));
+      save({...state,at,report,web,skillReview,around:around(),unread:Boolean(state.unread||changed)});
       if(morning){
         // Claim today's slot before any provider call, even across restarts.
         save({...state,day:date});
@@ -298,6 +299,12 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
     }finally{if(active===task)active=null;}
   }
   function handle(m) {
+    if(m.op==='skillCounts'){
+      const {rev,attention}=m;
+      if(!Number.isSafeInteger(rev)||rev<0||!Number.isInteger(attention)||attention<0||attention>100000)throw Error('Invalid skill count');
+      if(state.enabled&&rev>(state.skillCounts?.rev??-1))save({...state,skillCounts:{rev,attention}});
+      return {enabled:state.enabled};
+    }
     if(['workflows','schedule','unschedule'].includes(m.op)){
       const list=state.workflows||[],valid=id=>typeof id==='string'&&/^[0-9a-f]{32}$/.test(id);
       const mine=w=>w.profile===m.profile&&w.session===m.session;
@@ -344,7 +351,7 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
     if(['enable','check','review','retryReading','scan'].includes(m.op)||(m.op==='sense'&&state.around&&!state.around.at))tick(m.op==='sense'?'check':m.op).catch(()=>{});
     if(m.op==='badge')return {enabled:state.enabled,unread:!!state.unread};
     const today=clock(now(),state.zone).date;
-    return {...state,workflows:undefined,pendingWorkflows:(state.workflows||[]).filter(w=>w.last).length,watches:webReader.summary(state.watches||[]),curiosity:curiosity.summary(state.curiosity),around:surroundings(state.around),running:!!active,
+    return {...state,skillCounts:undefined,workflows:undefined,pendingWorkflows:(state.workflows||[]).filter(w=>w.last).length,watches:webReader.summary(state.watches||[]),curiosity:curiosity.summary(state.curiosity),around:surroundings(state.around),running:!!active,
       retryAllowed:state.threadDay===today&&state.retryDay!==today&&state.curiosity?.status==='unavailable',
       reviewed:state.day===today&&(!state.curiosity||state.threadDay===today)};
   }

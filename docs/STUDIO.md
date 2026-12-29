@@ -27,6 +27,17 @@ Choose **Home → Web** or press **⌘K** on Mac and **Ctrl+K** on Windows or Li
 
 **Tasks** shows progress. **Take over** cancels further work and brings the approved addresses back to Web. **Stop task** cancels without changing views. Already sent requests cannot be recalled. A completion alert is opt-in for each research job. Android needs notification permission. Desktop alerts require notification permission and the original deck window and workspace to remain open.
 
+### Learned skills
+
+Open **Home → Learned skills** on desktop or Android. A procedure belongs to one space. Try a file search, a reminder or a preview, or write your own. Each skill has a goal, steps, stopping conditions, a preferred route and a description of the evidence you expect.
+
+1. **Demonstrate panels** records the names of Home panels you open until you finish, leave the workspace or enter an unsupported view. It captures no field values or screens. **Learn next task** observes one tool-enabled Chat turn in this window. It collects a limited vocabulary of operation names. Review the steps and add the decisions a name alone cannot capture. You can also start from a recent Pilot plan. Check it for personal details and misleading site text before saving.
+2. **Run skill** or send `/skill Name` to review the route and supply details for this run. Check the exact message and choose **Prepare in Chat**. Sending it shares the procedure, details and latest correction with your configured model. An edited draft runs as regular Chat. The normal permissions, review mode, takeover and Stop controls still apply.
+3. **Review outcome** keeps a model report separate from your confirmation. You can require a read after an action, a verified file receipt in the same turn, or an independent check of Heartbeat. Check the particular file, recipient or setting yourself before confirming. Missing required evidence, a rejected call or an interruption requires a correction. Check partial effects before repeating a task. A reload can end tracking and never resumes an action.
+4. **Refine** creates a new revision. Each skill retains up to 12 recent receipts with your notes. A space holds up to 32 skills within the workspace storage limit. **Forget skill** removes that procedure and its receipts. Sent messages remain in conversation history.
+5. **Hand off task** shows the exact text for a paired deck or a manual copy. Use **Receive copy** on the other deck and inspect it before saving and running locally. The other person can use **Share result** to return selected evidence. Approval, accounts and local confirmations stay on their originating deck. Pairing follows the same relay setup as a sheet handoff.
+6. With **Heartbeat** enabled, the hourly check compares counts of skills needing review. An increased count raises a badge. Open Heartbeat in the original space for suggestions after interruptions, missing proof or repeated corrections. The scheduler gets only the count and workspace revision for this check. It never rewrites or runs a procedure.
+
 ### Pilot and recurring workflows
 
 **Home → Web → Pilot** lets you approve a goal for a live site. For example, choose **Drive** and enter “Find the latest project brief. Ask if there’s more than one project. Save a PDF.” Keep **Require a verified file** checked. You can also ask in Chat. **Review web task** opens the proposed goal without visiting the site.

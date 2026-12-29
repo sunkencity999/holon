@@ -76,6 +76,21 @@ class SelfTest {
         assertFalse(engine.system(engine.offered(32_768), false).contains("YOURSELF"))
     }
 
+    @Test fun `Heartbeat status is read only and activating the schedule requires consent`() = deck("pulse") { engine,w,fake ->
+        val status = parseJson(look(engine, """{"action":"heartbeat"}""")).obj()!!
+        assertEquals(false,status["enabled"].bool())
+        assertFalse("brief" in status)
+        engine.config.confirm="never"
+        fake.say(chat,ask("pulse1", """{"action":"set","name":"heartbeat","value":"on"}"""),Answer(Openai.words("Off.")))
+        w.connect().say("start the heartbeat")
+        val req=w.await("confirm_request")!!
+        assertTrue(req["summary"].str()!!.contains("configured model"))
+        w.send(json("type" to "confirm","id" to req["id"],"approved" to false))
+        assertEquals("skipped",w.await("tool_result")!!["status"].str())
+        w.turn()
+        assertEquals(false,engine.heartbeat.handle("badge")["enabled"].bool())
+    }
+
     // ── its settings ──
 
     @Test fun `its settings are told in two parts, its own and the person's`() = deck("settings") { engine, _, _ ->

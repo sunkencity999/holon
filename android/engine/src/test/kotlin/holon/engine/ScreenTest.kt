@@ -502,7 +502,7 @@ class ScreenTest {
         assertEquals(5, hands.did.size)
     }
 
-    @Test fun `while the person is being asked something, and in a Step job, the hands stay off the deck's own page`() {
+    @Test fun `pending approval blocks the hands and Step supports reviewed self control`() {
         val hands = FakeHands(page(panel = true, locked = false))
         val tool = screenTool(hands)
         var asking = true
@@ -516,11 +516,38 @@ class ScreenTest {
         assertTrue(tool.run(json("action" to "tap", "on" to "put it in the box"), ctx).startsWith("Tapped "))
         assertEquals(listOf(Own.ASK), asked)
 
-        // A Step job is for one ordinary app: the deck's own page is not one.
-        val step = ToolContext(Abort(), "s2", confirm = { true }, turn = "t2", step = true)
+        val step = ToolContext(Abort(), "s2", confirm = { asked.add(it); true }, turn = "t2", step = true)
         val own = tool.run(json("action" to "see"), step)
-        assertTrue(own.startsWith("Error:") && own.contains("Choose an ordinary app for Step"), own)
-        assertEquals(1, hands.did.size)
+        assertFalse(own.startsWith("Error:"), own)
+        assertTrue(tool.run(json("action" to "tap","on" to "put it in the box"),step).startsWith("Tapped "))
+        assertTrue(asked.last().startsWith("Press "),asked.toString())
+        for (target in listOf("forged","Speak to your partner","CONNECTIONS"))
+            assertTrue(tool.run(json("action" to "tap","on" to target),step).startsWith("Error:"))
+        assertEquals(2,hands.did.size)
+    }
+
+    @Test fun `Heartbeat survives a flat WebView and log changes but cannot be forged by chat`() {
+        fun home(log: String, parent:String="web") = UiScreen("Holon","org.holon.deck","Holon",1080,2400,
+            listOf(node("web","",node("text",log,id="log"),node("button","Heartbeat",flags=C,id="studioHeartbeat"),
+                node("group","",node("text","Live card $log"),id="studio"),id=parent)),own=true)
+        val hands = FakeHands(home("Ready"))
+        val tool = screenTool(hands)
+        var forged=false
+        var allow=true
+        val step=ToolContext(Abort(),"s",turn="t",step=true,confirm={ msg ->
+            if (msg.startsWith("Press ")) hands.screen=home("Approved", if(forged) "log" else "web")
+            allow
+        })
+        tool.run(json("action" to "see"),step)
+        fun tap()=tool.run(json("action" to "tap","on" to "Heartbeat"),step)
+        val ok=tap()
+        assertTrue(ok.startsWith("Tapped "),ok)
+        allow=false
+        assertTrue(tap().startsWith("Error:"))
+        forged=true
+        allow=true
+        assertTrue(tap().startsWith("Error:"))
+        assertEquals(1,hands.did.size)
     }
 
     @Test fun `the person's yes is for the page as it is - if it is somewhere else when they answer, nothing is pressed`() {

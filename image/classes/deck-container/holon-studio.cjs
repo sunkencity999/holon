@@ -62,8 +62,9 @@ function handle(msg, session, send, api) {
       return true;
     }
     if(msg.action==='pilotStatus'){
-      const google=require('./src/connections').listConnections().find(c=>c.service==='google');
-      reply({drive:!!google?.active,headless:require('./src/tools/browser').isAvailable()});return true;
+      const connections=require('./src/connections').listConnections().filter(c=>c.active);
+      const services=connections.map(c=>c.service).filter(id=>typeof id==='string'&&/^[a-z0-9_-]{1,40}$/.test(id));
+      reply({services,drive:services.includes('google'),headless:require('./src/tools/browser').isAvailable()});return true;
     }
     if(msg.action==='pilotStop'){
       if(plans.get(session)?.id===msg.id)plans.get(session).abort();

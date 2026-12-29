@@ -1,6 +1,6 @@
 # holon on Android
 
-[Android 1.5 features, pairing, upgrades and recovery](V1.md)
+[Android features, pairing, upgrades and recovery](V1.md)
 
 *The deck as an app: one file you put on a phone or a tablet, and it runs there.*
 
@@ -23,7 +23,7 @@ On the full dashboard, open **Home → Style** for Yako, Yako II and nine more p
 
 ## Put it on a device
 
-Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.11.0/holon-deck-1.11.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.11.0/holon-deck-1.11.0-lite.apk) for other processors. The [Android 1.11.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.11.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
+Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.12.0/holon-deck-1.12.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.12.0/holon-deck-1.12.0-lite.apk) for other processors. The [Android 1.12.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.12.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
 
 To install the download or a build of your own, choose either method below.
 
@@ -187,7 +187,8 @@ presses the control by its name.
   page, where the mind, the keys, the tools and what it asks first are set. These are
   refused without your being asked, and it points at them instead.
 - It presses by name, never by a point on the page, and not at all while a question
-  is waiting for you or in a Step job.
+  is waiting for you. In **Step** you can select Holon as the window. Each action
+  still needs approval. Home stays open while you answer.
 - A Home button that clears something kept, hands a sheet off the phone or starts
   something that then runs on its own is asked about again each time.
 - A turn keeps Home shut; after your yes it opens to the deck's hands. A look chosen
@@ -195,7 +196,18 @@ presses the control by its name.
   page again.
 - A web view too old to say which part of the page a thing is in gets none of this:
   there its hands stay off its own page, and `deck set` still changes its name, its
-  pace, its look and the talk key.
+  pace, its look, the talk key and Heartbeat.
+
+Use `deck(action=heartbeat)` to inspect the schedule, last check and unread
+status without opening the panel or marking a report read. To enable or resume,
+use `deck(action=set, name=heartbeat, value=on)`. Setting it to `off` pauses the
+schedule and keeps reports, watches, curiosity history and workflows. The
+separate **Turn off and clear report** control erases that data. Changing the
+schedule requires your approval. Enabling it can send morning excerpts to
+your configured model.
+
+The same [Learned skills](../docs/STUDIO.md#learned-skills) are available from
+Home on the phone and on desktop. Each space has its own procedures.
 
 **What is asked first**, under the usual setting (*risky*):
 

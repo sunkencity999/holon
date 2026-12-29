@@ -434,6 +434,17 @@ test('heartbeat is opt-in, hourly, local-time, once per morning across restarts,
   now+=3600000;await service.tick();
   assert.equal(checks,3);assert.equal(models,1);assert.equal(web,1);
   assert.equal(service.handle({}).unread,false);
+  service.handle({op:'skillCounts',rev:7,attention:2,text:'NEVER-STORE'});
+  assert.throws(()=>service.handle({op:'skillCounts',rev:8,attention:-1}));
+  service=heartbeat.create(opts);
+  service.handle({op:'skillCounts',rev:6,attention:0});
+  now+=3600000;await service.tick();
+  assert.equal(service.handle({}).skillReview,2);
+  assert.equal(service.handle({op:'badge'}).unread,true);
+  assert.doesNotMatch(JSON.stringify(service.handle({})),/NEVER-STORE/);
+  service.handle({op:'read'});
+  now+=3600000;await service.tick();
+  assert.equal(service.handle({op:'badge'}).unread,false);
   now+=86400000;await service.tick();assert.equal(models,2);
   service.handle({op:'disable'});await service.tick();
   assert.equal(service.handle({}).brief,undefined);
