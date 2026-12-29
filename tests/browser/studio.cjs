@@ -149,6 +149,14 @@ const mobile=process.env.HOLON_ENGINE;
       await swipe(0,32);
       await p.waitForSelector('#yk.yk-reading',{timeout:2500});
       const after=await metrics();
+      await p.waitForFunction(()=>$('yk-ring').width<=2);
+      assert(await p.evaluate(()=>{
+        const mic=$('mic'),w=mic.offsetWidth;
+        document.body.dataset.presence='acting';
+        const lit=getComputedStyle(mic,'::after').animationName;
+        document.body.dataset.presence='listening';
+        return lit==='scanning' && getComputedStyle(mic,'::after').content==='none' && w===mic.offsetWidth;
+      }),theme+' compact motion without resizing the mic');
       console.log(theme,width,'chat height',before.height,'→',after.height);
       assert(after.height>=before.height+100 && after.mic>=44,JSON.stringify(after));
       assert.deepEqual(after.clipped,[]);
@@ -174,6 +182,7 @@ const mobile=process.env.HOLON_ENGINE;
       await p.click('#yk-reading');
       { const now=await metrics();assert(Math.abs(now.offset-middle.offset)<2,JSON.stringify([middle,now])); }
     };
+    const movements=new Set();
     const looks=['hadal','riso','relay','yako-ii','canopy','kintsugi','ghost','monolith','strata','orrery','yako','plain'];
     for(const theme of looks){
       await go(theme);
@@ -206,6 +215,11 @@ const mobile=process.env.HOLON_ENGINE;
         if(process.env.STUDIO_PICTURES && ['hadal','riso','relay','yako'].includes(theme) && [390,1360].includes(width)){
           await p.screenshot({path:path.join(process.env.STUDIO_PICTURES,(mobile?'phone':'desk')+theme+width+'.png')});
         }
+      }
+      if(theme!=='plain'){
+        const pattern=await require('./motion.cjs')(p,theme);
+        assert(!movements.has(pattern),theme+' shares another palette’s inner dial');
+        movements.add(pattern);
       }
       // A wide Home can hide a collapsed Chat. Measure the actual messages
       // on both sides of the deck's width limit and after resizing back.

@@ -27,14 +27,17 @@
     thinking: colour("notice"), speaking: colour("positive"), acting: colour("act"), asking: colour("ask") };
   const background = colour("bg"), face = colour("panel"), edge = colour("line"), ink = colour("ink");
   const paper = palette.colorScheme === "light" || colour("paper") === "1";
-  const quiet = HOLON.theme === "ghost";
   body.classList.toggle("yk-light", paper);
   document.querySelector('meta[name="theme-color"]').content = background;
   const WORD = { offline: "回線断", listening: "待機中", hearing: "聴取中", thinking: "思考中",
                  speaking: "応答中", acting: "実行中", asking: "承認待ち" };
   const FAINT = edge;
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const channels = new Map();
+  function rgb(hex) {
+    if (!channels.has(hex)) channels.set(hex, [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)));
+    return channels.get(hex);
+  }
   for (const key of ["accent","signal","ask","notice","panel","bg","line"])
     body.style.setProperty("--yk-"+key+"-rgb",rgb(colour(key)).join(","));
   const rgba = (hex, a) => { const [r, g, b] = rgb(hex); return `rgba(${r}, ${g}, ${b}, ${a})`; };
@@ -364,6 +367,7 @@
 
   document.addEventListener("holon:paint", (ev) => {
     const was = K.st.busy;
+    if (K.st.presence === "hearing" && ev.detail.presence !== "hearing") setLevel(0);
     K.st = ev.detail;
     if (K.st.busy && !was) K.t0 = performance.now();
     paint();
@@ -372,7 +376,7 @@
   document.addEventListener("holon:event", (ev) => {
     const m = ev.detail || {};
     if (m.type === "route" && K.st.busy) K.tier = m.tier || "";
-    else if (m.type === "token" && visible() && !(quiet || still.matches)) {
+    else if (m.type === "token" && visible() && !still.matches) {
       const now = performance.now();
       if (!K.ripples.length || now - K.ripples[K.ripples.length - 1] > 140) K.ripples.push(now);
     } else if (m.type === "done") {
@@ -388,10 +392,17 @@
 
   // The microphone's level, while the page has it open — and only then.
   let audio = null, scope = null, wave = null;
+  function setLevel(level) {
+    K.level = Math.max(0, Math.min(1, level));
+    G.ears.fill.style.width = Math.round(K.level * 100) + "%";
+  }
+  document.addEventListener("holon:level", ev => {
+    if (K.st.presence === "hearing" && Number.isFinite(ev.detail)) setLevel(ev.detail);
+  });
   document.addEventListener("holon:mic", (ev) => {
     const stream = ev.detail && ev.detail.stream;
     if (audio) { audio.close().catch(() => {}); audio = scope = wave = null; }
-    K.level = 0; G.ears.fill.style.width = "0%";
+    setLevel(0);
     if (!stream) return;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -437,15 +448,20 @@
   // One instrument for every state: it turns slowly while the deck waits,
   // follows your voice while it hears, sweeps while the mind works, sends a
   // ring outward for what the mind says, steps while it acts, and stands
-  // still behind hazard stripes while an approval waits.
+  // still behind gently lit stripes while an approval waits.
   const g2 = ring.getContext("2d");
   let W = 1, H = 1, dpr = 1, rotA = 0, rotB = 0, rotC = 0, then = 0;
   const SPIN = { offline: [0, 0, 0], listening: [0.1, -0.16, 0.05], hearing: [0.22, -0.3, 0.1], thinking: [1.3, -2.1, 0.7],
                  speaking: [0.45, -0.6, 0.2], acting: [0, -0.9, 0.3], asking: [0, 0, 0] };
 
-  let dialState = "", timer = 0, frame = 0;
+  let dialState = "", timer = 0, frame = 0, changedAt = -Infinity;
+  function animate(p) {
+    return !still.matches && p !== "offline";
+  }
   function fit() {
-    const w = Math.max(1, stage.clientWidth), h = Math.max(1, stage.clientHeight);
+    // Expanded phone Chat replaces the full ring with a CSS indicator.
+    // Its stage still has a size, but the covered canvases need no frames.
+    const w = Math.max(1, ring.clientWidth), h = Math.max(1, ring.clientHeight);
     const scale = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(2000000 / (w * h)));
     if (w === W && h === H && scale === dpr) return;
     W = w; H = h; dpr = scale;
@@ -466,18 +482,191 @@
     g2.shadowColor = colour; g2.shadowBlur = paper ? 0 : glow || 0;
     g2.stroke(); g2.shadowBlur = 0;
   }
+  // Each palette has a different movement between the glass and the three
+  // status arcs. Use the existing dial clock and keep the centre clear.
+  const turn = 2 * Math.PI;
+  function innerDial(R, hue, phase) {
+    const {sin, cos} = Math;
+    const c = g2, fine = Math.max(.005, .9 / R), small = R < 110;
+    const accent = HUE.listening, signal = HUE.hearing;
+    c.save();
+    c.translate(W / 2, H / 2);
+    c.scale(R, R);
+    c.lineJoin = "round";
+    function line(width, colour, alpha) {
+      c.strokeStyle = colour;
+      c.lineWidth = width;
+      c.globalAlpha = alpha;
+      c.stroke();
+    }
+    function arc(r, a, span, width, alpha) {
+      c.beginPath(); c.arc(0, 0, r, a, a + span);
+      line(width, hue, alpha);
+    }
+    function dot(x, y, r, colour, alpha) {
+      c.beginPath(); c.arc(x, y, r, 0, turn);
+      c.fillStyle = colour; c.globalAlpha = alpha; c.fill();
+    }
+    switch (HOLON.theme) {
+      case "yako-ii": {  // Two light trails weave over and under one another.
+        for (let side = -1; side <= 1; side += 2) {
+          c.beginPath();
+          const n = small ? 64 : 144;
+          for (let i = 0; i <= n; i++) {
+            const a = i * turn / n, r = .64 + side * .047 * sin(4 * a - 2 * phase);
+            c.lineTo(r * cos(a), r * sin(a));
+          }
+          const colour = side < 0 ? signal : hue;
+          line(.037, colour, .15); line(.012, colour, .93);
+          const a = phase * .5 + side * Math.PI / 2;
+          dot(.64 * cos(a), .64 * sin(a), .023, ink, 1);
+        }
+        break;
+      }
+      case "hadal": {  // A sonar arm illuminates returns as it passes.
+        for (const r of [.59, .645, .70]) arc(r, 0, turn, fine, .36);
+        for (let i = 0; i < 7; i++) {
+          const a = i * 2.4, r = .59 + (i % 3) * .055;
+          const echo = 1 - ((phase - a) % turn + turn) % turn / turn;
+          dot(r * cos(a), r * sin(a), .019 + .026 * echo, hue, .18 * echo);
+          dot(r * cos(a), r * sin(a), .012 + .011 * echo, hue, .36 + .64 * echo);
+        }
+        c.rotate(phase);
+        arc(.644, -.50, .50, .14, .12);
+        arc(.644, -.19, .19, .14, .18);
+        c.beginPath(); c.moveTo(.563, 0); c.lineTo(.72, 0); line(.015, hue, 1);
+        break;
+      }
+      case "orrery": {  // Inclined orbits. Size and light follow depth.
+        for (let i = 0; i < 3; i++) {
+          c.rotate(turn / 3);
+          const a = phase * (.45 + i * .23) + i * 1.7;
+          const x = .696 * cos(a), y = .59 * sin(a), z = .5 + .5 * sin(a), r = .018 + z * .023;
+          c.beginPath(); c.ellipse(0, 0, .696, .59, 0, 0, turn);
+          line(fine, hue, .48);
+          dot(x, y, r * 1.55, hue, .13);
+          dot(x, y, r, face, 1);
+          dot(x, y, r, i === 1 ? signal : hue, .56 + .44 * z);
+          dot(x - .32 * r, y - .3 * r, r * .31, ink, .94);
+        }
+        break;
+      }
+      case "canopy": {  // Alternating leaves unfurl along a fixed stem.
+        arc(.64, 0, turn, fine, .62);
+        const n = small ? 18 : 30;
+        for (let i = 0; i < n; i++) {
+          c.rotate(turn / n);
+          const side = i % 2 ? 1 : -1, growth = .5 + .5 * sin(3 * i * turn / n - phase * 2);
+          const tip = .64 + side * (.035 + .046 * growth);
+          c.beginPath(); c.moveTo(.64, 0);
+          c.quadraticCurveTo(tip, .015, tip, .10);
+          c.quadraticCurveTo(.64, .072, .64, 0);
+          c.fillStyle = side > 0 ? hue : accent; c.globalAlpha = .45 + .55 * growth; c.fill();
+        }
+        break;
+      }
+      case "kintsugi": {  // Light passes through a branching gold seam.
+        const n = small ? 24 : 48;
+        c.beginPath();
+        for (let i = 0; i < n; i++) {
+          const a = turn * i / n, r = .64 + .042 * sin(2.4 * i) + .018 * cos(1.3 * i);
+          c.lineTo(r * cos(a), r * sin(a));
+        }
+        c.closePath(); line(.012, accent, .72);
+        c.setLineDash([.38, 1.69]); c.lineDashOffset = -phase * .55;
+        line(.019, hue, 1); c.setLineDash([]);
+        for (let i = 0; i < n; i += 4) {
+          const a = turn * i / n, tip = i % 8 ? .57 : .716;
+          const r = .64 + .042 * sin(2.4 * i) + .018 * cos(1.3 * i);
+          c.beginPath(); c.moveTo(r * cos(a), r * sin(a));
+          c.lineTo(tip * cos(a + .08), tip * sin(a + .08));
+          c.lineTo(tip * cos(a + .155), tip * sin(a + .155));
+          line(fine, accent, .6 + .35 * cos(phase - a));
+        }
+        break;
+      }
+      case "strata": {  // Contour lines crest at different times.
+        const n = small ? 64 : 128, bands = small ? 3 : 5;
+        for (let j = 0; j < bands; j++) {
+          c.beginPath();
+          for (let i = 0; i <= n; i++) {
+            const a = i * turn / n;
+            const r = .595 + .09 * j / (bands - 1) + .022 * sin(4 * a + phase + j * .35) + .011 * cos(7 * a - phase);
+            c.lineTo(r * cos(a), r * sin(a));
+          }
+          line(fine, j % 2 ? accent : hue, .45 + .5 * j / bands);
+        }
+        break;
+      }
+      case "monolith": {  // Machined vanes with a polished leading edge.
+        const n = small ? 12 : 20;
+        c.rotate(-phase * .24);
+        for (let i = 0; i < n; i++) {
+          const r = .585 + .047 * (.5 + .5 * cos(3 * i * turn / n + phase));
+          c.rotate(turn / n);
+          c.beginPath(); c.moveTo(r, -.067); c.lineTo(.70, -.022);
+          c.lineTo(.693, .111); c.lineTo(r, .048); c.closePath();
+          c.fillStyle = hue; c.globalAlpha = .27 + .21 * cos(i * turn / n + phase); c.fill();
+          c.beginPath(); c.moveTo(r, -.067); c.lineTo(.70, -.022); line(fine, ink, .87);
+        }
+        break;
+      }
+      case "relay": {  // Packets travel between contacts on alternating rails.
+        for (let i = 0; i < 8; i++) {
+          c.rotate(turn / 8);
+          const r = i % 2 ? .595 : .688, end = 1.283 - r;
+          c.beginPath(); c.arc(0, 0, r, 0, .51);
+          c.arc(0, 0, end, .64, turn / 8);
+          line(fine, hue, .6);
+          const on = .5 + .5 * cos(phase * 2 - i * turn / 4);
+          dot(r, 0, .017 + .013 * on, hue, .42 + .58 * on);
+          dot(r, 0, .010, face, 1);
+          c.setLineDash([.12, 1.2]); c.lineDashOffset = .12 - .71 * on;
+          line(.021, accent, .95); c.setLineDash([]);
+        }
+        break;
+      }
+      case "riso": {  // Two passes of offset ink.
+        const n = small ? 30 : 54;
+        for (let i = 0; i < n; i++) {
+          const a = i * turn / n - phase * .18;
+          const r = .018 + .013 * sin(3 * a + phase * 2);
+          dot(.665 * cos(a) + .012, .665 * sin(a), r + .007, signal, .77);
+          dot(.632 * cos(a), .632 * sin(a), r + .007, hue, .9);
+        }
+        break;
+      }
+      case "ghost": {  // A fine ink hand with a trailing stroke.
+        arc(.645, 0, turn, fine, .38);
+        phase *= 1.5;
+        arc(.645, phase - .7, .7, .011, .99);
+        dot(.645 * cos(phase), .645 * sin(phase), .026, hue, 1);
+        break;
+      }
+      default: {  // Original Yako counter-rotating dial.
+        c.setLineDash([.018, .034]); c.lineDashOffset = -rotB * .69;
+        arc(.69, 0, turn, 1.5 / R, .55);
+        c.setLineDash([]);
+        for (let i = 0; i < 4; i++) arc(.61, rotC + i * turn / 4, Math.PI / 5, .014, .8);
+      }
+    }
+    c.restore();
+  }
+
   function draw(now) {
     const t = now / 1000, dt = then ? Math.min(0.1, t - then) : 0; then = t;
-    const p = K.st.presence, hue = HUE[p] || HUE.offline, spin = (quiet || still.matches) ? [0, 0, 0] : (SPIN[p] || SPIN.offline);
-    rotA += dt * spin[0]; rotB += dt * spin[1]; rotC += dt * spin[2];
+    const p = K.st.presence, hue = HUE[p] || HUE.offline, moving = animate(p);
+    const spin = moving ? SPIN[p] || SPIN.offline : SPIN.offline;
+    rotA += dt * spin[0];
+    rotB += dt * spin[1]; rotC += dt * spin[2];
     g2.setTransform(dpr, 0, 0, dpr, 0, 0);
     g2.clearRect(0, 0, W, H);
     const cx = W / 2, cy = H / 2, R = Math.max(40, Math.min(W, H) / 2 - 8);
     g2.lineCap = "butt";
 
     // The mind's sweep.
-    if (p === "thinking" && !(quiet || still.matches) && g2.createConicGradient) {
-      const sweep = g2.createConicGradient(rotA * 1.6, cx, cy);
+    if (p === "thinking" && moving && g2.createConicGradient) {
+      const sweep = g2.createConicGradient(HOLON.theme === "hadal" ? -rotB : rotA * 1.6, cx, cy);
       sweep.addColorStop(0, rgba(hue, 0)); sweep.addColorStop(0.78, rgba(hue, 0)); sweep.addColorStop(1, rgba(hue, 0.3));
       g2.beginPath(); g2.arc(cx, cy, R * 0.88, 0, Math.PI * 2); g2.arc(cx, cy, R * 0.54, 0, Math.PI * 2, true);
       g2.fillStyle = sweep; g2.fill();
@@ -485,24 +674,34 @@
 
     // What the mind is saying, as rings going outward.
     K.ripples = K.ripples.filter((born) => now - born < 1100);
-    if (p === "speaking" || K.ripples.length) {
+    if (moving) {
       for (const born of K.ripples) {
         const age = (now - born) / 1100;
-        stroke(R * (0.54 + 0.42 * age), 0, Math.PI * 2, 1.5, rgba(HUE.speaking, 0.55 * (1 - age)));
+        stroke(R * (0.54 + 0.42 * age), 0, turn, 1.5, rgba(HUE.speaking, 0.55 * (1 - age)));
       }
+      // Read-aloud can keep speaking after the last text token.
+      if (p === "speaking" && !K.ripples.length) {
+        const age = (-rotB / .9) % 1;
+        stroke(R * (.54 + .35 * age), 0, turn, 2, rgba(hue, .5 * Math.sin(Math.PI * age)));
+      }
+      // One short outward trace on a state change. Never restart it on
+      // stream fragments, resize, tab restore or a change of motion settings.
+      const progress = (now - changedAt) / 540;
+      if (progress >= 0 && progress < 1)
+        stroke(R * (.545 + .44 * progress * (2 - progress)), 0, turn, Math.max(1.5, R * .012), rgba(hue, .76 * (1 - progress)));
     }
 
     // The outer ring: three arcs — or blocks, or hazard stripes.
-    const breathe = (quiet || still.matches) ? 1 : 0.78 + 0.22 * Math.sin(t * 2.2);
+    const breathe = !moving ? 1 : 0.78 + 0.22 * Math.sin(t * 2.2);
     const thick = R * 0.045 * (p === "hearing" ? 1 + K.level * 2.2 : 1);
     if (p === "asking") {
-      const lit = (quiet || still.matches) || Math.floor(t * 2) % 2 === 0;
-      for (let i = 0; i < 36; i++) {
-        const a = (i * Math.PI) / 18;
-        if (i % 2 === 0) stroke(R * 0.8, a, a + Math.PI / 18, R * 0.07, i % 4 === 0 ? rgba(HUE.asking, lit ? 1 : 0.4) : rgba(HUE.thinking, lit ? 0.9 : 0.35), lit ? 14 : 0);
+      const lit = moving ? .82 + .18 * Math.sin(t * 2) : 1;
+      for (let i = 0; i < 18; i++) {
+        const a = i * turn / 18;
+        stroke(R * .8, a, a + turn / 36, R * .07, rgba(i % 2 ? HUE.thinking : hue, lit));
       }
     } else if (p === "acting") {
-      const head = (quiet || still.matches) ? 0 : Math.floor(t * 7) % 12;
+      const head = moving ? Math.floor(t * 7) % 12 : 0;
       for (let i = 0; i < 12; i++) {
         const a = (i * Math.PI) / 6 - Math.PI / 2, behind = (head - i + 12) % 12;
         stroke(R * 0.8, a + 0.05, a + Math.PI / 6 - 0.05, R * 0.05, rgba(hue, behind < 5 ? 1 - behind * 0.19 : 0.14), behind === 0 ? 16 : 0);
@@ -517,14 +716,7 @@
       g2.setLineDash([]);
     }
 
-    // Two finer rings inside it, turning the other way and slower.
-    g2.setLineDash([R * 0.018, R * 0.034]); g2.lineDashOffset = -rotB * R * 0.69;
-    stroke(R * 0.69, 0, Math.PI * 2, 1.5, rgba(hue, 0.55));
-    g2.setLineDash([]); g2.lineDashOffset = 0;
-    for (let i = 0; i < 4; i++) {
-      const a = rotC + (i * Math.PI) / 2;
-      stroke(R * 0.61, a, a + Math.PI / 5, R * 0.014, rgba(hue, 0.8));
-    }
+    innerDial(R, hue, -rotB);
     stroke(R * 0.53, 0, Math.PI * 2, 1, rgba(hue, 0.3));
 
     // Your voice, while the talk key is down: the microphone's own signal.
@@ -540,8 +732,7 @@
       }
       g2.lineWidth = 2; g2.strokeStyle = HUE.hearing; g2.shadowColor = HUE.hearing; g2.shadowBlur = 12; g2.stroke(); g2.shadowBlur = 0;
       const level = Math.min(1, Math.sqrt(sum / wave.length) * 3.2);
-      K.level = level > K.level ? level : K.level * 0.9 + level * 0.1;
-      G.ears.fill.style.width = Math.round(K.level * 100) + "%";
+      setLevel(level > K.level ? level : K.level * 0.9 + level * 0.1);
     }
 
     // Four marks at the compass points.
@@ -627,14 +818,17 @@
     const p = K.st.presence;
     if (!force && dialState === p) return;
     clearTimeout(timer); cancelAnimationFrame(frame);
+    const now = performance.now();
+    changedAt = !force && dialState && dialState !== "offline" ? now : -Infinity;
+    if (!animate(p) || p !== "speaking") K.ripples.length = 0;
     dialState = "";
     if (!visible()) return;
     dialState = p;
     then = 0;
     bezel(HUE[p] || HUE.offline);
-    draw(performance.now());
-    if ((quiet || still.matches) || p === "offline") return;
-    const delay = p === "listening" ? 66 : p === "asking" ? 240 : 24;
+    draw(now);
+    if (!animate(p)) return;
+    const delay = p === "listening" ? 66 : p === "asking" ? 100 : 24;
     function advance(now) {
       if (!visible()) return;
       draw(now);
@@ -642,7 +836,7 @@
     }
     timer = setTimeout(() => { frame = requestAnimationFrame(advance); }, delay);
   }
-  if (window.ResizeObserver) new ResizeObserver(fit).observe(stage); else window.addEventListener("resize", fit);
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(ring); else window.addEventListener("resize", fit);
   if (document.fonts) document.fonts.ready.then(fitCaption);
   const resumeDial = () => syncDial(true);
   document.addEventListener("visibilitychange", resumeDial);

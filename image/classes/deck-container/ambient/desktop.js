@@ -305,6 +305,7 @@
         const peak = await post(take, "level");
         if (active !== take) return;
         meter.value = Math.min(1, Math.sqrt(peak * 2));
+        tell("level", meter.value);
         if (!meter.isConnected) {
           report("Mac microphone ");
           message.append(meter);

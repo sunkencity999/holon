@@ -52,10 +52,18 @@ body.studio-open #mobile-latest {display:none}
   #yk-reading[aria-pressed=true] {border-color:var(--yk-cy)}
   body:not(.typing):not(.studio-open)[data-theme="yako"] #yk.yk-reading {grid-template-rows:auto auto minmax(0,1fr) auto}
   body:not(.studio-open) #yk.yk-reading .yk-core {flex-direction:row;align-items:flex-start;gap:.4rem;padding:.35rem 0 0}
-  body:not(.studio-open) #yk.yk-reading .yk-core::before,body:not(.studio-open) #yk.yk-reading .yk-readout,body:not(.studio-open) #yk.yk-reading #yk-ring {display:none}
+  body:not(.studio-open) #yk.yk-reading .yk-core::before,body:not(.studio-open) #yk.yk-reading .yk-readout,body:not(.studio-open) #yk.yk-reading #yk-ring,body:not(.studio-open) #yk.yk-reading .yk-plate {display:none}
   body:not(.studio-open) #yk.yk-reading .yk-stage {flex:0 0 48px;min-height:48px;height:48px}
   body:not(.studio-open) #yk.yk-reading #mic {width:48px;height:48px;align-items:center;border-color:var(--yk-cy)}
   body:not(.studio-open) #yk.yk-reading #mic.live {border-color:var(--yk-mg)}
+  /* Keep the microphone stationary. Only the two short arcs move. */
+  body:not(.studio-open):not(.idle):not([data-presence="listening"]):not([data-presence="offline"]) #yk.yk-reading #mic::after {
+    content:"";position:absolute;inset:2px;pointer-events:none;border:2px solid var(--yk-p);
+    border-left-color:transparent;border-right-color:transparent;border-radius:50%;animation:var(--cue,none)
+  }
+  @media(prefers-reduced-motion:no-preference){
+    body[data-presence="speaking"] #yk.yk-reading #mic::after {--cue:receiving 1.3s ease-in-out infinite}
+  }
   body:not(.studio-open) #yk.yk-reading #mic svg {margin:0;width:1.35rem;height:1.35rem;color:var(--yk-cy)}
   body:not(.studio-open) #yk.yk-reading #mic.live svg {color:var(--yk-mg)}
   body:not(.studio-open) #yk.yk-reading #mic.deaf svg {color:var(--yk-dim)}

@@ -115,12 +115,17 @@ module.exports=async function skills(browser,base,mobile){
     envelope.text=JSON.stringify(packet);
     await input('Paste',JSON.stringify(envelope));await click('Inspect copy');
     await wait('Compare with this deck');await click('Review sync as revision');
+    assert.equal(await p.$$eval('#studio button',bs=>bs.some(b=>b.textContent==='Receive copy'||b.textContent==='Inspect copy')),false,'Review replaces the incoming copy');
     assert.deepEqual((await read())[0],skill);
     await click('Save revision');await wait('All skills');
     const revised=(await read())[0];
     assert.equal(revised.rev,skill.rev+1);assert.equal(revised.steps,packet.skill.steps);
     assert.deepEqual(revised.runs,skill.runs);
-    await click('Restore as new revision');await click('Save revision');await wait('All skills');
+    await click('Restore as new revision');
+    // The old detail view must be gone. Otherwise the wait below can
+    // observe its All skills button while the save is still in flight.
+    assert.equal(await p.$$eval('#studio button',bs=>bs.some(b=>b.textContent==='All skills')),false,'Restore leaves the old detail view');
+    await click('Save revision');await wait('All skills');
     const restored=(await read())[0];
     assert.equal(restored.rev,skill.rev+2);
     assert.equal(restored.steps,skill.steps);assert.deepEqual(restored.runs,skill.runs);

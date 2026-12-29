@@ -335,7 +335,7 @@ function learnedSkills(ui){
     for(const old of item.versions||[]){
       const d=el("details","studio-card");
       d.append(el("summary","","Revision "+old.rev+" · "+stamp(old.at)),holonDiff(describe(item),describe(old)));
-      if(!unresolved)d.append(btn("Restore as new revision",()=>editor(item,old)));
+      if(!unresolved)d.append(btn("Restore as new revision",()=>go({refine:item.id,proposal:old})));
       page.append(d);
     }
     const alert=diagnose(item,Date.now());
@@ -422,7 +422,7 @@ function learnedSkills(ui){
           else{
             content.append(heading("Compare with this deck"),holonDiff(describe(same),describe(copy.edit)));
             if(history(same).some(r=>!r.note))content.append(noteLine("Review outstanding runs before syncing."));
-            else content.append(row(btn("Review sync as revision",()=>editor(same,copy.edit))));
+            else content.append(row(btn("Review sync as revision",()=>go({refine:same.id,proposal:copy.edit}))));
           }
         }
         preview.append(content);
@@ -446,7 +446,7 @@ function learnedSkills(ui){
     if(item.id||item.prepare||item.refine){
       const skill=byId(item.id||item.prepare||item.refine);
       if(skill){
-        if(item.refine)return editor(skill);
+        if(item.refine)return editor(skill,item.proposal);
         if(item.prepare&&!history(skill).some(r=>!r.note))return prepare(token,skill,item.input);
         return details(token,skill,item.input);
       }

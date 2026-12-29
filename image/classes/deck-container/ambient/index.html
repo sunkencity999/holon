@@ -37,13 +37,28 @@
   #dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--dim); opacity: .35; flex-shrink: 0; }
   #mind { opacity: .75; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body[data-presence="listening"] #dot { background: var(--accent); opacity: .55; }
-  body[data-presence="thinking"]  #dot { background: var(--accent); animation: breath 2.4s ease-in-out infinite; }
+  body[data-presence="thinking"]  #dot { background: var(--accent); opacity: 1; }
   body[data-presence="speaking"]  #dot { background: var(--accent); opacity: 1; }
-  body[data-presence="acting"]    #dot { background: var(--act); animation: breath .9s ease-in-out infinite; }
-  body[data-presence="asking"]    #dot { background: var(--ask); animation: breath .6s ease-in-out infinite; }
+  body[data-presence="thinking"] #dot, body[data-presence="acting"] #dot, body[data-presence="asking"] #dot { border-radius: 1px; }
+  body[data-presence="acting"]    #dot { background: var(--act); opacity: 1; }
+  body[data-presence="asking"]    #dot { background: var(--ask); opacity: 1; transform: rotate(45deg); }
   body[data-presence="hearing"]   #dot { background: var(--ink); opacity: 1; box-shadow: 0 0 0 .22rem rgba(232, 230, 225, .16); }
   body[data-presence="asking"] #state { color: var(--ask); }
   body:not([data-presence="offline"]):not([data-presence="asking"]) #state { color: var(--accent); }
+  /* A small state cue survives the keyboard and expanded Chat. Only
+     animate the light, never its label or the button's touch target. */
+  @media (prefers-reduced-motion: no-preference) {
+    body[data-presence="thinking"] { --cue: scanning 1.8s linear infinite; }
+    body[data-presence="acting"]   { --cue: scanning 1.6s steps(8) infinite; }
+    body[data-presence="hearing"]  { --cue: receiving 2.2s ease-in-out infinite; }
+    body[data-presence="speaking"] { --cue: sending 1.3s ease-in-out infinite; }
+    body[data-presence="asking"]   { --cue: awaiting 3s ease-in-out infinite; }
+    body:not(.idle) #dot { animation: var(--cue, none); }
+  }
+  @keyframes scanning { to { transform: rotate(360deg); } }
+  @keyframes receiving { 50% { transform: scale(.78); opacity: .72; } }
+  @keyframes sending { 30%, 70% { transform: scaleY(1.48); } 50% { transform: scaleY(.78); } }
+  @keyframes awaiting { 50% { opacity: .62; } }
   @keyframes breath { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
 
   main { flex: 1; overflow-y: auto; padding: 1.6rem 1.5rem 1rem;
@@ -255,6 +270,7 @@ function paint() {
 //   holon:paint     the state below, whenever it may have changed
 //   holon:event     each message from the harness, after it was handled
 //   holon:identity  what the deck is and what mind it carries
+//   holon:level     native recorder level from 0 to 1, only while recording
 //   holon:mic       { stream } while the microphone is open, { stream: null } after
 //   holon:full      { on, can, key }: is the screen filled, would a press change
 //                   that, and if not, the key that does (see holon.full)

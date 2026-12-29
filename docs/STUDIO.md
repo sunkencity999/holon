@@ -112,7 +112,7 @@ Open **Settings → Smart Pull** or **Home → More → Smart Pull** while Chat 
 
 ## Choose a look
 
-**夜光 yakō** is the default. In **Home → Style** or **Settings**, choose Yako II or any of the nine other palettes. All eleven use one working dial, the same seven presence states, the machine’s live readouts and the same controls. Ghost keeps the dial still. The other palettes respect reduced motion.
+**夜光 yakō** is the default. In **Home → Style** or **Settings**, choose Yako II or any of the nine other palettes. All eleven use one working dial, the same seven presence states, the machine’s live readouts and the same controls. Each palette moves differently. The outer arcs sweep during thought, step through actions and settle into stripes when Holon needs approval. A short ripple marks a change of state. The small light by the status label follows the same rhythm when the full dial is hidden. With reduced motion enabled, all eleven keep the state text, colors and shapes without animation.
 
 **Home** keeps the return point and the same three default shortcuts in every palette. Existing style profiles keep their own font, text size, shortcuts and key bindings. Changing the palette keeps the current conversation, unsent text and your place in Chat or Home. Save sheet edits before changing it.
 
@@ -125,16 +125,16 @@ Open **Settings → Smart Pull** or **Home → More → Smart Pull** while Chat 
 | Look | A place to start |
 |---|---|
 | Yako | The original cockpit, voice ring and live gauges |
-| Yako II | Brighter type, turquoise light and warm highlights |
-| Hadal | A nautical chart with waypoints for an empty space, a saved sheet and a checkpoint |
-| Riso | Blue ink, warm paper and an illustrated ferry |
-| Relay | Amber signals and a radio scale |
-| Canopy | A green dial and branching leaves |
-| Kintsugi | Warm ink and gold for reflective writing |
-| Orrery | A ringed planet with moons marking your progress |
-| Strata | A field notebook with contour lines |
-| Monolith | A near-white dial on charcoal |
-| Ghost | A still dial on white, without an illustration |
+| Yako II | Brighter type and two interwoven light trails |
+| Hadal | A sonar sweep and a nautical chart with waypoints for an empty space, a saved sheet and a checkpoint |
+| Riso | Offset dots of ink, warm paper and an illustrated ferry |
+| Relay | Amber signals passing between contacts and a radio scale |
+| Canopy | A green dial with unfurling leaves |
+| Kintsugi | Light following a seam of gold |
+| Orrery | Orbiting lights and a ringed planet with moons marking your progress |
+| Strata | A field notebook with rolling contour lines |
+| Monolith | A ring of machined vanes on charcoal |
+| Ghost | A moving ink hand on white, without a Home illustration |
 | Plain | The original simple chat page |
 
 On a fresh launch, original Yako and Plain start in Chat. Yako II and the other palettes show Home when idle with an empty composer. Active turns and approvals bring Chat forward. Plain remains the fallback when a theme cannot load. Older Android devices using the basic page keep their lightweight chat view.

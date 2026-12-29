@@ -490,7 +490,14 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
     r = await step("set_volume", { percent: 40 });
     check("set_volume sets how loud the device is", /media volume is at \d+%/.test(r), r);
     r = await step("notify", { title: "From the check", text: "a note from the device check" });
-    check("notify shows a notification", r === "Shown." && quiet("dumpsys notification --noredact").includes("a note from the device check"), r);
+    // Android can enqueue the notification before it appears in dumpsys.
+    // Poll the receipt, never send the notification a second time.
+    let posted = false;
+    for (let i = 0; r === "Shown." && i < 12; i++) {
+      if (quiet("dumpsys notification --noredact").includes("a note from the device check")) { posted = true; break; }
+      await sleep(250);
+    }
+    check("notify shows a notification", posted, r);
     r = await step("calendar_events", { days: 3 });
     check("calendar_events reads the calendar Android has let it reach", /^(Nothing is on the calendar|On the calendar)/.test(r), r);
     r = await step("contacts_find", { name: "zzqx" });

@@ -325,7 +325,11 @@
     if (!speech || speech.id!==id || !V.held) return;
     if(kind==="partial") status("Tentative · "+value);
     if(kind==="ready") status("Ready · "+value);
-    if(kind==="level") status("Mic · "+"▮".repeat(Number(value))+"·".repeat(12-Number(value)));
+    if(kind==="level") {
+      const bars=Math.max(0,Math.min(12,Number(value)||0));
+      tell("level",bars/12);
+      status("Mic · "+"▮".repeat(bars)+"·".repeat(12-bars));
+    }
   };
   window.holonKey=key=>{
     if(key==="stop") stop.click();
