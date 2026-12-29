@@ -179,6 +179,19 @@ const noticesOn = (on) => {
       return mind.results[mind.results.length - 1];
     };
     const screen = (args, o) => step("screen", args, o);
+    // Settings fills search results and App info asynchronously. Wait for
+    // two matching observations before acting. Never retry a stale press.
+    const settledScreen = async (name, expected) => {
+      let previous = "";
+      const ready = await within(async () => {
+        const current = await screen({ action: "see" });
+        const stable = current === previous && expected(current);
+        previous = current;
+        return stable && current;
+      }, 20000, 500);
+      if (!ready) throw new Error(name + " did not settle: " + previous.slice(0, 600));
+      return ready;
+    };
     // What the question on the deck's page says: the card around its "no".
     const asking = () => p.ev("(function(){var n=document.querySelector('.ask:not(.closed) button.no');while(n&&!/(^| )ask( |$)/.test(n.className||''))n=n.parentNode;return n?n.textContent:''})()");
     // The question, answered on the deck's page …
@@ -411,7 +424,7 @@ const noticesOn = (on) => {
     if (search) {
       r = await screen({ action: "tap", on: "[" + search.n + "]" });
       r = await screen({ action: "type", text: "battery" });
-      const typed = await screen({ action: "see" });
+      const typed = await settledScreen("Settings search", current => /holds "battery"/.test(current));
       check("it types into a field", /^Typed into /.test(r) && /holds "battery"/.test(typed), [r.slice(0, 200), typed.slice(0, 300)]);
       picture("hands-typed");
       r = await screen({ action: "run", steps: [{ action: "press", key: "back" }, { action: "press", key: "back" }, { action: "see" }] });
@@ -449,16 +462,7 @@ const noticesOn = (on) => {
     const aboutDeck = async () => {
       adb("shell", "am", "start", "-a", "android.settings.APPLICATION_DETAILS_SETTINGS", "-d", "package:" + PKG);
       await within(() => /settings/i.test(front()), 8000);
-      // App info fills in storage and notification details asynchronously.
-      // Wait for two matching observations. Never repeat a press to get past a stale screen.
-      let previous = "";
-      const ready = await within(async () => {
-        const current = await screen({ action: "see" });
-        const stable = current === previous && pressables(current).some(i => /^uninstall$/i.test(i.label));
-        previous = current;
-        return stable && current;
-      }, 20000, 500);
-      if (!ready) throw new Error("App info did not settle: " + previous.slice(0, 600));
+      await settledScreen("App info", current => pressables(current).some(i => /^uninstall$/i.test(i.label)));
     };
     await aboutDeck();
     if (SDK >= OVERLAYS) {
