@@ -440,7 +440,12 @@ const noticesOn = (on) => {
     const search = again.find((i) => /^search/i.test(i.label));
     if (search) {
       r = await screen({ action: "tap", on: "[" + search.n + "]" });
+      if (!/^Tapped /.test(r)) throw new Error("Could not open Settings search: " + r.slice(0, 400));
+      // Settings can hand search to a separate activity. Observe the focused
+      // field in the new window before typing, just as an agent must do.
+      await settledScreen("Settings search focus", current => /field [^\n]*has the keyboard/.test(current));
       r = await screen({ action: "type", text: "battery" });
+      if (!/^Typed into /.test(r)) throw new Error("Could not type into Settings search: " + r.slice(0, 400));
       const typed = await settledScreen("Settings search", current => /holds "battery"/.test(current));
       check("it types into a field", /^Typed into /.test(r) && /holds "battery"/.test(typed), [r.slice(0, 200), typed.slice(0, 300)]);
       picture("hands-typed");
