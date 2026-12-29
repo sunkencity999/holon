@@ -42,6 +42,10 @@ The agent can use `web_fetch` to read the main text, request a full listing with
 
 ## While Holon operates the desktop
 
+A chat turn can use up to 60 working rounds. The progress label shows the current round, so tools requested together share a number. Holon asks the model to verify the result as the budget runs low. If it uses all 60 rounds, it gets a final chance to report what worked and what remains, with tools disabled. Stop and takeover still interrupt the run.
+
+The separate PRE MCP agent endpoint defaults to 15 iterations and accepts a requested limit of up to 60, including its final answer.
+
 When a turn starts using this computer's desktop (the `computer` tool, a screenshot, opening or focusing an app), a thin violet border appears on every screen with a small **HOLON · WORKING** badge at the top of the main one. It stays until the reply is finished. Then the border turns green, the badge reads **HOLON · DONE** for a moment, and Holon's own window comes to the front, where the answer is. The Android app does the same with its strip.
 
 - The indicator never takes the keyboard and lets every click through, so the agent's own clicks land where it aimed. It cannot be clicked.

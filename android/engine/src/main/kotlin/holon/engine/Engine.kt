@@ -192,7 +192,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
             }
             val index = memory.index()
             if (index.isNotEmpty()) append("\nWHAT YOU HAVE SAVED (name: about — read one in full with memory_search):\n").append(index).append('\n')
-            if (trimmed) append("\nNOTE: the start of this conversation was left out, to fit your context window. If something you need is missing, ask.\n")
+            if (trimmed) append("\nNOTE: Some history or tool results were left out to fit your context window. Verify the current state before repeating any action. Ask if information is missing.\n")
         }
     }
 
@@ -469,12 +469,16 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                 val transient = mutableMapOf<Triple<String,Long,String>,Msg>()
                 var correction: String? = null
                 var steps = 0
+                var recoverSilence = false
                 var squeeze = 1.0                   // made smaller when the mind says what it was sent does not fit
                 while (!abort.on) {
-                    if (++steps > MAX_STEPS) { say("\n\n*Stopped after $MAX_STEPS steps without an answer.*"); break }
+                    // Reserve a separate answer after all working rounds. A
+                    // context retry below reuses its round, including this one.
+                    val closing = recoverSilence || steps == MAX_STEPS
+                    steps++
                     val status = mind(false)
                     window = status.context
-                    val tools = offered(window).filter {
+                    val tools = if (closing) emptyList() else offered(window).filter {
                         (it.name != "present_media" || media) &&
                             (it.name != "camera" || (camera && !reviewed && cfg.type != "local"))
                     }
@@ -482,7 +486,16 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     val (history, trimmed) = fitHistory(sessions, session, specs, (window * squeeze).toInt()) { m ->
                         transient[Triple(m.role,m.ts,m.callId ?: m.calls.firstOrNull()?.id.orEmpty())] ?: forReplay(m)
                     }
-                    val system = system(tools, trimmed) + correction?.let { "\nThe last screen request was rejected before execution. $it\n" }.orEmpty()
+                    val system = buildString {
+                        append(system(tools, trimmed))
+                        if (closing) {
+                            append(if (recoverSilence) "\nYour last reply was empty." else "\nThe $MAX_STEPS working rounds are complete.")
+                            append(" No more tools. Report only verified results, any remaining work and the next safe step. Do not claim unverified actions succeeded.")
+                        } else {
+                            correction?.let { append("\nThe last screen request was rejected before execution. $it\n") }
+                            if (steps > MAX_STEPS - 5) append("\nTool rounds remaining including this one: ${MAX_STEPS - steps + 1}. Verify the requested outcome and finish early. Avoid repeating failed actions or uncertain submissions.")
+                        }
+                    }
                     val words = StringBuilder()
                     var lastThought = 0L
                     val sink = object : Sink {
@@ -515,6 +528,31 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                         if (words.isNotBlank()) sessions.append(session, Msg("assistant", words.toString().trim()))
                         break
                     }
+                    out += turn.outTokens ?: estimate(turn.text) + turn.calls.sumOf { estimate(it.args.compact()) }
+                    turn.tokS?.let { rate = it }
+                    used = (turn.inTokens ?: (estimate(system) + history.sumOf { cost(it) } + specs.sumOf { estimate(it.parameters.compact()) + estimate(it.description) })) +
+                        (turn.outTokens ?: estimate(turn.text))
+                    // If a model goes silent after tool work, ask once for
+                    // text with the results in context. Never replay an action.
+                    if (!closing && turn.stop == "end" && turn.text.isBlank() && turn.calls.isEmpty() &&
+                        history.lastOrNull()?.role == "tool" && steers.isEmpty()) {
+                        recoverSilence = true
+                        continue
+                    }
+                    // An uncooperative provider may emit tool calls even when
+                    // none were offered. Never dispatch or replay those calls.
+                    if (closing) {
+                        val note = when {
+                            turn.calls.isEmpty() && turn.text.isNotBlank() -> ""
+                            recoverSilence -> "The model did not provide a final report. Check the last result before continuing."
+                            turn.calls.isNotEmpty() -> "The $MAX_STEPS-step limit was reached. No further actions ran. Check the last result before continuing."
+                            else -> "Step limit reached. No final report was available. Check the last result before continuing."
+                        }
+                        val suffix = if (note.isEmpty() || turn.text.isBlank()) note else "\n\n$note"
+                        sessions.append(session,Msg("assistant",turn.text + suffix))
+                        if (suffix.isNotEmpty()) say(suffix)
+                        return
+                    }
                     // Give a malformed screen-only response one chance to repair
                     // itself, without presenting the broken call as a new example.
                     val malformed = turn.calls.takeIf { calls ->
@@ -528,10 +566,6 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                             if (it.name in privateTools) ToolCall(it.id,it.name,json()) else it
                         },ts=assistant.ts))
                     } else sessions.append(session,assistant)
-                    out += turn.outTokens ?: estimate(turn.text) + turn.calls.sumOf { estimate(it.args.compact()) }
-                    turn.tokS?.let { rate = it }
-                    used = (turn.inTokens ?: (estimate(system) + history.sumOf { cost(it) } + specs.sumOf { estimate(it.parameters.compact()) + estimate(it.description) })) +
-                        (turn.outTokens ?: estimate(turn.text))
                     if (turn.stop == "refusal") say((if (turn.text.isEmpty()) "" else "\n\n") + "*The mind declined to answer this.*")
                     if (turn.stop == "length" && turn.calls.isEmpty()) say("\n\n*The answer was cut off at the mind's limit.*")
                     if (turn.calls.isEmpty()) {
@@ -543,7 +577,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     }
                     for (call in turn.calls) {
                         if (abort.on) { sessions.append(session, Msg("tool", "Stopped by the person before this step ran.", callId = call.id, name = call.name)); continue }
-                        emit(session, json("type" to "tool_call", "id" to call.id, "name" to call.name, "args" to call.args))
+                        emit(session, json("type" to "tool_call", "step" to steps, "limit" to MAX_STEPS, "id" to call.id, "name" to call.name, "args" to call.args))
                         val (text, status2) = if (tools.none { it.name == call.name })
                             (allTools().find { it.name == call.name }?.unavailable()?.let { "Error: ${call.name} is not possible here: $it" }
                                 ?: "Error: tool unavailable for this job") to "skipped" else perform(call,ctx)
@@ -649,7 +683,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
     }
 
     companion object {
-        const val MAX_STEPS = 30
+        const val MAX_STEPS = 60
         const val MAX_RESULT = 16_000
         const val CONFIRM_TTL_MS = 60_000L      // the page's own count: an unanswered request is a no
         const val PAUSE_MS = 5_000L             // "pause": how long a step is shown before it goes ahead
@@ -690,7 +724,13 @@ internal fun fitHistory(sessions: Sessions, id: String, tools: List<ToolSpec>, w
     }
     newest.reverse()
     if (used <= room) return newest to trimmed
-    // Only the last exchange itself can exceed the budget.
+    // An active turn can contain dozens of tool batches. A minimum
+    // allowance per old result can itself exceed a small model's window.
+    // Keep the user's request and the newest complete call/result groups.
+    // This changes only the view sent to the model, never stored history.
+    val firstCall = newest.indexOfFirst { it.calls.isNotEmpty() }
+    if (firstCall >= 0 && newest.sumOf(::cost) > room)
+        return recentBatches(newest, firstCall, room) to true
     val each = maxOf(400, (room * 3.5 / maxOf(1, newest.count { it.role == "tool" }) * 0.6).toInt())
     return newest.map { m ->
         if (m.role == "tool" && m.content.length > each)
@@ -698,6 +738,45 @@ internal fun fitHistory(sessions: Sessions, id: String, tools: List<ToolSpec>, w
                 callId = m.callId, name = m.name, failed = m.failed, ts = m.ts)
         else m
     } to trimmed
+}
+
+private fun recentBatches(rows: List<Msg>, first: Int, room: Int): List<Msg> {
+    val prefix = rows.take(first)
+    var remaining = room - prefix.sumOf(::cost)
+    // Keep the last observation especially detailed. Spend what remains
+    // on older steps in reverse, dropping a whole batch if it won't fit.
+    val suffix = ArrayDeque<Msg>()
+    var end = rows.size
+    while (end > first) {
+        var start = end - 1
+        while (start > first && rows[start].role == "tool") start--
+        val group = rows.subList(start, end)
+        val fixed = group.sumOf { if (it.role == "tool") 6 else cost(it) }
+        val count = group.count { it.role == "tool" }
+        val available = remaining - fixed
+        // Never truncate a JSON argument or keep orphaned tool responses.
+        // Leave a little space for earlier progress on long observations.
+        if (available < count * 32) {
+            if (suffix.isEmpty() && remaining >= 48)
+                suffix.add(Msg("assistant", "[The latest tool exchange exceeded the context window. Its outcome is uncertain. Verify before acting again.]"))
+            break
+        }
+        val reserve = if (start > first && available > count * 160) available / 3 else 0
+        val budget = (available - reserve) / maxOf(1, count)
+        val batch = group.map { m ->
+            if (m.role != "tool" || estimate(m.content) <= budget) m else {
+                val marker = "\n[shortened for context]\n"
+                val chars = maxOf(0, (budget * 3.5).toInt() - marker.length)
+                val tail = chars / 4
+                Msg("tool",m.content.take(chars-tail) + marker + m.content.takeLast(tail),
+                    callId=m.callId,name=m.name,failed=m.failed,ts=m.ts)
+            }
+        }
+        remaining -= batch.sumOf(::cost)
+        for (m in batch.asReversed()) suffix.addFirst(m)
+        end = start
+    }
+    return prefix + suffix
 }
 
 /** A yes or a no that is waited for. */

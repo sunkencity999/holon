@@ -110,7 +110,18 @@ for (const o of ALLOWED_WS_ORIGINS) {"""),
         ("You are running via a remote ${label} (${provider.model || 'deployment'}). Embeddings and RAG operations use the local Ollama instance.",
          "Default model interface: ${label}. Use deck_inspect to check the active provider for this turn."),
         ("<context>\\nWorking directory: ${cwd}\\nFiles:", "<context>\\nPRE engine working directory: ${cwd}\\nEngine files:")],
+    # A round may contain a batch of tools. The normal deck gets one
+    # additional, answer-only request. Explicit caller limits stay inclusive.
+    "src/constants.js": [
+        ("const MAX_TOOL_TURNS = 35;", "const MAX_TOOL_TURNS = 60;"),
+        ("const RESEARCH_AGENT_MAX_TURNS = 30;", "const RESEARCH_AGENT_MAX_TURNS = MAX_TOOL_TURNS;")],
+    "src/routes/mcp-api.js": [
+        ("Math.min(Math.max(maxTurns || 15, 1), 30)",
+         "Math.min(Math.max(Math.floor(Number(maxTurns) || 15), 1), require('../constants').MAX_TOOL_TURNS)")],
+    "src/mcp-server.js": [("default 15, max 30", "default 15, max 60")],
     "src/tools.js": [
+        ("const turnLimit = maxTurns || MAX_TOOL_TURNS;", "const turnLimit = maxTurns || MAX_TOOL_TURNS + 1;"),
+        ("send({ type: 'tool_call', name:", "send({ type: 'tool_call', step: turn + 1, limit: turnLimit - 1, name:", 2),
         ("const desktop = require('./desktop');", """const desktop = require('./desktop');
 const senses = require('../holon-senses.cjs');
 const deck = require('../holon-self.cjs');"""),
@@ -140,12 +151,31 @@ const deck = require('../holon-self.cjs');"""),
       if (signal?.holon?.pilot) cachedTools = [...cachedTools, require('../holon-jobs.cjs').pilotTool];
       if (signal?.holon?.camera) cachedTools = [...cachedTools, require('../holon-jobs.cjs').cameraTool];
       if (signal?.holon?.present) cachedTools = [...cachedTools.filter(t => t.function?.name !== 'artifact'), require('../holon-jobs.cjs').mediaTool];"""),
-        ("if (turn === 1 && responseText) {", "if (turn === 1 && responseText && !signal?.holon?.present) {"),
+        ("if (turn === 1 && responseText) {", "if (!lastAllowedTurn && turn === 1 && responseText && !signal?.holon?.present) {"),
         ("const lastAllowedTurn = turn === turnLimit - 1;", """const photo = signal?.holon?.camera?.take();
     if (photo) messages.push(photo);
     const sharedPage = signal?.holon?.page?.frame();
     if (sharedPage) messages.push(sharedPage);
-    const lastAllowedTurn = turn === turnLimit - 1;"""),
+    const lastAllowedTurn = turn === turnLimit - 1;
+    if (turn > 0 && !lastAllowedTurn && turnLimit - turn <= 6) {
+      messages.push({role:'system', content:'Up to ' + (turnLimit - turn - 1) +
+        ' tool rounds left. Check the requested outcome. Finish early when verified. Avoid repeating failed actions or uncertain submissions.'});
+    }"""),
+        # Models can still emit native calls or text tags when offered no
+        # tools. Never dispatch those, or store an unmatched tool request.
+        ("if (!hasNative && result.response) {", "if (!lastAllowedTurn && !hasNative && result.response) {"),
+        ("    // Save assistant message\n    if (result.response || result.toolCalls)", """    if (lastAllowedTurn) {
+      result.toolCalls = null;
+      if (hasTag) result.response = stripToolCallText(result.response);
+      if (hasNative || hasTag || !result.response?.trim()) {
+        const note = (result.response?.trim() ? '\\n\\n' : '') +
+          'Step limit reached. No further actions ran. Check the last result before continuing.';
+        result.response = (result.response || '') + note;
+        send({type:'token', content:note});
+      }
+    }
+    // Save assistant message
+    if (result.response || result.toolCalls)"""),
         ("'request_tools', 'computer', 'browser', 'screenshot',", "'request_tools', 'computer', 'browser', 'screenshot', 'camera',"),
         ("case 'system_info': return systemTool.systemInfo();", """case 'web_pilot': return opts?.signal?.holon?.pilot?.(args) ?? 'Error: use Holon Chat';
     case 'deck_status': return senses.status(desktop, true, 2000);

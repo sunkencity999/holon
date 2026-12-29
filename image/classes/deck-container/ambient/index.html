@@ -620,15 +620,18 @@ function onEvent(m) {
     case "route":   // broadcast to every client; only ours matters
       if (S.busy && !S.tier) S.tier = m.tier || "";
       break;
-    case "tool_call":
+    case "tool_call": {
       settle(); S.activity = "acting";
+      const stepMark = Number.isInteger(m.step) && Number.isInteger(m.limit) && m.step > 0 && m.step <= m.limit
+        ? STEP_MARK + " " + m.step + "/" + m.limit : STEP_MARK;
       if (m.name === "present_media" && m.id) {
         presentationCalls.add(m.id);
-        meta(STEP_MARK + " Preparing media", "tool").dataset.call = m.id;
+        meta(stepMark + " Preparing media", "tool").dataset.call = m.id;
         break;
       }
-      meta(clip(STEP_MARK + " " + (m.name || "tool") + "  " + brief(m.args), 400), "tool").dataset.call = m.id || "";
+      meta(clip(stepMark + " " + (m.name || "tool") + "  " + brief(m.args), 400), "tool").dataset.call = m.id || "";
       break;
+    }
     case "confirm_resolved": {        // answered somewhere else (a job's own window, another app, a notification), or its time ran out
       const a = S.asks.get(m.id);
       if (a) closeAsk(m.id, m.approved ? (a.pause ? "went ahead" : "approved") : (a.pause ? "stopped" : "denied"));

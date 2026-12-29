@@ -23,7 +23,7 @@ On the full dashboard, open **Home → Style** to try Hadal, Riso or Relay. The 
 
 ## Put it on a device
 
-Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.9.0/holon-deck-1.9.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.9.0/holon-deck-1.9.0-lite.apk) for other processors. The [Android 1.9.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.9.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
+Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.9.1/holon-deck-1.9.1.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.9.1/holon-deck-1.9.1-lite.apk) for other processors. The [Android 1.9.1 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.9.1) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
 
 To install the download or a build of your own, choose either method below.
 
@@ -120,7 +120,7 @@ careful it is, and the conversations.
 | | In the Android deck |
 |---|---|
 | Minds | OpenAI-style, Azure, Anthropic, Ollama, and a model on the device. Streaming, thinking kept apart from the words, the model's window read from its server. |
-| The tool loop | up to 30 steps a turn; a step that reaches outside the deck is put in front of you first (*risky*, *always*, *pause* or *never*: see below); Stop ends a turn where it is, and so does pressing Escape twice; words said mid-turn are given to the mind with its next step. |
+| The tool loop | Up to 60 working rounds per turn, followed by a final answer with tools disabled if needed. Tools requested together share a round number. On smaller models Holon keeps the request and recent results in view while preserving saved history. Approval settings still apply to each action. Stop or press Escape twice to interrupt. Words said mid-turn reach the mind with its next step. |
 | Conversations | kept as files, named as PRE names them; a new one from the page; earlier ones on the connections page. |
 | Memory | saved, searched, listed, deleted; a list of what is remembered rides in the system prompt, and the mind reads an entry in full when it needs it. |
 | The web | `web_search` (Brave with a key, otherwise DuckDuckGo) and `web_fetch`, which loads a page built by scripts in a hidden browser. Cloud-metadata addresses and the deck's own port are always refused. |

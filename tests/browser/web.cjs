@@ -209,6 +209,40 @@ module.exports=async function(browser,base,mobile,looks){
       assert.equal(scheduled.url,'https://drive.google.com/');
       await click('Remove schedule');
     }
+    // Accelerate the post-action delay only. Use real receipt storage and
+    // the same planner, session and takeover checks as a supervised run.
+    await p.evaluate(()=>{
+      const timer=window.setTimeout.bind(window),send=ws.send.bind(ws);
+      window.setTimeout=(fn,ms,...args)=>timer(fn,ms===650?0:ms,...args);
+      window.scrolled=0;window.budgets=[];
+      window.holonBrowser.pilot=async cmd=>{
+        if(cmd.action==='see')return {version:scrolled+1,text:'Section '+scrolled,controls:[]};
+        if(cmd.action==='down')window.scrolled++;
+        return {ok:true};
+      };
+      ws.send=raw=>{
+        const m=JSON.parse(raw);
+        if(m.action!=='pilotPlan')return send(raw);
+        const data=JSON.parse(m.text.slice(m.text.lastIndexOf("\n")+1));
+        window.budgets.push([data.remaining,data.feedback||'']);
+        const decision=window.budgets.length===1?{action:'click',n:42}:
+          data.remaining===0&&HOLON.android?{action:'done',text:'Verified the final section'}:{action:'down'};
+        tell('event',{type:'studio_result',request:m.request,decision:JSON.stringify(decision)});
+      };
+      window.holon.webCard({display:'pilot',item:{url:'https://example.org/',goal:'Read every section'}});
+      [...document.querySelectorAll('.pilot-card button')].find(n=>n.textContent==='Review web task'&&n.parentNode.textContent.includes('Read every section')).click();
+    });
+    await wait('Start Pilot');await click('Start Pilot');
+    await p.waitForFunction(()=>document.querySelector('.pilot-live[data-state]'),{timeout:30000});
+    const {scrolled,budgets}=await p.evaluate(()=>({scrolled,budgets}));
+    assert.equal(scrolled,60);
+    assert.deepEqual(budgets.map(b=>b[0]),[60,...Array.from({length:61},(_,i)=>60-i)]);
+    assert.match(budgets[1][1],/Nothing ran/);
+    await wait(mobile?'Verified the final section':'Step limit reached');
+    await new Promise(resolve=>setTimeout(resolve,250));
+    const [receipt]=(await web()).runs;
+    assert.equal(receipt.steps.length,60);
+    assert.equal(receipt.status,mobile?'reported':'paused');
     assert.deepEqual((await web()).notes,saved.spaces[Object.keys(saved.spaces).find(key=>saved.spaces[key].web)].web.notes);
     assert.deepEqual(errors,[]);
     console.log('Web · all looks, private reader, clips, bookmarks, offline restore, research scope, takeover, handoff and preservation passed');

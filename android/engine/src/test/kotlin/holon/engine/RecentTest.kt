@@ -90,6 +90,45 @@ class RecentTest {
         }
     }
 
+    @Test fun oversizedActiveTaskRetainsGoalAndNewestCompletePairs() {
+        DeskFor("recent-batches").use { desk ->
+            val sessions=Sessions(desk.dir)
+            val id=sessions.create()
+            sessions.append(id,Msg("user","Find the correct file."))
+            repeat(60) { i ->
+                val calls=listOf("a$i","b$i").map { ToolCall(it,"read",json()) }
+                sessions.append(id,Msg("assistant","",calls))
+                for(call in calls) sessions.append(id,Msg("tool","value-$i"+".".repeat(4500)+"end-$i",callId=call.id))
+            }
+            val (kept,trimmed)=fitHistory(sessions,id,emptyList(),3000){it}
+            assertTrue(trimmed)
+            assertEquals("Find the correct file.",kept.first().content)
+            assertEquals(listOf("a59","b59"),kept.takeLast(2).map{ it.callId })
+            assertTrue(kept.any { it.callId=="a58" })
+            assertTrue(kept.last().content.startsWith("value-59") && kept.last().content.endsWith("end-59"))
+            assertTrue(kept.sumOf { it.content.length }<4800)
+            assertEquals(kept,Minds.sound(kept))
+            assertEquals(181,sessions.read(id).size)
+            assertFalse(sessions.read(id).last().content.contains("shortened"))
+        }
+    }
+
+    @Test fun oversizedArgumentsDoNotOrphanResultsOrChangeHistory() {
+        DeskFor("huge-arguments").use { desk ->
+            val sessions=Sessions(desk.dir)
+            val id=sessions.create()
+            sessions.append(id,Msg("user","Check the file."))
+            sessions.append(id,Msg("assistant","",listOf(ToolCall("a","read",json("text" to "a".repeat(30000))))))
+            sessions.append(id,Msg("tool","result",callId="a"))
+            val (kept,trimmed)=fitHistory(sessions,id,emptyList(),4000){it}
+            assertTrue(trimmed)
+            assertEquals("Check the file.",kept.first().content)
+            assertTrue(kept.last().content.contains("uncertain"))
+            assertEquals(kept,Minds.sound(kept))
+            assertEquals("result",sessions.read(id).last().content)
+        }
+    }
+
     @Test fun contextMatchesWholeExchangeTrimmingWithPrivateRowsAndLargeToolResults() {
         DeskFor("fit").use { desk ->
             val sessions = Sessions(desk.dir)

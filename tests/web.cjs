@@ -86,6 +86,8 @@ test('Pilot model returns one indexed proposal, never code, credentials or arbit
   const snap={version:5,controls:[{n:1,type:'field',label:'Search',key:'3'},{n:2,type:'button',label:'Find',key:'6'}]};
   const good=decide('{"action":"type","text":"whales","n":1,"selector":"body","url":"https://x.test"}',snap);
   assert.deepEqual({...good},{action:'type',text:'whales',n:1});
+  assert.deepEqual({...decide({action:'click',n:'2'},snap)},{action:'click',n:2});
+  for(const n of ['02','+2','2.0','2e0',[2]])assert.throws(()=>decide({action:'click',n},snap));
   assert.equal(actionFor(snap,{...good,version:4}),null);
   assert.deepEqual(actionFor(snap,{...good,version:5,label:'Lie'}),{action:'type',n:1,text:'whales',label:'Search',key:'3'});
   for(const bad of [{action:'click',n:1},{action:'navigate',url:urls[0]},{action:'eval',n:1},{action:'type',n:2,text:'x'},
@@ -93,6 +95,26 @@ test('Pilot model returns one indexed proposal, never code, credentials or arbit
     assert.throws(()=>decide(JSON.stringify(bad),snap));
     assert.equal(actionFor(snap,{...bad,version:5}),null);
   }
+});
+
+test('Pilot fits option-heavy observations into both engines and rejects hidden targets',()=>{
+  const vm=require('node:vm'),fs=require('node:fs');
+  const {pilotDecision,pilotPrompt}=vm.runInNewContext(fs.readFileSync(require.resolve('../image/classes/deck-container/ambient/pilot.js'),'utf8')+'\n({pilotDecision,pilotPrompt})');
+  const observed={text:'"'.repeat(2600),controls:Array.from({length:36},(_,i)=>({
+    n:i+1,type:'select',label:'Menu',options:Array(10).fill('a'.repeat(42))
+  }))};
+  const input={goal:'Find the file',checkpoint:{note:'Previous submission uncertain'},steps:[],remaining:4,observed};
+  const prompt=pilotPrompt('Read the page',input);
+  assert(prompt.length<=16000);
+  const sent=JSON.parse(prompt.split('\n').at(-1));
+  assert.equal(sent.goal,input.goal);
+  assert.equal(sent.checkpoint.note,'Previous submission uncertain');
+  assert(sent.observed.partial);
+  assert(sent.observed.controls.length>0&&sent.observed.controls.length<36);
+  assert.deepEqual(JSON.parse(JSON.stringify(observed)),sent.observed);
+  const action={action:'select',n:1,text:'a'.repeat(42)};
+  assert.equal(pilotDecision(action,observed).n,1);
+  assert.throws(()=>pilotDecision({...action,n:36},observed));
 });
 
 test('Drive export is approved, verified and isolated by conversation. Upload and reader sharing require fresh approval',async t=>{

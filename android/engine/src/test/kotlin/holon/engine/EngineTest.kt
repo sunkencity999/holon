@@ -26,6 +26,55 @@ class EngineTest {
     }
 
     private val chat = "/v1/chat/completions"
+
+    @Test fun sixtyWorkingRoundsAndAnAnswerOnlyFinish() = deck("long-run",context=4096) { engine,w,fake ->
+        val calls=List(60) { Answer(Openai.call("c$it","get_time","{}")) }
+        fake.say(chat,*calls.toTypedArray(),Answer(Openai.words("Checked.")))
+        w.connect()
+        w.say("Check the clock")
+        val (words,end)=w.turn(30)
+        assertEquals("done",end?.get("type").str())
+        assertEquals("Checked.",words)
+        val posts=fake.posts(chat)
+        assertEquals(61,posts.size)
+        assertNotNull(posts[59].json!!["tools"])
+        assertNull(posts.last().json!!["tools"])
+        val sent=posts.last().json!!["messages"].arr()!!
+        assertTrue(sent.first()["content"].str()!!.contains("No more tools"))
+        assertTrue(sent.any { it["content"].str()=="Check the clock" })
+        assertEquals("c59",sent.last()["tool_call_id"].str())
+        assertEquals((1..60).toList(),w.seen.filter { it["type"].str()=="tool_call" }.map { it["step"].int() })
+        assertEquals(60,engine.sessions.read(Sessions.FIRST).count { it.role=="tool" })
+    }
+
+    @Test fun silentAfterAnActionGetsOneTextOnlyRetry() = deck("silent") { engine,w,fake ->
+        fake.say(chat,Answer(Openai.call("clock","get_time","{}")),Answer(Openai.words("")),Answer(Openai.words("Checked.")))
+        w.connect()
+        w.say("Check the clock")
+        val (words,end)=w.turn(10)
+        assertEquals("done",end?.get("type").str())
+        assertEquals("Checked.",words)
+        val posts=fake.posts(chat)
+        assertEquals(3,posts.size)
+        assertNull(posts.last().json!!["tools"])
+        assertEquals("clock",posts.last().json!!["messages"].arr()!!.last()["tool_call_id"].str())
+        assertEquals(1,engine.sessions.read(Sessions.FIRST).count { it.role=="tool" })
+    }
+
+    @Test fun finalRequestCannotDispatchAnotherCall() = deck("budget") { engine,w,fake ->
+        fake.say(chat, Answer(Openai.call("again","get_time","{}")))
+        w.connect()
+        w.say("Check the clock")
+        val (words,end)=w.turn(30)
+        assertEquals("done",end?.get("type").str())
+        assertTrue(words.contains("60-step limit"))
+        assertEquals(61,fake.posts(chat).size)
+        val rows=engine.sessions.read(Sessions.FIRST)
+        assertEquals(60,rows.count { it.role=="tool" })
+        assertTrue(rows.last().calls.isEmpty())
+        assertEquals(words,rows.last().content)
+    }
+
     @Test fun mediaSelectionSurvivesHistoryButRequiresARequest() = deck("media") { _,w,fake ->
         val url = "https://media.example/dive.mp4"
         val args = """{"urls":["$url"]}"""

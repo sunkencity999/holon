@@ -39,7 +39,9 @@ Choose the route that has your session.
 
 **During a live run** the configured model sees the goal, checkpoints and a limited view of page text and labelled controls. Visible text may be private. Pilot omits form values from its control list and blocks sensitive fields. It has no general-purpose script interface. Review each proposed click, selection and entry in the native prompt. Optional plain-link following applies to this run and site only. A site change, missing evidence, uncertain match or stalled page can pause the task. **Take over** or interact with the site to end agent control. Stopping cannot undo a request already sent.
 
-Each run has a 20-step budget and a ten-minute limit. **Recent runs** keeps up to 30 receipts in the current Web workspace, including the goal, plan, step labels and result. **Review run** allows a new assessment with the prior checkpoint. Edit the goal to resolve ambiguity. Holon checks the current page again and never replays a saved click sequence. **Forget receipt** removes the run from this list. Files and Chat history remain separate.
+A supervised Pilot run allows up to **60 steps or 30 minutes**, whichever comes first. Each step can execute at most one action. An invalid proposal gets one correction attempt before Pilot pauses. After step 60, Pilot can inspect the page once more and report what it sees if time remains. This last check cannot take another action. A download still requires a verified receipt.
+
+**Recent runs** keeps up to 30 receipts in the current Web workspace, including the goal, plan, step labels and result. **Review run** allows a new assessment with the prior checkpoint. Edit the goal to resolve ambiguity. Holon checks the current page again and never replays a saved click sequence. **Forget receipt** removes the run from this list. Files and Chat history remain separate.
 
 **File receipts** distinguish a model report from a completed download. A verified receipt records the filename, byte count and SHA-256. Check that the file is the one you wanted. Verification checks the saved bytes. A file can still contain unsafe or misleading content.
 

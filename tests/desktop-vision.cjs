@@ -78,7 +78,7 @@ const server = http.createServer((req,res) => {
   req.on('data', data => body += data);
   req.on('end', () => {
     requests.push(JSON.parse(body));
-    const call = [
+    const call = requests.at(-1).model==='long-test' ? ['list_dir',{path:root}] : [
       ['deck_status',{}], ['computer',{action:'see'}], ['computer',{action:'screenshot'}], ['deck_status',{}],
       ['deck_inspect',{}], ['deck_inspect',{component:'dashboard',search:'def voice_status'}],
       ['deck_inspect',{file:'holon/image/classes/deck-container/ambient/server.py',start:1}], ['deck_health',{}],
@@ -87,7 +87,8 @@ const server = http.createServer((req,res) => {
       ['gdrive',{action:'search',query:"Alex's brief"}],
       ['gdrive',{action:'download',id:'brief',format:'txt'}]
     ][requests.length - 1];
-    const delta = call ? {tool_calls:[{index:0, id:'t_'+requests.length, type:'function',
+    const delta = requests.at(-1).model==='tag-test' ?
+      {content:'<tool_call>{"name":"list_dir","arguments":{"path":"."}}</tool_call>'} : call ? {tool_calls:[{index:0, id:'t_'+requests.length, type:'function',
       function:{name:call[0],arguments:JSON.stringify(call[1])}}]} : {content:'Finished'};
     res.writeHead(200,{'Content-Type':'text/event-stream'});
     res.write('data: '+JSON.stringify({choices:[{delta}]})+'\n\n');
@@ -291,6 +292,41 @@ server.listen(0,'127.0.0.1',async () => {
       assert.equal(reading.tools,undefined);
       assert.deepEqual(reading.response_format,model==='other-model'?undefined:load('holon-curiosity.json').format);
       assert.equal(chat.response_format,undefined);
+    }
+    // A model that keeps calling tools, even on the final answer request.
+    {
+      const model='long-test', sid='web:test-'+randomBytes(16).toString('hex'), steps=[];
+      const userMessage='Inspect the current directory.';
+      appendMessage(sid,{role:'user',content:userMessage});
+      await runWithProviderOverride({type:'openai',model,base_url:'http://127.0.0.1:'+server.address().port+'/v1'},
+        ()=>runToolLoop({sessionId:sid,cwd:root,userMessage,signal:new AbortController().signal,
+          send:event=>{if(event.type==='tool_call')steps.push([event.step,event.limit]);}}));
+      assert.deepEqual(steps,Array.from({length:60},(_,i)=>[i+1,60]));
+      const calls=requests.filter(r=>r.model===model);
+      assert.equal(calls.length,61);
+      assert(calls[59].tools.length);
+      assert.match(calls[59].messages.at(-1).content,/1 tool round/);
+      assert(!calls[60].tools?.length);
+      const saved=getSessionMessages(sid);
+      assert.equal(saved.filter(m=>m.role==='tool').length,60);
+      assert.match(saved.at(-1).content,/Step limit reached/);
+      assert(!saved.at(-1).tool_calls);
+    }
+    // Explicit limits remain inclusive. Text fallback syntax cannot
+    // bypass the final tool-free round, either.
+    {
+      const sid='web:test-'+randomBytes(16).toString('hex'), sent=[];
+      const userMessage='Report only.';
+      appendMessage(sid,{role:'user',content:userMessage});
+      await runWithProviderOverride({type:'openai',model:'tag-test',base_url:'http://127.0.0.1:'+server.address().port+'/v1'},
+        ()=>runToolLoop({sessionId:sid,cwd:root,userMessage,maxTurns:1,signal:new AbortController().signal,
+          send:event=>sent.push(event)}));
+      assert(!sent.some(event=>event.type==='tool_call'));
+      assert.equal(requests.filter(r=>r.model==='tag-test').length,1);
+      const saved=getSessionMessages(sid);
+      assert(!saved.some(m=>m.role==='tool'||m.tool_calls));
+      assert.match(saved.at(-1).content,/Step limit reached/);
+      assert(!saved.at(-1).content.includes('<tool_call>'));
     }
     console.log('Holon identity, inspection, desktop tools, speech status, preview isolation, model image and shared page passed');
     finish();
