@@ -122,6 +122,16 @@
     };
   }
   const G = { body: gauge("機体", "BODY"), mind: gauge("頭脳", "MIND"), ears: gauge("聴覚", "EARS"), link: gauge("回線", "LINK") };
+  G.mind.el.tabIndex=0;
+  G.mind.el.setAttribute("role","button");
+  G.mind.el.setAttribute("aria-label","Open Mind settings and performance");
+  G.mind.el.title="Open Mind";
+  G.mind.el.onclick=()=>{
+    if(window.holon.openMind){sheet(false);window.holon.openMind();}
+  };
+  G.mind.el.onkeydown=e=>{
+    if(e.key==="Enter"||e.key===" "){e.preventDefault();G.mind.el.click();}
+  };
   G.body.bar.hidden = G.link.bar.hidden = true;
   // What else the engine serves, as the deck found it when it started.
   const minds = make("section", "yk-g yk-minds"), mindsIn = make("div"), mindsH = make("h3"), mindsN = make("i"), mindsL = make("ul");

@@ -45,7 +45,7 @@ ROUTER_OFF = {
 }
 BUILD_STAMP = "/etc/holon/build.json"
 # PRE accepts a context file only within these bounds (web/src/constants.js).
-CTX_MIN, CTX_MAX = 2048, 262144
+CTX_MIN, CTX_MAX = 2048, 16 * 1024 * 1024
 
 
 def get_json(url, timeout=3.0):
@@ -72,13 +72,34 @@ def loaded_models(base):
     try:
         d = get_json(root + "/api/v0/models", timeout=2.0)
     except (OSError, ValueError):
-        return {}
+        d = None
     items = d.get("data") if isinstance(d, dict) else None
     out = {}
     for m in items if isinstance(items, list) else []:
         if (isinstance(m, dict) and m.get("state") == "loaded"
                 and m.get("type") in ("llm", "vlm") and m.get("id")):
             out[m["id"]] = m.get("loaded_context_length")
+    if out:
+        return out
+    # v1 separates the file's training maximum from each loaded instance.
+    try:
+        d = get_json(root + "/api/v1/models", timeout=2.0)
+    except (OSError, ValueError):
+        return {}
+    items = d.get("models") if isinstance(d, dict) else None
+    for m in items if isinstance(items, list) else []:
+        if not isinstance(m, dict) or m.get("type") not in (None, "llm", "vlm"):
+            continue
+        instances = m.get("loaded_instances")
+        for instance in instances if isinstance(instances, list) else []:
+            if not isinstance(instance, dict) or not isinstance(instance.get("config"), dict):
+                continue
+            name = instance.get("id") or m.get("key")
+            size = instance["config"].get("context_length")
+            if isinstance(name, str) and name and isinstance(size, int) and CTX_MIN <= size <= CTX_MAX:
+                out[name] = size
+                if len(instances) == 1 and isinstance(m.get("key"), str):
+                    out[m["key"]] = size
     return out
 
 
@@ -170,11 +191,11 @@ def measure(url, wanted, wait):
     loaded = loaded_models(url)
     if wanted in ("", "auto"):
         # Float with the engine: whatever it has in memory, else its first.
-        mind["model"] = next(iter(loaded), "") or (ids[0] if ids else "")
+        mind["model"] = next((key for key in loaded if key in ids), ids[0] if ids else "")
         mind["floating"] = True
     mind["served"] = bool(mind["model"]) and mind["model"] in ids
     ctx = loaded.get(mind["model"]) or llama_ctx(url)
-    if isinstance(ctx, int) and ctx > 0:
+    if isinstance(ctx, int) and CTX_MIN <= ctx <= CTX_MAX:
         mind["context"] = ctx
     return mind
 
@@ -216,9 +237,8 @@ def probe():
     write_identity(identity)
 
     if mind["context"] and not preserve:
-        # The harness budgets its prompts against this number. Give it the
-        # engine's real one, clamped to what PRE will accept.
-        ctx = max(CTX_MIN, min(CTX_MAX, mind["context"]))
+        # The same validated bounds are used by PRE at startup.
+        ctx = mind["context"]
         try:
             with open(CONTEXT_FILE, "w") as f:
                 f.write(f"{ctx}\n")

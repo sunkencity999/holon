@@ -21,6 +21,7 @@ on:
       - "docs/android-review/**"
       - "tests/browser/phone.js"
       - "tests/browser/studio.cjs"
+      - "tests/browser/mind.cjs"
       - "tests/browser/performance.cjs"
       - "tests/browser/front.cjs"
       - "tests/browser/media.cjs"

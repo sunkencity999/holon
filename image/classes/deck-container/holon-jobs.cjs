@@ -142,7 +142,7 @@ function attach(ws, session, api) {
     // ends when it is finished, when the person stops it, or when its window
     // goes away. The page still sends heartbeats, for engines that count them.
     const signal = job.controller.signal;
-    signal.holon = {mode, steers:job.steers, preview:msg.preview === true};
+    signal.holon = {mode, task:require('./holon-mind.cjs').classify(msg.content,mode), steers:job.steers, preview:msg.preview === true};
     if(mode!=='guide' && typeof msg.strategy==='string'){
       try {
         const summary=require('./holon-heartbeat.cjs').handle({op:'reflection',session:sid});
@@ -154,6 +154,7 @@ function attach(ws, session, api) {
     }
     const emit = event => {
       if (active !== job) return;
+      if (event.type === 'tool_result') signal.holon.recordTool?.(event);
       if (event.type === 'done' || event.type === 'error') finish(job, event.type);
       send({...event, job:id});
     };

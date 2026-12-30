@@ -63,7 +63,7 @@ async function infer(input,signal){
   // Some Qwen servers exhaust the entire answer budget before emitting JSON.
   // Constrain only this request. Never re-send a rejected reading automatically.
   const responseFormat=provider.type==='openai' && /qwen/i.test(provider.model) ? format : undefined;
-  const r=await model.streamChat({messages:[{role:'system',content:instructions.join('\n')},{role:'user',content:input}],
+  const r=await model.streamChat({holonTask:'reflection',messages:[{role:'system',content:instructions.join('\n')},{role:'user',content:input}],
     tools:[],think:false,responseFormat,maxTokens:budget(provider,usual),signal,onToken:()=>{}});
   if(r.truncated)throw Error('limit');
   return r.response;

@@ -88,6 +88,7 @@ class Turn(
     val tokS: Double? = null,
     val raw: JsonElement? = null,
     val rawOf: String? = null,
+    val reasoningTokens: Int? = null,
 )
 
 /** The mind could not answer. [overflow]: because what was sent does not fit its window. */
@@ -98,16 +99,16 @@ class ToolSpec(val name: String, val description: String, val parameters: JsonOb
 object Minds {
     /** Ask the mind for its next answer. Blocks until it is complete, stopped, or failed ([MindError]). */
     fun ask(cfg: MindConfig, key: String?, system: String, messages: List<Msg>, tools: List<ToolSpec>,
-            sink: Sink, abort: Abort, baseOverride: String? = null, responseFormat: JsonObject? = null): Turn {
+            sink: Sink, abort: Abort, baseOverride: String? = null, responseFormat: JsonObject? = null, inference: Inference = Inference()): Turn {
         if (!cfg.configured && baseOverride == null) throw MindError("no mind is wired — choose one on the connections page")
         if (baseOverride == null) cfg.addressIssue()?.let { throw MindError(it) }
         val history = sound(messages)
         try {
             return when (cfg.type) {
                 "anthropic" -> anthropic(cfg, key, system, history, tools, sink, abort)
-                "ollama" -> ollama(cfg, key, system, history, tools, sink, abort, responseFormat != null)
+                "ollama" -> ollama(cfg, key, system, history, tools, sink, abort, responseFormat != null, inference)
                 else -> openai(cfg, key, system, history, tools, sink, abort, baseOverride,
-                    responseFormat = responseFormat?.takeUnless { cfg.type == "azure" })
+                    inference = inference, responseFormat = responseFormat?.takeUnless { cfg.type == "azure" })
             }
         } catch (e: HttpError) {
             throw MindError(e.message ?: "the mind did not answer", overflow(e.message ?: ""))
@@ -183,13 +184,15 @@ object Minds {
 
     private fun openai(cfg: MindConfig, key: String?, system: String, messages: List<Msg>, tools: List<ToolSpec>,
                        sink: Sink, abort: Abort, baseOverride: String?, usage: Boolean = true,
-                       responseFormat: JsonObject? = null): Turn {
+                       responseFormat: JsonObject? = null, inference: Inference): Turn {
         val body = json(
             "model" to cfg.model, "messages" to openaiMessages(system, messages), "stream" to true,
             "stream_options" to (if (usage) json("include_usage" to true) else Skip),
             "response_format" to (responseFormat ?: Skip),
             "tools" to (if (tools.isEmpty()) Skip else openaiTools(tools)),
-            "max_tokens" to (cfg.maxTokens ?: Skip),
+            (if (cfg.type=="azure" || Adaptive.restricted(cfg)) "max_completion_tokens" else "max_tokens") to (cfg.maxTokens ?: Skip),
+            "temperature" to (inference.temperature?.takeIf { inference.active } ?: Skip),
+            "reasoning_effort" to (inference.effort?.takeIf { inference.active } ?: Skip),
         )
         val text = StringBuilder()
         val split = ThinkSplit(sink, text)
@@ -198,6 +201,7 @@ object Minds {
         var stop = "end"; var inTok: Int? = null; var outTok: Int? = null; var rate: Double? = null
         var error: String? = null
         val other = StringBuilder()
+        var reasoningTokens: Int? = null
         var first = 0L
         try {
             Http.lines(chatUrl(cfg, baseOverride), authHeaders(cfg, key), body, abort) { line ->
@@ -217,13 +221,21 @@ object Minds {
                     (part["function"]["arguments"].str() ?: part["function"]["arguments"].obj()?.compact())?.let { b.args.append(it) }
                 }
                 when (choice["finish_reason"].str()) { "length" -> stop = "length"; "content_filter" -> stop = "refusal" }
-                chunk["usage"].obj()?.let { u -> inTok = u["prompt_tokens"].int() ?: inTok; outTok = u["completion_tokens"].int() ?: outTok }
+                chunk["usage"].obj()?.let { u -> inTok = u["prompt_tokens"].int() ?: inTok; outTok = u["completion_tokens"].int() ?: outTok
+                    reasoningTokens = u["completion_tokens_details"]["reasoning_tokens"].int()?.takeIf { it>=0 } ?: reasoningTokens }
                 chunk["timings"]["predicted_per_second"].num()?.let { rate = it }
                 true
             }
         } catch (e: HttpError) {
             // A server that does not know "stream_options" says so; everything else it is asked the same way.
-            if (usage && e.status == 400 && (e.message ?: "").contains("stream_options")) return openai(cfg, key, system, messages, tools, sink, abort, baseOverride, false, responseFormat)
+            if (!abort.on && first==0L && building.isEmpty() && e.status in listOf(400,422)) {
+                val detail=e.message.orEmpty()
+                if (usage && "stream_options" in detail) return openai(cfg,key,system,messages,tools,sink,abort,baseOverride,false,responseFormat,inference)
+                if (inference.active && Regex("""(?i)\b(temperature|reasoning_effort)\b""").containsMatchIn(detail)) {
+                    inference.rejected=true
+                    return openai(cfg,key,system,messages,tools,sink,abort,baseOverride,usage,responseFormat,inference)
+                }
+            }
             throw e
         }
         split.end()
@@ -238,7 +250,7 @@ object Minds {
             val secs = (System.nanoTime() - first) / 1e9
             if (secs > 0.05) rate = outTok!! / secs
         }
-        return Turn(text.toString().trim(), calls, if (calls.isNotEmpty()) "tools" else stop, inTok, outTok, rate)
+        return Turn(text.toString().trim(), calls, if (calls.isNotEmpty()) "tools" else stop, inTok, outTok, rate, reasoningTokens=reasoningTokens)
     }
 
     /** A step's arguments as the mind wrote them; not JSON → kept aside under "_invalid" for the loop to say so. */
@@ -249,7 +261,7 @@ object Minds {
 
     // ── Ollama's own ────────────────────────────────────────────────────
 
-    private fun ollama(cfg: MindConfig, key: String?, system: String, messages: List<Msg>, tools: List<ToolSpec>, sink: Sink, abort: Abort, direct: Boolean): Turn {
+    private fun ollama(cfg: MindConfig, key: String?, system: String, messages: List<Msg>, tools: List<ToolSpec>, sink: Sink, abort: Abort, direct: Boolean, inference: Inference): Turn {
         val sent = ArrayList<JsonElement>()
         if (system.isNotBlank()) sent.add(json("role" to "system", "content" to system))
         for (m in messages) sent.add(when (m.role) {
@@ -261,14 +273,15 @@ object Minds {
         val options = LinkedHashMap<String, Any?>()
         cfg.context?.let { options["num_ctx"] = it }
         cfg.maxTokens?.let { options["num_predict"] = it }
+        if(inference.active) inference.temperature?.let { options["temperature"]=it }
         val body = json("model" to cfg.model, "messages" to sent, "stream" to true,
-            "think" to (if (direct) false else Skip),
+            "think" to (if (direct) false else inference.think?.takeIf { inference.active } ?: Skip),
             "tools" to (if (tools.isEmpty()) Skip else openaiTools(tools)), "options" to (if (options.isEmpty()) Skip else options))
         val text = StringBuilder()
         val split = ThinkSplit(sink, text)
         val calls = ArrayList<ToolCall>()
         var inTok: Int? = null; var outTok: Int? = null; var rate: Double? = null; var stop = "end"
-        Http.lines(cfg.baseUrl.trimEnd('/') + "/api/chat", authHeaders(cfg, key), body, abort) { line ->
+        try { Http.lines(cfg.baseUrl.trimEnd('/') + "/api/chat", authHeaders(cfg, key), body, abort) { line ->
             val chunk = parseJson(line).obj() ?: return@lines true
             chunk["error"].str()?.let { throw HttpError(it) }
             val msg = chunk["message"]
@@ -287,6 +300,12 @@ object Minds {
                 return@lines false
             }
             true
+        } } catch (e:HttpError) {
+            if(!abort.on && inference.active && e.status in listOf(400,422) && Regex("""(?i)\b(think|temperature)\b""").containsMatchIn(e.message.orEmpty())){
+                inference.rejected=true
+                return ollama(cfg,key,system,messages,tools,sink,abort,false,inference)
+            }
+            throw e
         }
         split.end()
         return Turn(text.toString().trim(), calls, if (calls.isNotEmpty()) "tools" else stop, inTok, outTok, rate)

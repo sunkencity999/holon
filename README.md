@@ -6,6 +6,8 @@
 
 ---
 
+**[Adaptive Intelligence](docs/STUDIO.md#adaptive-intelligence)** in 1.14 adds **Home → Mind** on desktop and Android. Inspect the loaded context, tune different tasks and compare a Heartbeat suggestion with your prior settings.
+
 **[Web reading on desktop](docs/DESKTOP.md#reading-pages-built-with-javascript)** uses StealthSiphon through PRE. [Android](android/README.md#reading-web-pages) uses its own browser engine. Ask for an article, a particular section or the links on a listing.
 
 **[Social](docs/STUDIO.md#social)** brings public Bluesky authors and Mastodon tags into each space. Write with Holon and review posts before opening a composer. **[Page watches](docs/STUDIO.md#page-watches)** add hourly comparisons of chosen public pages to Heartbeat. Both start empty.
@@ -71,15 +73,15 @@ Download the launcher for your desktop, then open it to start setup. **PRE is in
 
 | System | Download | Start setup |
 |---|---|---|
-| macOS | [Holon for Mac](https://github.com/sunkencity999/holon/releases/download/desktop-v1.13.1/Holon-macOS.zip) | Extract the ZIP and open **Install Holon.command**. |
-| Windows | [Holon for Windows](https://github.com/sunkencity999/holon/releases/download/desktop-v1.13.1/Holon-Windows.zip) | Extract both files together and open **Install-Holon.cmd**. The deck runs inside your default WSL 2 Linux distribution. |
-| Linux | [Holon for Linux](https://github.com/sunkencity999/holon/releases/download/desktop-v1.13.1/Holon-Linux.sh) | Run `bash ~/Downloads/Holon-Linux.sh` in a terminal. |
+| macOS | [Holon for Mac](https://github.com/sunkencity999/holon/releases/download/desktop-v1.14.0/Holon-macOS.zip) | Extract the ZIP and open **Install Holon.command**. |
+| Windows | [Holon for Windows](https://github.com/sunkencity999/holon/releases/download/desktop-v1.14.0/Holon-Windows.zip) | Extract both files together and open **Install-Holon.cmd**. The deck runs inside your default WSL 2 Linux distribution. |
+| Linux | [Holon for Linux](https://github.com/sunkencity999/holon/releases/download/desktop-v1.14.0/Holon-Linux.sh) | Run `bash ~/Downloads/Holon-Linux.sh` in a terminal. |
 
 Start Docker with Compose and make sure Git, Python 3, curl and tar are available. Windows needs these tools inside WSL and Docker integration enabled for that distribution. Choose whether to enable desktop control during setup. Host control requires Node.js 18+ and separate OS permissions. To get answers, start a local model server or configure a provider in **Connections**.
 
 On a Windows machine that already runs PRE, Holon can also run without WSL or Docker: `app\windows\native\install.ps1` puts the dashboard on Windows itself. It has run on one machine so far; see [Holon on Windows without WSL](docs/WINDOWS-NATIVE.md).
 
-[Setup details and developer options](docs/DESKTOP.md#install-the-desktop-deck) · [Checksums](https://github.com/sunkencity999/holon/releases/download/desktop-v1.13.1/SHA256SUMS) · [Android app](android/README.md)
+[Setup details and developer options](docs/DESKTOP.md#install-the-desktop-deck) · [Checksums](https://github.com/sunkencity999/holon/releases/download/desktop-v1.14.0/SHA256SUMS) · [Android app](android/README.md)
 
 Already installed? Use `./holon update` from your checkout to preserve your settings and history.
 
@@ -242,7 +244,7 @@ It speaks the harness's WebSocket protocol directly. Replies stream as text; too
 
 ## On Android — the deck as an app
 
-**[Download Android 1.13.1](https://github.com/sunkencity999/holon/releases/download/android-v1.13.1/holon-deck-1.13.1.apk)** · [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.13.1/holon-deck-1.13.1-lite.apk) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/android-v1.13.1/SHA256SUMS-1.13.1) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/android-v1.13.1)
+**[Download Android 1.14.0](https://github.com/sunkencity999/holon/releases/download/android-v1.14.0/holon-deck-1.14.0.apk)** · [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.14.0/holon-deck-1.14.0-lite.apk) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/android-v1.14.0/SHA256SUMS-1.14.0) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/android-v1.14.0)
 
 Choose the full APK for ARM64 phones or Lite for other processors. Save any unsent draft before upgrading. Open the APK and choose **Update** to keep your data. If Android reports a signing conflict, keep the installed app and use an update from the same signer.
 

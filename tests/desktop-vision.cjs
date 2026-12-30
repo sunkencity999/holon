@@ -219,6 +219,7 @@ server.listen(0,'127.0.0.1',async () => {
     assert(!JSON.stringify(requests[4]).includes(png));
     const map = JSON.parse(requests[5].messages.at(-1).content);
     assert.equal(map.build.provider,'openai');
+    assert.equal(map.adaptive.sampling,'adaptive');
     assert.equal(map.build.model,'fixture');
     assert.equal(map.desktopOS,'macos');
     assert.match(map.version,/^\d+\.\d+\.\d+$/);
@@ -273,6 +274,37 @@ server.listen(0,'127.0.0.1',async () => {
       const kept = JSON.stringify([getSessionMessages(talk),sent]);
       assert(!kept.includes('news.example') && !kept.includes(jpg));
     }
+    // Adaptive settings and a trial belong to this model alone. No tool
+    // payload, request text, secret or reply can wind up in the metrics.
+    const adaptive=load('holon-mind.cjs');
+    const local={type:'openai',model:'adaptive-test',base_url:'http://127.0.0.1:'+server.address().port+'/v1',
+      api_key:'PRIVATE_TEST_KEY',max_tokens:52000};
+    await runWithProviderOverride(local,async()=>{
+      const signal=new AbortController().signal;
+      signal.holon={task:'control'};
+      const ask=()=>load('src/ollama').streamChat({signal,maxTokens:65536,extraOptions:{temperature:.4,top_p:.85},
+        messages:[{role:'user',content:'PRIVATE_TEST_TEXT'}],onToken:()=>{}});
+      const settings=fs.readFileSync(connections);
+      await ask();
+      assert.equal(requests.at(-1).temperature,.15);
+      assert.equal(requests.at(-1).max_tokens,52000);
+      assert.equal(requests.at(-1).top_p,.85);
+      assert.equal(requests.at(-1).reasoning_effort,undefined);
+      for(let i=0;i<3;i++)signal.holon.recordTool({name:'computer',status:'done',output:'PRIVATE_TEST_RESULT',failed:true});
+      const m=await adaptive.handle({op:'get'});
+      assert.equal(m.stats.calls,3);
+      assert.deepEqual(m.proposal,{task:'control',value:.05});
+      const applied=await adaptive.handle({...m,op:'apply'});
+      await ask();assert.equal(requests.at(-1).temperature,.05);
+      await assert.rejects(adaptive.handle({...m,op:'save'}));
+      const restored=await adaptive.handle({...applied,op:'restore'});
+      await ask();assert.equal(requests.at(-1).temperature,.15);
+      assert(!fs.readFileSync(path.join(root,'.pre','holon-mind-'+m.id+'.json'),'utf8').match(/PRIVATE_TEST|127\.0\.0\.1|Finished/));
+      await adaptive.handle({...restored,op:'save',policy:{...m.policy,tracking:false}});
+      await ask();
+      assert.equal((await adaptive.handle({op:'get'})).stats.requests,0);
+      assert.deepEqual(fs.readFileSync(connections),settings);
+    });
     // A bounded, structured review must not change chat or include tools.
     const curiosity=load('holon-curiosity.cjs');
     for (const model of ['acme/Qwen4-test','other-model']) {
@@ -288,6 +320,7 @@ server.listen(0,'127.0.0.1',async () => {
       const calls=requests.slice(start).filter(r=>r.model===model);
       assert.equal(calls.length,2);
       const [reading,chat]=calls;
+      assert.equal(reading.temperature,.5);
       assert.equal(reading.max_tokens,512);
       assert.equal(reading.tools,undefined);
       assert.deepEqual(reading.response_format,model==='other-model'?undefined:load('holon-curiosity.json').format);

@@ -113,9 +113,10 @@ class Self(private val engine: Engine) {
             append(if (seen.reachable) (if (seen.served) " (answering)" else " (the server answers, but: " + seen.error.ifBlank { "it does not serve this model" } + ")")
                    else " (not answering: " + seen.error.ifBlank { "it could not be reached" } + ")").append('\n')
             append("- window: ").append(seen.context).append(" tokens (").append(when (seen.contextFrom) {
-                "server" -> "as the server says"; "settings" -> "as the person set it"; "known-model" -> "as is known of this model"; else -> "a default, nothing said otherwise"
+                "server" -> "as the server says"; "remembered" -> "last reported for this model and server"; "settings" -> "as the person set it"; "known-model" -> "as is known of this model"; else -> "a default, nothing said otherwise"
             }).append(")")
             cfg.maxTokens?.let { append("; an answer up to ").append(it).append(" tokens") }
+            append("\n- ").append(engine.adaptive.summary(engine.wired()))
             append('\n')
             if (cfg.type != "local") append("- its key: ").append(if (platform.secrets.has(Config.KEY_MIND)) "saved, sealed on this device; you cannot read it" else "none saved").append('\n')
         }

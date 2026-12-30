@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 # one per system; each machine runs the one that is its own.
 ADDED = ("holon-drive.cjs", "holon-jobs.cjs", "holon-studio.cjs", "holon-heartbeat.cjs", "holon-reflection.cjs", "holon-checkpoints.cjs", "holon-senses.cjs", "holon-self.cjs", "holon-gate.cjs", "holon-presence.cjs",
          "holon-presence.ps1", "holon-presence.jxa", "holon-presence.py",
-         "holon-body.cjs", "holon-smart.cjs", "holon-models.json", "holon-public.cjs", "holon-curiosity.cjs", "holon-curiosity.json")
+         "holon-body.cjs", "holon-mind.cjs", "holon-smart.cjs", "holon-models.json", "holon-public.cjs", "holon-curiosity.cjs", "holon-curiosity.json")
 
 # Snapshot only these source files. Never enumerate a checkout, installed
 # state, a user's home, generated configuration, or the app's working directory.
@@ -34,7 +34,7 @@ HOLON = {
 PRE = {
     "engine": ["server.js", "src/context.js", "src/tools.js", "src/tools-defs.js", "src/tool-tiers.js"],
     "web": ["src/tools/web.js", "src/tools/web-reader.js", "src/tools/google.js"],
-    "model": ["src/ollama.js", "src/router.js", "src/context-window.js"],
+    "model": ["src/ollama.js", "src/inference.js", "src/router.js", "src/context-window.js"],
     "memory": ["src/sessions.js", "src/memory.js", "src/experience.js", "src/custom-tools.js", "src/skills.js"],
     "bridge": ["src/desktop.js", "src/host-bridge.js", "src/host-bridge-agent.js",
                "src/tools/desktop-local.js", "src/tools/computer.js", "src/tools/computer-spec.js",
@@ -244,10 +244,11 @@ const deck = require('../holon-self.cjs');"""),
     # Ollama accepts images directly. Translate only transient camera and
     # screenshot frames for the other providers. Previews never enter this path.
     "src/ollama.js": [
-        ("function _streamChatOpenAI({ messages, tools, maxTokens = 8192, onToken, signal, provider })",
-         "function _streamChatOpenAI({ messages, tools, maxTokens = 8192, onToken, signal, provider, responseFormat })"),
-        ("      messages: normalizedMessages,", """      messages: normalizedMessages,
-      ...(responseFormat ? { response_format: responseFormat } : {}),"""),
+        ("function streamChat(opts) {", """function streamChat(opts) {
+  return require('../holon-mind.cjs').stream(opts, dispatchChat);
+}
+
+function dispatchChat(opts) {"""),
         # All four HTTP clients share a turn signal across tool calls.
         ("""      signal.addEventListener('abort', () => {
         aborted = true;
@@ -350,6 +351,9 @@ async function holonComputer(input, ctx) {"""),
 
 def integrate(web):
     web = web.resolve()
+    inference = web / "src/inference.js"
+    if not inference.is_file() or inference.resolve() != inference:
+        return False
     changed = {}
     for name, edits in EDITS.items():
         path = web / name

@@ -216,7 +216,7 @@
       const request=uid(),session=talkingIn;
       // A shelf page or RSS source can need two independent 6.5 s reads
       // (robots policy and content). Keep the short deadline for local work.
-      const wait=action==="smartPull"?(values.op==="switch"?330000:18000):action==="pilotPlan"?65000:action==="page"||action==="feed"?16000:9000;
+      const wait=action==="mind"?20000:action==="smartPull"?(values.op==="switch"?330000:18000):action==="pilotPlan"?65000:action==="page"||action==="feed"?16000:9000;
       const timer=setTimeout(()=>{requests.delete(request);reject(Error("No receipt. Refresh before retrying."));},wait);
       requests.set(request,m=>{
         clearTimeout(timer);requests.delete(request);
@@ -296,6 +296,7 @@
     if(next==="SkillFile"&&!S.self)skills.portable(item);
     if(next==="Welcome")front.welcome(token);
     if(next==="Shelf")front.shelf(token,item);
+    if(next==="Mind")mindPanel(token);
     if(next==="Heartbeat")heartbeat(token);
     if(next==="Watches")watches(token,item);
     if(next==="Social")social.render(token,item);
@@ -360,7 +361,7 @@
     if(top)copy.append(el("time","",stamp(top.at)));
     const continueWith=checkpoint ? primary("Resume →",goTo("Mark")) :
       recent?primary("Open "+recent.kind.toLowerCase()+" →",()=>show("Focus",recent)):primary("Catch a thought",()=>capture(box.value,"Composer"));
-    copy.append(row(continueWith,btn("Hold my place",goTo("Mark")),pulseButton(),btn("Learned skills",goTo("Skills")),btn("Social",goTo("Social"))));
+    copy.append(row(continueWith,btn("Hold my place",goTo("Mark")),pulseButton(),btn("Mind",goTo("Mind")),btn("Learned skills",goTo("Skills")),btn("Social",goTo("Social"))));
     if(cockpit && look!=="ghost")hero.append(art);
     else hero.classList.add("text-only");
     hero.append(copy);land.append(hero);
@@ -1025,9 +1026,9 @@
     b.id="studioHeartbeat";b.classList.toggle("studio-unread",unread);
     return b;
   }
-  function clearButton(title,explanation,action){
+  function clearButton(title,explanation,action,confirmLabel){
     const ask=btn(title,()=>{
-      const confirmRow=row(noteLine(explanation),btn("Clear history",action),btn("Cancel",()=>confirmRow.replaceWith(ask)));
+      const confirmRow=row(noteLine(explanation),btn(confirmLabel||"Clear history",action),btn("Cancel",()=>confirmRow.replaceWith(ask)));
       ask.replaceWith(confirmRow);
     });
     return ask;
@@ -1146,6 +1147,122 @@
     block.append(details);
     return block;
   }
+  // Keep policy edits out of workspace snapshots and theme exports. The engine
+  // validates the displayed model and revision again when a change arrives.
+  api.openMind=()=>show("Mind");
+  async function mindPanel(token){
+    begin("Mind","Reading the active model…");
+    const tasks={control:"Computer control",tools:"Tool selection",code:"Code & repair",research:"Research",
+      reflection:"Reflection",chat:"Conversation",creative:"Creative work"};
+    let busy=false,profile=null;
+    const digits=n=>n==null?"—":n.toLocaleString();
+    const result=(stats,unit,key)=>stats[key]==null?"—":digits(stats[key])+unit;
+    const labels={auto:"Automatic",fast:"Fast",deliberate:"Deliberate",default:"Model default"};
+    function measurements(parent,stats){
+      const grid=el("div","mind-meters");
+      const share=(stats.estimated&&stats.thinking>0?"≈":"")+result(stats,"%","thinking");
+      [[result(stats," ms","first"),"First response"],[result(stats," tok/s","speed"),"Generation"],
+        [share,"Reasoning share"],[stats.calls?stats.succeeded+" / "+stats.calls:"—","Tools succeeded"]].forEach(pair=>{
+        const item=el("div");item.append(el("strong","",pair[0]),el("small","",pair[1]));grid.append(item);
+      });
+      parent.append(grid);
+    }
+    async function request(op,extra){
+      if(busy||!here(token))return;
+      busy=true;
+      const buttons=Array.from(page.querySelectorAll("button, input, select")).filter(b=>!b.disabled);
+      buttons.forEach(b=>b.disabled=true);
+      notice(op==="probe"?"Checking model metadata…":"");
+      try{
+        const data=Object.assign({op},profile?{id:profile.id,rev:profile.rev}:{},extra);
+        const m=(await call("mind",data)).mind;
+        if(!here(token))return;
+        if(!m)throw Error("Update the deck and harness to use Mind.");
+        paintMind(m);profile=m;
+        if(op==="apply"||op==="restore"||op==="save")pane.scrollTop=0;
+        notice(op==="save"?"Saved for this model. The next request will use these settings.":
+          op==="restore"?"Previous settings restored.":op==="apply"?"Trial started. Return here to compare results or restore.":"");
+      }catch(e){
+        if(here(token)){
+          if(!profile){page.textContent="";begin("Mind");page.append(row(btn("Retry",()=>request("get")),btn("Home",goTo("Home"))));}
+          failure(e);
+        }
+      }finally{buttons.forEach(b=>b.disabled=false);busy=false;}
+    }
+    function paintMind(m){
+      page.textContent="";
+      const p=m.policy,s=m.support,c=m.caps,stats=m.stats;
+      begin("Mind","Adaptive intelligence · "+(m.type||"unknown")+" · "+(s.local?"Local or private network":"Remote service"));
+      const card=el("article","mind-instrument");
+      card.append(label(m.model||"No model selected"),el("strong","",digits(m.context.tokens)+" tokens"),
+        noteLine("Context · "+m.context.source+"   /   "+(m.limit?digits(m.limit)+" output limit":s.metered?"Metered budget":"Local budget")));
+      const chips=el("div","studio-row");
+      const capability=(name,v)=>chips.append(el("span","mind-chip",name+" · "+(v===true?"yes":v===false?"no":v||"unknown")));
+      capability("Vision",c.vision);capability("Tool training",c.tools);
+      capability("Sampling",s.sampling?(c.sampling===true?"reported":"adapter"):"unavailable");
+      capability("Reasoning control",s.reasoning||"unconfirmed");
+      card.append(chips,row(btn("Check model",()=>request("probe")),btn("Refresh",()=>request("get"))));
+      if(m.checked)card.append(noteLine("Last capability report · "+stamp(m.checked)));
+      page.append(card);
+      if(m.rejected)page.append(panel("Model defaults in use","The server rejected a request option. Holon stopped sending optional controls for this model."),
+        row(btn("Try controls on next request",()=>request("retry"))));
+      if(p.tracking){
+        page.append(heading("Performance · "+stats.requests+" recent requests"));
+        measurements(page,stats);
+        const last=stats.last;
+        if(last)page.append(noteLine("Last request · "+tasks[last.task]+" · "+
+          (last.temperature==null?"default sampling":"temperature "+last.temperature.toFixed(2))+" · "+labels[last.reasoning]));
+        page.append(noteLine(stats.requests?"First response counts visible text or a tool call. ≈ indicates an estimate from character counts.":
+          "Send a message to see measurements. Private guidance stays out of this record."));
+        m.issues.forEach(issue=>page.append(noteLine(issue)));
+      }
+      if(m.trial){
+        page.append(heading("Before this trial · "+m.trial.baseline.requests+" requests"));
+        measurements(page,m.trial.baseline);
+        page.append(noteLine("Compare similar tasks. Workload and network conditions can change the result."),
+          row(primary("Restore previous settings",()=>request("restore")),btn("Keep change",()=>request("keep"))));
+      }else if(m.proposal){
+        const a=m.proposal;
+        const change=a.mode?"Try Fast reasoning":"Try "+tasks[a.task].toLowerCase()+" at "+a.value.toFixed(2);
+        page.append(panel("Heartbeat suggestion",change+". Holon will keep the current settings and measurements for comparison. You can restore them here."),
+          row(btn("Start trial",()=>request("apply",{proposal:a}))));
+      }
+      page.append(heading("Reasoning"));
+      const form=el("div","mind-form");
+      const mode=choice(form,"How much to think",Object.keys(labels).map(k=>[k,labels[k]]),p.mode);
+      form.append(noteLine(s.reasoning?"Automatic favors speed for routine requests and more reasoning for code, research and reflection. The provider decides how to apply it.":
+        "The current adapter cannot confirm reasoning control for this model. Holon leaves reasoning at the model default."));
+      mode.disabled=!s.reasoning;
+      const auto=checked(form,"Adjust temperature by task",p.adaptive);
+      auto.disabled=!s.sampling;
+      const fields={},grid=el("div","mind-values");
+      Object.keys(tasks).forEach(k=>{
+        const wrap=el("label","",tasks[k]),value=el("input");
+        value.type="number";value.min="0";value.max="2";value.step="0.01";value.value=p.temperatures[k].toFixed(2);
+        fields[k]=value;wrap.append(value);grid.append(wrap);
+      });
+      auto.onchange=()=>{grid.hidden=!auto.checked||!s.sampling;};auto.onchange();
+      form.append(grid,noteLine("Lower values favor consistency. Higher values allow more variety. Range 0–2."));
+      const metered=s.local&&!m.limit?checked(form,"Use a 4,096-token limit for a paid gateway",p.metered):null;
+      const track=checked(form,"Keep local performance measurements",p.tracking);
+      form.append(noteLine("Up to 80 requests and tool outcomes for this model. No prompt, reply, reasoning text or tool arguments. Saving starts a fresh sample."));
+      if(m.trial)form.querySelectorAll("input,select").forEach(item=>item.disabled=true);
+      const save=primary("Save settings",()=>{
+        const temperatures={};
+        for(const k of Object.keys(fields)){
+          const field=fields[k];
+          if(!field.value||!field.checkValidity()){field.focus();throw Error("Choose a temperature from 0 to 2.");}
+          temperatures[k]=Number(field.value);
+        }
+        return request("save",{policy:{mode:mode.value,adaptive:auto.checked,tracking:track.checked,metered:metered?metered.checked:!!p.metered,temperatures}});
+      });
+      save.disabled=!!m.trial;
+      page.append(form,row(save,btn("Heartbeat",goTo("Heartbeat")),p.tracking&&
+        clearButton("Clear measurements","Clear only Mind performance data for this model?",()=>request("clear"),"Clear measurements")));
+    }
+    await request("get");
+  }
+
   async function heartbeat(token,op){
     const here=()=>token===seq && !ui.hidden && !privateMode();
     if(!here())return;
@@ -1160,6 +1277,7 @@
       badge(h.unread);
       page.textContent="";
       begin("Heartbeat",h.enabled?"Hourly checks · Morning review at 8 a.m. · "+(h.zone||"device time"):"Off · No scheduled checks or reviews");
+      page.append(row(btn("Mind",goTo("Mind"))));
       if(!h.enabled){
         skills.sync(false);
         page.append(panel("Check system health every hour","Holon checks the computer or phone and deck services, then suggests fixes. Desktop host checks require a connected helper or a native installation. It can consult public Holon releases and issues on GitHub without sending private text. It never applies repairs or upgrades on its own."),
@@ -1337,7 +1455,7 @@
 
   function more(){
     begin("Workspace tools","Local to this deck. The PRE or Android engine owns conversation history and memory.");
-    page.append(row(primary("Spaces",goTo("Spaces")),pulseButton(),btn("Learned skills",goTo("Skills")),btn("Social",goTo("Social")),btn("Hold my place",goTo("Mark")),btn("Catch this",()=>capture(box.value,"Composer")),
+    page.append(row(primary("Spaces",goTo("Spaces")),pulseButton(),btn("Mind",goTo("Mind")),btn("Learned skills",goTo("Skills")),btn("Social",goTo("Social")),btn("Hold my place",goTo("Mark")),btn("Catch this",()=>capture(box.value,"Composer")),
       btn("What changed?",goTo("Briefing")),btn("Hand off",goTo("Transfer")),btn("Talk and theme settings",()=>{chat();$("talkset").click();}),btn("Smart Pull",openPicker)));
     const mind=(api.identity||{}).live || (api.identity||{}).mind || {};
     if(!S.self)page.append(row(btn("Review changes",goTo("Changes")),btn("Reflection",goTo("Reflection")),btn("Side by side",goTo("Split"))));

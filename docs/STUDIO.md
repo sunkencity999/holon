@@ -2,6 +2,40 @@
 
 Open **Home** beside the composer. Choose **Style → Look → Hadal → Apply layout**. Write a sentence in the composer, tap **Catch a thought** and save it as a decision. Then use **Hold my place** to leave yourself one next step. When you return, **Resume** brings back the checkpoint. You decide when to send anything to the model.
 
+## Adaptive Intelligence
+
+In 1.14, open **Home → Mind** or select the **Mind** gauge in Yako. The panel is shared across themes. Each model and endpoint has its own preferences on this deck. Switching back brings those preferences back too.
+
+**Check model** asks your configured server for metadata. It does not generate an answer. **Refresh** rereads performance and settings. A server value for context describes the window available to the session. If the server goes offline, **remembered** means the last observed size for this model and server. A training maximum can be much larger than a loaded window. On Android a local loader can round the selected size to a supported value.
+
+**Output limits** apply to each answer, including reasoning. A saved limit stays in force, even on a local network. The remaining window or a smaller task budget can further limit an answer. Desktop PRE and Android recognize private networks, container hosts and Tailscale addresses. Location is a budgeting hint. If a private endpoint forwards to a paid service and has no saved limit, select the paid gateway option. For a custom limit use Connections. This does not change routing, credentials or network permissions.
+
+### Sampling and reasoning
+
+Automatic sampling uses the current request and the kind of tool being used. The classification is a local heuristic. Review the last request in Mind to see what Holon requested. Edit the values for this model or switch off adaptive temperature to use server sampling.
+
+| Task | Initial temperature |
+| --- | ---: |
+| Computer control | 0.15 |
+| Tool selection | 0.30 |
+| Code and repair | 0.35 |
+| Research | 0.45 |
+| Reflection and morning review | 0.50 |
+| Conversation | 0.65 |
+| Creative work | 0.80 |
+
+**Automatic** reasoning favors speed on routine tasks and more deliberation for code, research and reflection. **Fast** and **Deliberate** choose the corresponding effort on supported adapters. **Model default** leaves reasoning to the server. Fast may still produce reasoning tokens. A model can report thinking output without offering a control for it. A tool training flag describes server metadata and never disables existing tools. The adapter can request an option without being able to verify how the server sampled.
+
+A parameter-specific HTTP rejection before streaming can trigger one attempt without optional controls. Holon remembers the rejection. After a server upgrade, use **Try controls on next request** to test again. Holon does not rerun tools as part of this fallback.
+
+### Performance and Heartbeat
+
+The local record keeps up to 80 request measurements and tool outcomes combined for each model. First response measures time to visible text or a tool call. Generation speed uses server timing or streamed token counts when available. Reasoning share uses reported token counts or an estimate from character counts. Tool success counts completed operations and excludes declined approvals. These counts cannot establish whether the user's overall goal was met.
+
+Hourly Heartbeat checks can flag repeated failures within a tool category, slow responses, high reasoning share or replies cut off at the output limit. No extra model call or web search is needed for this analysis. An issue can reflect permissions or connectivity, so check those first. When a trial is available, choose **Start trial** to change one setting. Run similar tasks and compare the two samples, then choose **Restore previous settings** or **Keep change**. Heartbeat never applies tuning automatically. Existing Reflection and Learned Skills remain separate.
+
+The new files are named `holon-mind-<digest>.json` in the private engine data directory. They contain preferences, capability flags, context metadata on Android and bounded numeric measurements with task categories. These records contain no prompt, reply, reasoning text, tool arguments or credentials. **Clear measurements** removes the performance sample. Saving preferences starts a new sample. Turn off **Keep local performance measurements** to stop collecting it. None of these controls clears conversations, memory, Learned Skills or the existing Heartbeat schedule.
+
 ## Holon Web
 
 Choose **Home → Web** or press **⌘K** on Mac and **Ctrl+K** on Windows or Linux. A regular click on an HTTPS citation in Chat brings the address here for review. Opening the workspace, restoring tabs and reviewing a citation make no site or model request.

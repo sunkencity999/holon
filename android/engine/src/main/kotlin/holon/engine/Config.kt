@@ -71,7 +71,7 @@ class Config(dir: File) {
 }
 
 /** What was found when the mind was last looked for. */
-class MindStatus(
+data class MindStatus(
     val reachable: Boolean,
     val served: Boolean,
     val models: List<String>,
@@ -79,6 +79,7 @@ class MindStatus(
     val contextFrom: String,        // server · settings · known-model · default
     val error: String = "",
     val at: Long = System.currentTimeMillis(),
+    val capabilities: JsonObject? = null,
 )
 
 object Probe {
@@ -152,19 +153,39 @@ object Probe {
         val entry = data?.firstOrNull { it["id"].str() == cfg.model }
         var served: Int? = null
         val base = origin(cfg.baseUrl)
-        // LM Studio says what the model was loaded with; llama.cpp says what it runs with.
-        Http.getJson("$base/api/v0/models", auth, 2500)["data"].arr()?.firstOrNull { it["id"].str() == cfg.model }?.let {
-            served = it["loaded_context_length"].int() ?: it["max_context_length"].int()
+        // Only a loaded instance describes the live window. A training
+        // maximum is not a suitable substitute when a server is offline.
+        val supported=entry["supported_parameters"].arr()?.mapNotNull { it.str() }
+        var caps=json("vision" to (entry["capabilities"]["vision"].bool() ?: Skip),
+            "tools" to (entry["capabilities"]["tools"].bool() ?: Skip),
+            "sampling" to (supported?.contains("temperature") ?: Skip),
+            "effort" to (supported?.contains("reasoning_effort") ?: Skip))
+        if (list.ok && Adaptive.local(cfg)) {
+            val rows=Http.getJson("$base/api/v1/models", timeoutMs=1800)["models"].arr()
+            val lm=rows?.firstOrNull { m->m["key"].str()==cfg.model ||
+                m["loaded_instances"].arr()?.any { it["id"].str()==cfg.model }==true }
+            if(lm!=null) {
+                val loaded=lm["loaded_instances"].arr().orEmpty()
+                val instance=loaded.firstOrNull { it["id"].str()==cfg.model } ?: loaded.singleOrNull()
+                served=instance["config"]["context_length"].int()
+                caps=json("vision" to (lm["capabilities"]["vision"].bool() ?: Skip),
+                    "tools" to (lm["capabilities"]["trained_for_tool_use"].bool() ?: Skip),
+                    "sampling" to true,"thinking" to (lm["capabilities"]["reasoning"]!=null))
+            }
+            if(served==null)served=Http.getJson("$base/api/v0/models", auth, 2500)["data"].arr()
+                ?.firstOrNull { it["id"].str()==cfg.model }?.get("loaded_context_length").int()
+            if(served==null)served=Http.getJson("$base/props", auth, 2500)["default_generation_settings"]["n_ctx"].int()
         }
-        if (served == null) served = Http.getJson("$base/props", auth, 2500)["default_generation_settings"]["n_ctx"].int()
         if (served == null && entry != null) {
-            served = entry["context_length"].int() ?: entry["context_window"].int() ?: entry["max_model_len"].int()
-                ?: entry["max_context_length"].int() ?: entry["meta"]["n_ctx_train"].int()
+            served = entry["loaded_context_length"].int() ?: entry["context_length"].int() ?: entry["context_window"].int() ?: entry["max_model_len"].int()
+            if(!Adaptive.local(cfg) && served==null)served=entry["max_context_length"].int()
         }
+        served=served?.takeIf { it in 512..16_777_216 }
         val (ctx, from) = window(cfg, served, known(cfg.model))
         val ok = list.ok
         return MindStatus(ok, ok && (models.isEmpty() || cfg.model in models), models, ctx, from,
-            if (!ok) "the server answered HTTP ${list.status}" else if (models.isNotEmpty() && cfg.model !in models) "the server does not serve ${cfg.model}" else "")
+            if (!ok) "the server answered HTTP ${list.status}" else if (models.isNotEmpty() && cfg.model !in models) "the server does not serve ${cfg.model}" else "",
+            capabilities=caps.takeIf { it.isNotEmpty() })
     }
 
     private fun ollama(cfg: MindConfig, key: String?): MindStatus {
@@ -174,8 +195,15 @@ object Probe {
         val has = models.any { it == cfg.model || it == cfg.model + ":latest" }
         // Ollama runs a model with the window it is asked for; unasked, a small one.
         val (ctx, from) = if (cfg.context != null) cfg.context to "settings" else 4096 to "default"
+        val caps=if(tags.ok && has)runCatching {
+            val reply=Http.call(cfg.baseUrl.trimEnd('/')+"/api/show","POST",auth+("Content-Type" to "application/json"),
+                json("model" to cfg.model).compact().toByteArray(),timeoutMs=2000)
+            if(reply.ok)parseJson(reply.text())["capabilities"].arr()?.mapNotNull { it.str() }?.let {
+                json("vision" to ("vision" in it),"thinking" to ("thinking" in it),"tools" to ("tools" in it))
+            } else null
+        }.getOrNull() else null
         return MindStatus(tags.ok, tags.ok && has, models, ctx, from,
-            if (!tags.ok) "the server answered HTTP ${tags.status}" else if (!has) "Ollama has no model called ${cfg.model}" else "")
+            if (!tags.ok) "the server answered HTTP ${tags.status}" else if (!has) "Ollama has no model called ${cfg.model}" else "",capabilities=caps)
     }
 
     private fun anthropic(cfg: MindConfig, key: String?): MindStatus {

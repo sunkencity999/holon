@@ -503,6 +503,7 @@ const mobile=process.env.HOLON_ENGINE;
     assert.deepEqual(errors,[]);
     console.log('All looks at 320–1360px, origin, revisions, notes, versions, checkpoints, style rejection and space recovery passed');
     await require('./front.cjs')(browser,base,mobile);
+    await require('./mind.cjs')(browser,base,mobile);
     await require('./smart-pull.cjs')(browser,base,mobile);
     await require('./web.cjs')(browser,base,mobile,looks);
     await require('./skills.cjs')(browser,base,mobile);

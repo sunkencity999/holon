@@ -379,3 +379,18 @@ body.living #studio .studio-info .studio-row button {padding-inline:.45rem;heigh
 #studio .watch-panes .compare-dialogue {max-height:55vh;overflow:auto}
 #studio .compare-dialogue b {display:block;margin-top:.8rem;color:var(--accent)}
 #studio .compare-dialogue summary {cursor:pointer}
+
+/* Mind fits both a narrow deck panel and the expanded Studio. */
+#yk .yk-g[role=button] {cursor:pointer}
+#yk .yk-g[role=button]:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+#studio .mind-instrument {
+  background:linear-gradient(115deg,var(--panel),transparent),repeating-radial-gradient(circle at 100% 0,transparent 0 25px,var(--line) 26px,transparent 27px 37px);
+  padding:1rem;margin-top:.8rem;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:.55rem}
+#studio .mind-instrument strong {display:block;font:600 1.45em/1.45 ui-monospace,monospace;margin-top:.35em}
+#studio .mind-chip {padding:.27rem .56rem;border:1px solid var(--line);background:var(--panel);color:var(--ink);
+  font:500 .78rem/1.5 system-ui,sans-serif;border-radius:.35rem}
+#studio .mind-meters,#studio .mind-values {display:grid;gap:.6rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))}
+#studio .mind-meters>div {border-top:2px solid var(--accent);background:var(--panel);padding:.6rem .8rem;min-width:0}
+#studio .mind-meters strong {display:block;font:600 1rem/1.55 ui-monospace,monospace;color:var(--accent)}
+#studio .mind-values label {min-width:0;margin:.25rem 0;align-content:end}
+#studio .mind-form select {width:100%}

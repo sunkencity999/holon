@@ -1171,6 +1171,23 @@ class MindProbe(unittest.TestCase):
         self.assertEqual(self.context(), "163328")   # what PRE will budget against
         self.assertIn("this deck carries the-mind", r.stdout)
 
+    def test_large_loaded_window_survives_boot(self):
+        self.engine = FakeEngine(models=("local",), loaded={"local": 301251})
+        _, identity = self.run_probe("probe", MIND_URL=self.engine.url + "/v1", MODEL_NAME="local")
+        self.assertEqual(identity["mind"]["context"], 301251)
+        self.assertEqual(self.context(), "301251")
+
+    def test_v1_probe_reads_the_instance_and_ignores_the_training_maximum(self):
+        import runpy
+        probe = runpy.run_path(os.path.join(CLASS, "mind_probe.py"))["loaded_models"]
+        def reply(url, timeout):
+            if "/api/v0/" in url:
+                raise OSError()
+            return {"models": [{"key": "local", "max_context_length": 1048576,
+                                "loaded_instances": [{"id": "custom", "config": {"context_length": 301251}}]}]}
+        probe.__globals__["get_json"] = reply
+        self.assertEqual(probe("http://localhost/v1"), {"local": 301251, "custom": 301251})
+
     def test_a_placeholder_model_id_is_caught_at_boot(self):
         self.engine = FakeEngine(models=("the-mind",), quirk_200=True)
         r, identity = self.run_probe("probe", MIND_URL=self.engine.url + "/v1", MODEL_NAME="holon")
