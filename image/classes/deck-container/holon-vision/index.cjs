@@ -136,3 +136,15 @@ function create(signal,get=read){
   };
 }
 module.exports={create,tool,decode,address,candidates,read};
+
+// Only accept small JPEG rectangles from the window picker. Strip metadata
+// on input and flatten dropped changes before the next model request.
+module.exports.patch=async function(bytes,c,base,w,h){
+  const sharp=require('sharp');
+  const img=sharp(bytes,{limitInputPixels:1024*1024,failOn:'error'});
+  const meta=await img.metadata();
+  if(meta.format!=='jpeg'||meta.width!==c.w||meta.height!==c.h)throw Error('Invalid window frame');
+  const patch=await img.jpeg({quality:86}).toBuffer();
+  const full=c.w===w&&c.h===h?patch:await sharp(base).composite([{input:patch,left:c.x,top:c.y}]).jpeg({quality:90}).toBuffer();
+  return {full,patch};
+};

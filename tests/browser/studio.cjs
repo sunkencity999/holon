@@ -507,6 +507,7 @@ const mobile=process.env.HOLON_ENGINE;
     await require('./smart-pull.cjs')(browser,base,mobile);
     await require('./web.cjs')(browser,base,mobile,looks);
     await require('./skills.cjs')(browser,base,mobile);
+    await require('./living.cjs')(browser,base,mobile);
   }finally{
     if(mind)mind.close();
     if(browser)await browser.close();

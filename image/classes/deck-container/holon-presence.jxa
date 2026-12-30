@@ -150,7 +150,7 @@ function read(path) {
   if (text.isNil()) return null;
   try {
     var data = JSON.parse(ObjC.unwrap(text));
-    return { state: String(data.state || ''), age: Date.now() - Number(data.at || 0) };
+    return { cue: String(data.cue || ''), state: String(data.state || ''), age: Date.now() - Number(data.at || 0) };
   } catch (e) { return null; }      // caught between two writes
 }
 
@@ -232,7 +232,7 @@ function run(argv) {
         told('paused');
         continue;
       }
-      say(made, 'WORKING', WORKING);
+      say(made, /^(LOOKING|LOCATING|ACTING)$/.test(seen.cue) ? seen.cue : 'WORKING', WORKING);
       told('working');
       // A slow breath, so that it reads as something going on.
       var alpha = 0.72 + 0.2 * Math.abs(Math.sin(tick / 15));

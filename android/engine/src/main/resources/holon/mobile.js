@@ -323,7 +323,8 @@
   }
   window.holonVoice=(id,kind,value)=>{
     if (!speech || speech.id!==id || !V.held) return;
-    if(kind==="partial") status("Tentative · "+value);
+    if(kind==="phrase"&&speech.live)tell("phrase",{});
+    if(kind==="partial"){status("Tentative · "+value);tell("partial",{text:value});}
     if(kind==="ready") status("Ready · "+value);
     if(kind==="level") {
       const bars=Math.max(0,Math.min(12,Number(value)||0));

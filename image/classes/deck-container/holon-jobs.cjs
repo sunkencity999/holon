@@ -111,6 +111,7 @@ function attach(ws, session, api) {
     if (active !== job) return;
     active = null;
     running.delete(job.session);
+    job.controller.signal.turnControl?.close();
     job.camera?.close();
     delete job.controller.signal.holon.images;
     for (const answer of job.pending.values()) answer(false);
@@ -184,12 +185,13 @@ function attach(ws, session, api) {
     }
     if (mode !== 'guide' && require('./holon-mind.cjs').summary()?.vision !== false)
       signal.holon.images = require('./holon-vision').create(signal);
+    if(mode!=='guide') require('./holon-living.cjs').bind(job,msg,emit);
     const page = sharedPage(msg.web, job);
     if (page) signal.holon.page = page;
     else if (msg.web) send({type:'holon_note', text:'The open page could not be shared with this message.'});
     receipt(job, 'running');
     const confirm = (unused, tool, args) => new Promise(resolve => {
-      if (active !== job || signal.aborted) return resolve(false);
+      if (active !== job || signal.aborted || job.steers.length) return resolve(false);
       const step = crypto.randomUUID(), deadline = Date.now()+60000;
       const timer = setTimeout(() => answer(false), 60000);
       function answer(yes) {
@@ -253,12 +255,18 @@ function attach(ws, session, api) {
       return msg.type.startsWith('holon_');
     }
     if (msg.job !== active.id) return true;
+    if (msg.type === 'holon_observation') active.controller.signal.holon.watch?.ingest(msg);
+    if (msg.type === 'holon_unobserve') active.controller.signal.holon.watch?.close();
     if (msg.type === 'holon_camera_result') active.camera?.answer(msg);
     if (msg.type === 'cancel') revoke();
     if (msg.type === 'confirm') active.pending.get(msg.id)?.(msg.approved);
     if (msg.type === 'steer' && typeof msg.content === 'string') {
       if (active.mode === 'guide') send({type:'holon_note', text:'Stop and revise this guidance request.'});
-      else { active.steers.push(msg.content); send({type:'holon_note', text:'Steering queued for the next model step.'}); }
+      else if(msg.content.trim() && msg.content.length<=64000) {
+        active.steers.push(msg.content);
+        active.controller.signal.turnControl.redirect();
+        send({type:'holon_note', text:'Replanning. Already submitted actions may finish.'});
+      }
     }
     return true;
   };

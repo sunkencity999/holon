@@ -43,6 +43,9 @@
 import Cocoa
 import WebKit
 import AVFoundation
+#if canImport(ScreenCaptureKit)
+import ScreenCaptureKit
+#endif
 
 // ── where things are ───────────────────────────────────────────────────────
 
@@ -331,9 +334,87 @@ final class PageWords: NSObject, WKScriptMessageHandler {
     }
 }
 
-// Capture in the Mac app. WebKit can grant access and still hand MediaRecorder
-// silent samples. Keep the input in memory, bounded to one minute, and only
-// give the page the final mono recording on explicit release.
+#if canImport(ScreenCaptureKit) && compiler(>=5.9)
+// A page can request a chooser. Only a local native selection creates a
+// handle. Neither a window title nor an OS window number is accepted from JS.
+@available(macOS 14.0, *)
+final class WindowShare: NSObject, WKScriptMessageHandlerWithReply {
+    private var current: SCWindow?
+    private var id = ""
+    private var until = 0.0
+    private var busy = false
+    private var last = 0.0
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler reply: @escaping (Any?, String?) -> Void) {
+        let origin = message.frameInfo.securityOrigin
+        guard message.frameInfo.isMainFrame,
+              isDeck(scheme: origin.protocol, host: origin.host, port: origin.port),
+              let data = message.body as? [String: String], let op = data["op"] else {
+            reply(nil, "Invalid window request."); return
+        }
+        if op == "close", id == data["id"] {
+            current = nil; id = ""; reply(true, nil); return
+        }
+        guard !busy, message.webView?.window?.isVisible == true else {
+            reply(nil, "Bring the deck into view."); return
+        }
+        busy = true
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                if op == "select", NSApp.isActive {
+                    current = nil; id = ""
+                    let list = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+                    let windows = list.windows.filter {
+                        $0.windowLayer == 0 && $0.frame.width >= 100 && $0.frame.height >= 80 &&
+                        $0.owningApplication != nil && $0.owningApplication?.processID != ProcessInfo.processInfo.processIdentifier
+                    }
+                    guard !windows.isEmpty else { reply(nil,"Open a window to share first."); return }
+                    let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 340, height: 28), pullsDown: false)
+                    for (i, w) in windows.enumerated() {
+                        picker.addItem(withTitle: "\(i+1). \(w.owningApplication?.applicationName ?? "App") · \(w.title ?? "")")
+                    }
+                    let ask = NSAlert()
+                    ask.messageText = "Share this window for one turn?"
+                    ask.informativeText = "The configured model can receive images and changes for up to two minutes. Check for private information."
+                    ask.accessoryView = picker
+                    ask.addButton(withTitle: "Cancel")
+                    ask.addButton(withTitle: "Share window")
+                    guard ask.runModal() == .alertSecondButtonReturn, windows.indices.contains(picker.indexOfSelectedItem) else { reply("", nil); return }
+                    current = windows[picker.indexOfSelectedItem]
+                    id = UUID().uuidString
+                    until = ProcessInfo.processInfo.systemUptime + 120
+                    reply(id, nil); return
+                }
+                let now = ProcessInfo.processInfo.systemUptime
+                guard op == "frame", let window = current, id == data["id"], now < until, now-last > 0.45,
+                      NSWorkspace.shared.frontmostApplication != nil,
+                      CGSessionCopyCurrentDictionary().flatMap({ ($0 as NSDictionary)["CGSSessionScreenIsLocked"] as? Bool }) != true else {
+                    reply(nil, "Window sharing ended."); return
+                }
+                last = now
+                let filter = SCContentFilter(desktopIndependentWindow: window)
+                let settings = SCStreamConfiguration()
+                let rect = filter.contentRect
+                let scale = min(1,1024/max(1,rect.width,rect.height))
+                settings.width = max(1, Int(rect.width * scale))
+                settings.height = max(1, Int(rect.height * scale))
+                settings.showsCursor = false
+                let snapshot = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: settings)
+                guard id == data["id"], ProcessInfo.processInfo.systemUptime < until,
+                      let jpeg = NSBitmapImageRep(cgImage: snapshot).representation(using: .jpeg, properties: [.compressionFactor: 0.82]) else {
+                    reply(nil,"Window sharing ended."); return
+                }
+                reply(jpeg.base64EncodedString(), nil)
+            } catch { reply(nil, "Cannot read this window. Check Screen Recording access in System Settings.") }
+        }
+    }
+}
+#endif
+
+// WebKit can return silent recordings. Keep up to one minute in RAM,
+// with the last five seconds available for tentative local transcripts.
 final class MicSamples {
     private let lock = NSLock()
     private let limit: Int
@@ -368,9 +449,9 @@ final class MicSamples {
         return result
     }
 
-    func encoded() -> String? {
+    func encoded(preview: Bool = false) -> String? {
         lock.lock()
-        let frames = samples
+        let frames = preview ? Array(samples.suffix(Int(rate * 5))) : samples
         lock.unlock()
         guard !frames.isEmpty,
               let source = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
@@ -444,6 +525,7 @@ final class MacMicrophone: NSObject, WKScriptMessageHandlerWithReply {
               let op = body["op"] else { reply(nil, "Invalid microphone request."); return }
         if op != "start" {
             guard active == id, let audio = samples else { reply(nil, "Recording ended. Hold again to retry."); return }
+            if op == "preview" { reply(audio.encoded(preview: true), nil); return }
             if op == "level" { reply(audio.level(), nil); return }
             cancel()
             if op == "cancel" { reply(true, nil); return }
@@ -775,6 +857,11 @@ final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         web = deckWebView(frame: bounds)
         web.configuration.userContentController.add(words, name: "holon")
         if #available(macOS 11.0, *) {
+            #if canImport(ScreenCaptureKit) && compiler(>=5.9)
+            if #available(macOS 14.0, *) {
+                web.configuration.userContentController.addScriptMessageHandler(WindowShare(), contentWorld: .page, name: "holonWindowShare")
+            }
+            #endif
             let mic = MacMicrophone(web: web)
             cancelMic = { mic.cancel() }
         }

@@ -21,6 +21,10 @@ another machine, is still there: [`docs/ANDROID.md`](../docs/ANDROID.md).
 
 On the full dashboard, open **Home → Style** for Yako, Yako II and nine more palettes. All use the same working voice dial. Swipe through a reply or tap **Expand** for more reading space. [Workspaces and sharing](../docs/STUDIO.md) explains where your work lives.
 
+## Living Presence in 1.17
+
+Open **Home → More → Living Presence**. In Ask, **Follow app changes** uses an authorized screen read to track changing controls in one app window. In Step or Show me, **Start hands-free** listens between turns while the deck is in front. The existing screen-off voice service keeps its own separate permissions. See [the shared guide](../docs/STUDIO.md#living-presence) for scope, device transfers and benchmarks.
+
 ## Learning and reviewing work in 1.13
 
 The full dashboard includes [Reflection](../docs/STUDIO.md#reflection), a local Heartbeat review for each workspace. Enable Heartbeat first, then choose **Home → Learned skills → Reflection**. Android runs the review at the next scheduled opportunity after 8 a.m. local time. A delayed job catches up while the engine is available. An update leaves learning off unless you have opted in. Keep your installed app and signing key for in-place upgrades.
@@ -29,7 +33,7 @@ Use **Home → More → Review changes** for eligible file edits and **Spaces** 
 
 ## Put it on a device
 
-Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.16.0/holon-deck-1.16.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.16.0/holon-deck-1.16.0-lite.apk) for other processors. The [Android 1.16.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.16.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
+Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.17.0/holon-deck-1.17.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.17.0/holon-deck-1.17.0-lite.apk) for other processors. The [Android 1.17.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.17.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
 
 To install the download or a build of your own, choose either method below.
 

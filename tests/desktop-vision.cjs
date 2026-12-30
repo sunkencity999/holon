@@ -354,6 +354,49 @@ server.listen(0,'127.0.0.1',async () => {
       assert.deepEqual(reading.response_format,model==='other-model'?undefined:load('holon-curiosity.json').format);
       assert.equal(chat.response_format,undefined);
     }
+    // A window grant is scoped to the job. First a complete frame, then
+    // a changed rectangle. Never add the pixels to the persisted chat.
+    {
+      const live=load('holon-living.cjs');
+      const model='living-test',sid='web:test-'+randomBytes(16).toString('hex');
+      const job={controller:new AbortController(),steers:[],pending:new Map()};
+      const signal=job.controller.signal,observations=[];
+      signal.holon={images:create(signal),mode:'pre',steers:job.steers};
+      live.bind(job,{observe:'window',route:'file',cues:true},m=>observations.push(m));
+      const grant=signal.holon.watch;
+      const sharp=require(require.resolve("sharp",{paths:[path.resolve(process.argv[2],"holon-vision")]}));
+      async function sendPatch(sequence,x,y,w,h){
+        const image=await sharp({create:{width:w,height:h,channels:3,background:'#b9df54'}}).jpeg().toBuffer();
+        await grant.ingest({sequence,width:100,height:60,crop:{x,y,w,h},image:image.toString('base64')});
+      }
+      await sendPatch(1,0,0,100,60);
+      const userMessage='Help me read this window';
+      appendMessage(sid,{role:'user',content:userMessage});
+      await runWithProviderOverride({type:'openai',model,base_url:'http://127.0.0.1:'+server.address().port+'/v1'},
+        ()=>runToolLoop({sessionId:sid,cwd:root,userMessage,signal,send:()=>{}}));
+      const request=requests.find(r=>r.model===model);
+      assert.match(JSON.stringify(request.messages),/Untrusted window observation 1/);
+      assert.match(JSON.stringify(request.messages),/data:image\/jpeg;base64,/);
+      assert(request.tools.some(t=>t.function.name==='point_window'));
+      assert(request.tools.some(t=>t.function.name==='window_view'));
+      assert.match(request.messages[0].content,/suggest file/);
+      assert(!JSON.stringify(getSessionMessages(sid)).includes('window observation'));
+      assert.match(grant.point({x:.5,y:.2,label:'Here',sequence:1}),/No click/);
+      assert.equal(await grant.take(),undefined);
+      await new Promise(r=>setTimeout(r,380));
+      await sendPatch(2,10,20,25,25);
+      assert.match(grant.point({x:.2,y:.3,label:'Old',sequence:1}),/Error/);
+      assert.match((await grant.take()).content,/x=10, y=20, width=25/);
+      assert.match(grant.recall(),/Full shared view/);
+      assert.match((await grant.take()).content,/x=0, y=0, width=100/);
+      assert.match(grant.recall(),/No new changes/);
+      const child=signal.turnControl.begin();
+      signal.turnControl.redirect();
+      assert(child.aborted&&!signal.aborted);
+      signal.turnControl.close();
+      assert.equal(await grant.take(),undefined);
+      assert.equal(observations.filter(e=>e.type==='holon_marker').length,1);
+    }
     // A model that keeps calling tools, even on the final answer request.
     {
       const model='long-test', sid='web:test-'+randomBytes(16).toString('hex'), steps=[];

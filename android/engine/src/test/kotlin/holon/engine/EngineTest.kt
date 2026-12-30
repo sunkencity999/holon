@@ -389,16 +389,20 @@ class EngineTest {
         assertTrue(kept.content.startsWith("word0") && !kept.content.contains("word59"), "what was said before the stop is kept, and no more")
     }
 
-    @Test fun `words said while the mind works are given to it with its next step`() = deck("steer") { _, w, fake ->
+    @Test fun `correction interrupts inference before an obsolete tool can run`() = deck("steer") { _, w, fake ->
         fake.say(chat, Answer(Openai.call("c1", "get_time", "{}"), pauseMs = 150), Answer(Openai.words("At noon, briefly.")))
         w.connect().say("what time is it")
         w.await("thinking")
+        val until = System.nanoTime() + 3_000_000_000L
+        while (fake.posts(chat).isEmpty() && System.nanoTime()<until) Thread.sleep(5)
+        assertEquals(1,fake.posts(chat).size)
         w.send(json("type" to "steer", "content" to "keep it brief"))
         assertNotNull(w.await("steer_applied"))
         w.turn()
         val second = fake.posts(chat)[1].json!!["messages"].arr()!!
         assertEquals("user" to "keep it brief", second.last()["role"].str() to second.last()["content"].str())
-        assertEquals("tool", second[second.size - 2]["role"].str())
+        assertTrue(second.none { it["role"].str()=="tool" })
+        assertEquals("what time is it",second[second.size-2]["content"].str())
     }
 
     @Test fun `a mind that cannot be reached, and one that refuses, are both said in the server's words`() = deck("errors") { engine, w, fake ->

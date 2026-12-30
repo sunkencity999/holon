@@ -47,7 +47,7 @@ const conf = {
   hide: process.platform === 'linux',
   hideWait: 400,       // how long the helper is given to take it down
 };
-let state = 'idle', timer = null, last = 0, child = null, calls = 0, hide = '', hides = 0;
+let cue = 'WORKING', state = 'idle', timer = null, last = 0, child = null, calls = 0, hide = '', hides = 0;
 
 function setting() { return String(process.env.HOLON_PRESENCE || '').trim().toLowerCase(); }
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -56,7 +56,7 @@ function write(next) {
   try {
     fs.mkdirSync(path.dirname(conf.file), {recursive:true, mode:0o700});
     const tmp = conf.file + '.' + process.pid;
-    fs.writeFileSync(tmp, JSON.stringify(hide ? {state:next, at:Date.now(), hide} : {state:next, at:Date.now()}), {mode:0o600});
+    fs.writeFileSync(tmp, JSON.stringify({state:next, at:Date.now(), cue:next==='working'?cue:undefined, hide:hide||undefined}), {mode:0o600});
     fs.renameSync(tmp, conf.file);
     return true;
   } catch { return false; }   // a home that cannot be written: no indicator, and the work goes on
@@ -128,6 +128,13 @@ function hold(next) {
 function working(tool, args) {
   if (setting() === 'off' || !ACTS.has(tool)) return false;
   if (tool === 'computer' && args && PASSIVE.has(String(args.action))) return false;
+  const action = args?.action;
+  const next = tool==='screenshot' || ['screenshot','see','read'].includes(action) ? 'LOOKING' :
+    ['point','locate','move'].includes(action) ? 'LOCATING' : 'ACTING';
+  if (cue!==next) {
+    cue=next;
+    if (state==='working') write(state);
+  }
   return hold('working');
 }
 

@@ -596,7 +596,12 @@ private class Glass(context: Context) : View(context) {
         r.set(maxOf(r.left, edge), maxOf(r.top, edge), minOf(r.right, width - edge), minOf(r.bottom, height - edge))
         if (r.width() <= 0 || r.height() <= 0) return
         val corner = minOf(18 * d, r.height() / 2)
-        glow.strokeWidth = 7 * d; ring.strokeWidth = 2 * d
+        val remaining = until - SystemClock.uptimeMillis()
+        val moving = remaining > 0 && android.os.Build.VERSION.SDK_INT >= 26 &&
+            android.animation.ValueAnimator.areAnimatorsEnabled()
+        val pulse = if (moving) kotlin.math.sin(remaining / 150.0).toFloat() else 0f
+        glow.strokeWidth = (7 + 3*pulse) * d; ring.strokeWidth = (2 + .35f*pulse) * d
+        if (moving) postInvalidateDelayed(33)
         canvas.drawRoundRect(r, corner, corner, glow)
         canvas.drawRoundRect(r, corner, corner, ring)
         if (words.isEmpty()) return

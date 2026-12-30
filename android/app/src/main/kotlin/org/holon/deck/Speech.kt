@@ -133,7 +133,10 @@ class Speech(private val app: Application, private val platform: AndroidPlatform
         override fun onResults(results: Bundle?) {
             if (recognizer !== source) return
             val said = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
-            if (said.isNotEmpty()) pieces.add(said)
+            if (said.isNotEmpty()) {
+                pieces.add(said)
+                if (held) event("phrase","")
+            }
             partial = ""
             if (held) again(60) else waiting?.countDown()
         }

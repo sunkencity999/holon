@@ -559,6 +559,7 @@ fun screenTool(hands: Hands): Tool {
         private fun show(box: Box, ctx: ToolContext) {
             if (ctx.paceMs <= 0) return
             hands.mark(box, "", ctx.paceMs + 250)
+            ctx.tell(json("type" to "holon_target","teaching" to false))
             ctx.abort.sleep(ctx.paceMs)
             hold("dispatch",ctx)
         }
@@ -636,6 +637,7 @@ fun screenTool(hands: Hands): Tool {
                     if (!ctx.confirm("this lets the deck read and operate ${screen.app}, an app that guards something")) throw Refused("the person did not let the deck into ${screen.app}. Do not try another way in")
                     mine.letInto = ctx.turn + "|" + screen.pkg
                 }
+                if (action=="see" || action=="read") ctx.follow?.invoke(screen)
                 // A thing is named by what the mind was last shown. Where the screen has moved on since
                 // (the person went elsewhere, a dialog came up), nothing is pressed: it is shown again instead.
                 if (action != "see" && action != "read" && !chained && !args["on"].text().isNullOrBlank() && mine.shown != before.place)
@@ -701,6 +703,7 @@ fun screenTool(hands: Hands): Tool {
                     }
                     val words = args["text"].str()?.trim().orEmpty().take(160)
                     hands.mark(box, words, 7000)
+                    ctx.tell(json("type" to "holon_target","teaching" to true))
                     return "Shown to the person: a ring around " + (item?.let { "\"${it.label}\"" } ?: "that point") +
                         (if (words.isEmpty()) "" else ", with the words beside it") + ". Nothing was pressed."
                 }

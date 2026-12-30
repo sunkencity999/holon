@@ -136,8 +136,8 @@ class Deck(private val engine: Engine) : Site {
     private val dashboardAssets by lazy {
         fun mobile(name: String) = requireNotNull(Deck::class.java.classLoader?.getResourceAsStream("holon/mobile.$name")).bufferedReader().use { it.readText() }
         mapOf(
-            "/*HOLON_STUDIO_JS*/" to listOf("instruments.js","social.js","front.js","pilot.js","web.js","evolution.js","skills.js","studio.js","media.js").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
-            "/*HOLON_STUDIO_CSS*/" to listOf("palettes.css","studio.css","media.css","web.css").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
+            "/*HOLON_STUDIO_JS*/" to listOf("instruments.js","social.js","front.js","pilot.js","web.js","evolution.js","skills.js","living.js","continuity.js","studio.js","media.js").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
+            "/*HOLON_STUDIO_CSS*/" to listOf("palettes.css","living.css","studio.css","media.css","web.css").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
             "/*HOLON_DESKTOP_JS*/" to mobile("js"), "/*HOLON_DESKTOP_CSS*/" to mobile("css")
         )
     }

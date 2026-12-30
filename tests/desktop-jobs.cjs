@@ -846,3 +846,30 @@ test('dashboard history bounds visible rows without trimming the PRE session',()
   assert.deepEqual(rows.at(-1),full[80]);
   assert.equal(full.length,281);
 });
+test('correction revokes pending Step review and cancels just the obsolete round',async()=>{
+  const job=id();
+  let first,second,allowed,hold;
+  const c=connect({routeAndRespond:async({signal,onConfirmRequest})=>{
+    first=signal.turnControl.begin();
+    allowed=await onConfirmRequest(null,'computer',{action:'type'});
+    signal.holon.steers.splice(0);
+    second=signal.turnControl.begin();
+    await new Promise(ok=>{hold=ok;});
+  }});
+  c.dispatch({type:'holon_start',mode:'step',id:job,content:'Fill out a form',route:'not a route'});
+  const approval=c.events.find(e=>e.type==='confirm_request');
+  assert(approval);
+  c.dispatch({type:'steer',job:id(),content:'other job'});
+  assert(!first.aborted);
+  c.dispatch({type:'steer',job,content:'Show me only'});
+  c.dispatch({type:'confirm',job,id:approval.id,approved:true});
+  await tick();
+  assert.equal(allowed,false);
+  assert(first.aborted&&!second.aborted);
+  assert.equal(second.holon.route,'');
+  assert.equal(c.events.filter(e=>e.type==='holon_replan').length,1);
+  c.dispatch({type:'cancel',job});
+  assert(second.aborted);
+  hold();await tick();
+  assert.equal(c.events.filter(e=>e.type==='done').length,1);
+});

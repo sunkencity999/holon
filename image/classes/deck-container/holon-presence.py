@@ -61,11 +61,11 @@ def log(word):
 
 
 def read(path):
-    """(state, age in ms, hide id), or None when the file is caught between two writes."""
+    """(state, age in ms, hide id, cue), or None when the file is caught between two writes."""
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
-        return str(data.get("state", "")), time.time() * 1000 - float(data.get("at", 0)), str(data.get("hide") or "")
+        return str(data.get("state", "")), time.time() * 1000 - float(data.get("at", 0)), str(data.get("hide") or ""), str(data.get("cue") or "")
     except (OSError, ValueError, TypeError, AttributeError):
         return None
 
@@ -321,7 +321,7 @@ def main(argv):
         seen = read(path)
         if seen is None:
             return True
-        state, age, hide = seen
+        state, age, hide, cue = seen
         if state in ("working", "paused") and age < 10000:
             seen_state["done_at"] = None
             stopped = state == "paused" or latched(gate)
@@ -338,7 +338,7 @@ def main(argv):
                 if stopped:
                     it.say("PAUSED", HELD, "  \u00b7  holon resume")
                 else:
-                    it.say("WORKING", WORKING)
+                    it.say(cue if cue in ("LOOKING", "LOCATING", "ACTING") else "WORKING", WORKING)
                 it.show(stopped or not hide)
             told("paused" if stopped else "hidden" if hide else "working")
             if hide and not stopped and hide != seen_state["ack"]:

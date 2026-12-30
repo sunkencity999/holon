@@ -711,6 +711,7 @@ function onEvent(m) {
       break;
     }
     case "confirm_request": ask(m); break;
+    case "holon_replan": settle();S.activity="thinking";S.cognition="reconsider";break;
     case "steer_applied": meta("· steer applied"); break;
     // PRE folded the older part of a long conversation into a summary (the transcript is kept).
     case "context_compacted": if (!m.forced) meta("· context was getting full: " + m.summarized + " earlier messages summarized"); break;
@@ -824,6 +825,7 @@ function submit() {
   discardSpeech();
   add(el("div", "turn you", text));
   log.scrollTop = log.scrollHeight;
+  if (window.holon.living) window.holon.living.beforeSend(text);
   if (S.busy) {
     tell("steer", {});
     ws.send(JSON.stringify({ type: "steer", content: text, job: S.job }));   // a second message would race the first
@@ -833,6 +835,7 @@ function submit() {
     const media = !!(window.holon.wantsMedia && window.holon.wantsMedia(text));
     tell("turn", {media});
     const start = S.job ? { type:"holon_start", id:S.job, media, mode:S.mode, private:MOBILE && window.holon.privateGuide, preview:S.preview, camera:S.mode !== "guide" && cameraAvailable(), content:text } : { type: "message", content: text };
+    if (S.job && window.holon.living) window.holon.living.prepare(start);
     if (S.job && S.mode !== "guide" && window.holon.strategy) {
       const hint = window.holon.strategy();
       if (hint) start.strategy = hint;
@@ -846,10 +849,14 @@ function submit() {
         if (link !== ws || link.readyState !== 1 || S.job !== job) return;
         if (web) start.web = web;
         link.send(JSON.stringify(start));
+        if(window.holon.living)window.holon.living.started(start);
         meta(web ? "· Chat was shown " + web.host + (web.image ? ", with a picture" : ", text only") :
           "· the open page was not ready, so Chat did not see it", web ? undefined : "warn");
       });
-    } else ws.send(JSON.stringify(start));
+    } else {
+      ws.send(JSON.stringify(start));
+      if(window.holon.living)window.holon.living.started(start);
+    }
   }
   box.value = ""; if (MOBILE) tell("sent", {}); grow(); paint();
 }
@@ -1222,6 +1229,7 @@ async function deviceStop(discard) {
   V.state = "idle"; paint();
 }
 function talkStop(discard) {
+  if(speech&&!discard)speech.released=performance.now();
   clearTimeout(V.cap);
   if (HOLON.desktop && window.holon.systemMic && window.holon.systemMic.stop(discard)) return;
   if (V.state !== "recording") {
@@ -1272,6 +1280,7 @@ async function finishSpeech(take, makeWav) {
   V.state = "idle"; paint();
 }
 function heard(text, take) {
+  if(window.holon.living&&!window.holon.living.accept(take,text))return;
 
   if (!text) {
     if (take) micWarning(take.macID ? "Sound detected but no words recognized. Try a full sentence closer to the Mac microphone."

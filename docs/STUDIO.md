@@ -2,6 +2,64 @@
 
 Open **Home** beside the composer. Choose **Style → Look → Hadal → Apply layout**. Write a sentence in the composer, tap **Catch a thought** and save it as a decision. Then use **Hold my place** to leave yourself one next step. When you return, **Resume** brings back the checkpoint. You decide when to send anything to the model.
 
+## Living Presence
+
+Open **Home → More → Living Presence** in the full 1.17 deck. Start a session when you want to share an app or listen continuously. You can turn off activity cues. No workspace conversion is required.
+
+### Follow one window
+
+On macOS 14 or later, the native app offers a window picker when built with a recent SDK. The OS may ask for screen recording access. On Windows, Linux or macOS you can also use a browser that supports window sharing on a secure origin such as localhost. Holon declines monitor and tab captures. Some display servers only offer monitors.
+
+1. Close private material in the window you intend to share. Select **Choose a window**.
+2. Ask a vision-capable model for guidance. Try “Point to the page size control. Leave the document as it is.”
+3. Check the marker on the preview. Its position is an estimate. A marker never sends a click.
+4. **End** stops the job. Sharing also expires on completion, disconnect, hiding the desktop page, 60 image updates or two minutes after selection.
+
+The deck compares frames locally about once per second at up to 1,024 pixels on the long edge. The harness receives the first image and changed rectangles. Only an inference consumes an observation. A resize, several changes between inferences or a request through `window_view` can deliver another full image. The share has no audio track. Holon keeps these frames out of saved chat. Your configured model provider can receive the images and its retention policy applies. A saved reply may describe what was visible.
+
+In Android **Ask**, select **Follow app changes**. Ask Holon to open the app and read its controls. An authorized screen read anchors a single accessibility window. Changes to button labels and selected or disabled states can accompany the next inference. Password fields, focused editing, the keyboard, protected apps, Holon itself, a window change, takeover or loss of supervision end observation. This feed sends no Android screen pixels.
+
+**Scope matters.** This grant limits the observation feed only. Explicit screen tools, web pages, and screenshots retain their own permissions. Choose Step for reviewed actions.
+
+### Talk and correct course
+
+Choose **Show me** for guidance or **Step** for reviewed tools. Set mic release to **Send**, clear the composer and choose **Start hands-free**. Enable spoken replies separately to hear answers. Speak one request, then pause. The mic waits while Holon works and while replies play. Anyone nearby can trigger a request. The configured recognizer may receive audio.
+
+Local desktop speech supports rolling previews. Android supports partial results with a compatible recognizer. Only the completed transcript submits. Say “stop listening” while listening, press End or switch away. Five minutes, extended silence or a new draft also end the foreground session. Android's screen-off voice service remains separate.
+
+During a tool turn, type a correction or hold the talk button and speak. Try “Leave the file in place and just show me the folder.” Holon interrupts the model round where supported, dismisses pending reviews and skips obsolete actions before dispatch. Stop ends the whole job. Already submitted actions may finish. Check the result before retrying. Corrections stay within the turn budget. Voice never approves a pending step.
+
+The shared activity indicator follows the theme and reduced motion preference. Android highlights the target control. Desktop helpers show the phase of a computer action and retain the Stop latch.
+
+### Performance lab and routes
+
+Enable measurements for this device and workspace. The lab keeps up to 90 runs locally. It excludes private guidance, prompts, audio, images, URLs, arguments and tool results. **Export measurements** shows the local JSON. **Clear measurements** clears only these records.
+
+Repeat the same task and model for each comparison. Rate outcomes yourself.
+
+| Benchmark | Evidence to check |
+| --- | --- |
+| Find a document | Inspect the saved copy, revision and size. |
+| Edit a slide | Reopen a disposable copy and check that only the intended slide changed. |
+| Set a reminder | Read back the date, time and number of matching reminders. |
+| Research | Compare the answer with the cited source. |
+| Recover | Change the target mid-task or introduce a dialog. Check that the obsolete action did not run. |
+
+Median and p95 use available samples for each milestone. Speech timing begins at release. First tool success and a user-verified outcome are separate measures. Rate the first marker separately. Browser heap and battery change are estimates where exposed. Stop acknowledgment confirms receipt. It cannot prove a remote action rolled back.
+
+Holon prefers authorized native actions and files before browser, accessibility and visual coordinates. Enable route suggestions to use the last 12 rated outcomes per task and method. A candidate needs two verified wins and a smoothed score of at least 65%. A suggestion can influence tool planning and the automatic route for a Learned Skill. An explicit skill route and previously confirmed local runs take precedence. Existing permissions still apply.
+
+### Device sync
+
+Open **Home → More → Device sync** on each deck. Exchange selected copies in either direction.
+
+1. Generate a fresh pairing code on one deck and enter it privately on the other. Keep it separate from the transfer. Compare the fingerprints together. Trust lasts for the open page and workspace. Use **Forget pairing** on each device to end it.
+2. Review and select project sheets, memory excerpts, recent conversation, curiosity findings, a checkpoint, workspace identity or current skill definitions. Remove secrets from free text before sharing. The deck excludes provider settings, approvals, skill runs and background schedules.
+3. **Encrypt selected** creates an authenticated AES-GCM copy. Transfer the encrypted text manually or use the existing paired PRE relay with `--handoff` for small packages. The relay allows 4,000 characters including its wrapper. Manual transfer supports 40 items and 64,000 bytes of JSON.
+4. Review the copy on the receiving deck. Select items to save. Identical copies are skipped. A conflicting skill name stops the entire save. Skills begin at revision one with no run history. Other items become unpinned Desk sheets. Optional checkboxes fill an absent checkpoint or blank workspace name and theme.
+
+No automatic background exchange runs. Read imported instructions before using a skill. Each deck retains its own permissions, configuration, original history, memory and skill revisions.
+
 <a id="adaptive-intelligence"></a>
 
 ## Adaptive Cognition

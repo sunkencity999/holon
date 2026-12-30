@@ -1,0 +1,25 @@
+.living-bar[hidden],.living-marker[hidden],.living-bar button[hidden]{display:none!important}
+.living-bar,.living-marker{position:fixed;z-index:1300;left:50%;transform:translateX(-50%);border:1px solid var(--accent);color:var(--ink);background:var(--panel,var(--bg));box-shadow:0 10px 34px #0006;
+ font:600 13px/1.4 system-ui,sans-serif;letter-spacing:.015em;border-radius:16px;max-width:92vw;overflow-wrap:anywhere}
+.living-bar{top:calc(env(safe-area-inset-top,0px) + 7px);padding:7px 11px;display:flex;gap:10px;align-items:center;pointer-events:none;width:max-content}
+.living-bar button{pointer-events:auto;background:var(--ink);color:var(--bg);font:inherit;min-height:36px;padding:4px 12px;border:0;border-radius:10px}
+.living-bar i,.living-marker i{display:block;width:22px;height:22px;flex:none;color:var(--accent);position:relative;border-radius:50%;border:1px solid currentColor;
+ background:radial-gradient(circle at 38% 32%,white, currentColor 12%, transparent 45%);box-shadow:inset -2px -3px 5px #02051288,0 0 9px currentColor}
+.living-orb:before,.living-orb:after{content:"";position:absolute;inset:-4px;border:2px solid;border-radius:50%;border-right-color:transparent;animation:living-orbit 2.4s linear infinite}
+.living-orb:after{animation-direction:reverse;animation-duration:1.7s;inset:2px}
+.living-bar[data-motion=acting] i:before{animation-duration:.6s}
+.living-bar[data-motion=locating] i:after,.living-bar[data-motion=teaching] i:after{border-radius:3px;animation-duration:1s}
+.living-bar[data-motion=observing] i:after,.living-bar[data-motion=hearing] i:after{animation:living-ring 1.4s ease-out infinite}
+.living-bar[data-motion=asking] i,.living-bar[data-motion=uncertain] i{color:#efac44;animation:living-pulse 1.5s ease-in-out infinite alternate}
+.living-bar[data-motion=complete] i:before{animation:living-ring 1s ease-out forwards;color:#58d498}
+.living-bar[data-motion=paused] i:before,.living-bar[data-motion=paused] i:after{animation:none;opacity:.4}
+.living-marker{top:15%;padding:6px;width:min(72vw,600px);cursor:pointer;overflow:hidden}
+.living-picture{position:relative}
+.living-marker canvas{width:100%;max-height:48vh;display:block;border-radius:11px}
+.living-marker i{position:absolute;transform:translate(-50%,-50%);border:3px solid;outline:1px solid #000;animation:living-pulse .8s alternate infinite}
+.living-marker span{display:block;padding:6px}
+#studio .living-banner{background:radial-gradient(ellipse at 110% -20%,color-mix(in srgb,var(--accent) 24%,transparent),transparent 62%),var(--panel);border-left:3px solid var(--accent)}
+@keyframes living-orbit{0%{transform:perspective(65px) rotateZ(0) rotateX(60deg)}100%{transform:perspective(65px) rotateZ(360deg) rotateX(60deg)}}
+@keyframes living-ring{0%{transform:scale(.85);opacity:1}100%{transform:scale(2);opacity:0}}
+@keyframes living-pulse{from{filter:brightness(.8)}to{filter:brightness(1.4)}}
+@media(prefers-reduced-motion:reduce){.living-bar *,.living-bar i:before,.living-bar i:after,.living-marker i{animation:none!important}}

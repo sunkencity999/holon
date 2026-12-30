@@ -230,6 +230,9 @@ function learnedSkills(ui){
     if(last&&options.some(x=>x[0]===last.route))return last.route;
     const text=[item.goal,item.steps,input].join(" ");
     const has=key=>options.some(option=>option[0]===key);
+    const preferred=api.living&&api.living.suggest(text);
+    const localRoute={native:"tools",file:"tools",browser:"web",accessibility:"app",visual:"app"}[preferred];
+    if(localRoute&&has(localRoute))return localRoute;
     if(has("app")&&/\b(?:open the app|signed-in app|screen|desktop|computer)\b/i.test(text))return "app";
     if(has("web")&&/https:\/\/|\b(?:browser|website|web page|web_pilot)\b/i.test(text))return "web";
     if(has("connected")&&/\b(?:connected service|integration)\b/i.test(text))return "connected";
@@ -537,5 +540,5 @@ function learnedSkills(ui){
     }
     page.append(row(btn("All skills",home)));
   }
-  return {render,heartbeat,command,visit,stopPath,sync,portable};
+  return {render,heartbeat,command,visit,stopPath,sync,portable,definition};
 }

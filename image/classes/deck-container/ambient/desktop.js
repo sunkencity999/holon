@@ -291,7 +291,7 @@
       recorderOptions();
     });
     try { browserMic.checked = localStorage.getItem("holon.browserMic") === "1"; } catch {}
-    voice.append(el("p", "", "Holon uses the input selected in System Settings → Sound → Input. Browser recording supports tentative words."));
+    voice.append(el("p", "", "Holon uses the input selected in System Settings → Sound → Input. Tentative words use a local recognizer."));
     const meter = node("meter", "macLevel");
     meter.setAttribute("aria-label", "Mac microphone level");
     const post = (take, op) => mac.postMessage({op, id:take.macID});
@@ -300,12 +300,31 @@
       clearTimeout(poll);
       if (meter.isConnected) report();
     }
+    async function preview(take) {
+      const start=performance.now();
+      if(active!==take || rolling.disabled || (!rolling.checked&&!take.live) || take.previewing || start<(take.nextPreview||V.t0+1250))return;
+      take.previewing=new AbortController();
+      try{
+        const encoded=await post(take,"preview");
+        if(active!==take||!encoded)return;
+        const bytes=Uint8Array.from(atob(encoded),ch=>ch.charCodeAt(0));
+        const pcm=Float32Array.from(new Int16Array(bytes.buffer),v=>v/32768);
+        const res=await fetch("/transcribe",{method:"POST",signal:take.previewing.signal,
+          headers:{"Content-Type":"audio/wav","X-Holon-Preview":"1"},body:pcmWav(pcm,16000)});
+        const data=await res.json();
+        if(active!==take||!data.text)return;
+        const prefix=data.text.trim().split(/\s+/).slice(0,-1).join(" ");
+        if(prefix){partial.textContent="Tentative · "+prefix+" …";tell("partial",{text:prefix});}
+      }catch(e){take.nextPreview=Infinity;}
+      finally{take.previewing=null;take.nextPreview=take.nextPreview===Infinity?Infinity:start+Math.max(2000,(performance.now()-start)*3);}
+    }
     async function level(take) {
       try {
         const peak = await post(take, "level");
         if (active !== take) return;
         meter.value = Math.min(1, Math.sqrt(peak * 2));
         tell("level", meter.value);
+        preview(take);
         if (!meter.isConnected) {
           report("Mac microphone ");
           message.append(meter);
@@ -338,6 +357,7 @@
         if (!active) return false;
         const take = active;
         active = null;
+        if(take.previewing)take.previewing.abort();partial.textContent="";
         hideLevel();
         const opened = V.state === "recording";
         if (discard || !opened || performance.now() - V.t0 < TALK_MIN) {
@@ -399,7 +419,7 @@
   function recorderOptions() {
     const native = !!mac && !browserMic.checked;
     raw.disabled = rawHelp.hidden = native;
-    rolling.disabled = native || !["voice","localhost","127.0.0.1"].includes(HOLON.audio) || !window.AudioContext;
+    rolling.disabled = !["voice","localhost","127.0.0.1"].includes(HOLON.audio) || (!native && !window.AudioContext);
   }
   recorderOptions();
   const latch = button("latch", "Start dictation · draft only", () => {
@@ -426,7 +446,7 @@
   let closePartial;
   document.addEventListener("holon:mic", ({detail:{stream}}) => {
     if (closePartial) closePartial();
-    if (!stream || !rolling.checked || rolling.disabled) return;
+    if (!stream || (!rolling.checked && !(speech&&speech.live)) || rolling.disabled) return;
     const ac = new AudioContext({sampleRate:16000});
     const source = ac.createMediaStreamSource(stream), sink = ac.createScriptProcessor(4096,1,1);
     let buffer = [], busy = false, last = performance.now(), interval = 1200;
@@ -451,6 +471,7 @@
           // words with a following token. The final pass has the full audio.
           const prefix = d.text.trim().split(/\s+/).slice(0,-1).join(" ");
           partial.textContent = "Tentative · " + (prefix ? prefix + " " : "") + "…";
+          if(prefix) tell("partial",{text:prefix});
           mark("Partial",last);
         }
         // Back off aggressively when the recognizer needs longer than

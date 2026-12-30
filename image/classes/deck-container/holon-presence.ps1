@@ -267,7 +267,8 @@ $timer.Add_Tick({
             Write-Seen 'paused'
             return
         }
-        Set-Look 'WORKING' $working $hint
+        $word = if ($read.PSObject.Properties['cue'] -and $read.cue -cin @('LOOKING', 'LOCATING', 'ACTING')) { [string]$read.cue } else { 'WORKING' }
+        Set-Look $word $working $hint
         Write-Seen 'working'
         # A slow breath, so that it reads as something going on.
         $o = 0.72 + 0.2 * [Math]::Abs([Math]::Sin($script:Tick / 15.0))
