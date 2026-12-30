@@ -19,6 +19,7 @@ on:
       - "tests/presence.cjs"
       - "tests/desktop-*.cjs"
       - "tests/cognition.cjs"
+      - "tests/remote-images.cjs"
       - "tests/reflection.cjs"
       - "tests/smart-pull.cjs"
       - "tests/browser/smart-pull.cjs"
@@ -179,6 +180,8 @@ jobs:
           for f in server.js src/context.js src/ollama.js src/tools.js src/host-bridge-agent.js src/tools/computer.js src/tools/desktop-local.js \
                    src/inference.js holon-mind.cjs holon-cognition.cjs holon-jobs.cjs holon-studio.cjs holon-senses.cjs holon-self.cjs holon-gate.cjs holon-presence.cjs; do node --check "$web/$f"; done
           npm ci --prefix "$web" --ignore-scripts --no-audit --no-fund
+          npm ci --prefix "$web/holon-vision" --ignore-scripts --no-audit --no-fund
+          HOLON_WEB="$web" node --test tests/remote-images.cjs
           node --test tests/cognition.cjs tests/desktop-jobs.cjs tests/smart-pull.cjs tests/reflection.cjs
           node tests/desktop-vision.cjs "$web"
           if [ "$RUNNER_OS" = Linux ]; then

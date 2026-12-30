@@ -28,7 +28,7 @@ function policy(input) {
 }
 function family(name) {
   if(/^(computer|screen|desktop|browser|web_pilot)/.test(name))return 'control';
-  if(/^(web_|search|gdrive)/.test(name))return 'web';
+  if(/^(web_|search|gdrive|inspect_image$)/.test(name))return 'web';
   if(/^(file_|read_file|write_file|bash|shell)/.test(name))return 'files';
   return 'other';
 }
@@ -177,7 +177,7 @@ function summary(){
     const stats=summarize(s.rows);
     return {location:cap.local?'local network or device':'remote',sampling:cap.sampling&&s.policy.adaptive?'adaptive':'model default',
       reasoningControl:cap.reasoning||'guidance only',reasoning:s.policy.mode,
-      outputLimit:p.max_tokens||null,tracking:s.policy.tracking,requests:stats.requests,tools:stats.calls,successful:stats.succeeded};
+      vision:s.caps?.vision,outputLimit:p.max_tokens||null,tracking:s.policy.tracking,requests:stats.requests,tools:stats.calls,successful:stats.succeeded};
   }catch{return undefined;}
 }
 function issues(){

@@ -68,6 +68,7 @@ class AndroidPlatform(private val app: Application) : Platform {
     private val apps = Apps(app)
     private val device: List<Tool> by lazy { deviceTools(app, this, apps) }
     override fun tools(): List<Tool> = device
+    override fun webImageDecoder() = WebImageDecoder::decode
 
     // The deck's hands and its ear for notifications are always offered to the engine: each says for
     // itself, every time it is asked, whether the person has switched it on.

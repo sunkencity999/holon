@@ -1,0 +1,8 @@
+{
+  "name": "holon-vision",
+  "private": true,
+  "main": "index.cjs",
+  "dependencies": {
+    "sharp": "0.34.5"
+  }
+}

@@ -60,6 +60,32 @@ Select **Start trial** only when the change makes sense. Compare similar work, i
 
 Mind stores up to 80 request and tool records in `holon-mind-<digest>.json` in the private engine data directory. They contain preferences, capability flags, context metadata on Android and bounded numeric measurements with task categories. These records contain no prompt, reply, reasoning text, tool arguments or credentials. **Clear measurements** removes the performance sample. Saving preferences starts a new sample. Turn off **Keep local performance measurements** to stop collecting it. None of these controls clears conversations, memory, Learned Skills or the existing Heartbeat schedule.
 
+## Inspecting web images
+
+On Android, macOS, Windows and Linux, use Chat with a model that supports both
+tools and vision. Paste two public HTTPS image links and ask “Compare the
+labels in these photos. Which differences can you actually read?” You can also
+ask Holon to find a chart on a public page and explain it.
+
+Holon uses `inspect_image` to fetch and decode a picture on the device, then
+sends the resized image to your configured model. For an ordinary HTML page,
+the tool first lists possible image links. The agent can choose which ones
+to inspect. A direct image link works best for pages that rely on JavaScript.
+Ask to see the pictures too if you want the inline viewer.
+
+* Each request can include up to three images. Each source must fit within
+  8 MiB and 32 megapixels. Holon reads JPEG, PNG, WebP, GIF and AVIF where the
+  device supports it. It uses the first frame and scales the longest side to
+  at most 1,280 pixels, so tiny print may need a closer crop.
+* The fetch contacts the public host without browser cookies or a signed-in
+  session. Private network destinations are blocked, including on redirects.
+  Use public links without secrets. URLs and answers can appear in chat history.
+* Holon removes source metadata and keeps the image bytes out of saved chat
+  history. The model provider still receives the image. For another question
+  later, Holon may need to fetch it again.
+* Guide runs without tools. On Android, disabling `web_fetch` also disables
+  image inspection. Camera access is independent and keeps its review step.
+
 ## Holon Web
 
 Choose **Home → Web** or press **⌘K** on Mac and **Ctrl+K** on Windows or Linux. A regular click on an HTTPS citation in Chat brings the address here for review. Opening the workspace, restoring tabs and reviewing a citation make no site or model request.

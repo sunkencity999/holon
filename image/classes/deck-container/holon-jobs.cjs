@@ -112,6 +112,7 @@ function attach(ws, session, api) {
     active = null;
     running.delete(job.session);
     job.camera?.close();
+    delete job.controller.signal.holon.images;
     for (const answer of job.pending.values()) answer(false);
     // However the job ended, the desktop is no longer being operated. PRE says
     // so itself after an ordinary reply; a stopped or failed job says it here.
@@ -181,6 +182,8 @@ function attach(ws, session, api) {
     if (mode !== 'guide' && msg.camera === true) {
       job.camera = signal.holon.camera = camera(job,emit);
     }
+    if (mode !== 'guide' && require('./holon-mind.cjs').summary()?.vision !== false)
+      signal.holon.images = require('./holon-vision').create(signal);
     const page = sharedPage(msg.web, job);
     if (page) signal.holon.page = page;
     else if (msg.web) send({type:'holon_note', text:'The open page could not be shared with this message.'});

@@ -4,3 +4,4 @@ __pycache__/
 
 # Optional native desktop companion
 app/companion/node_modules/
+image/classes/deck-container/holon-vision/node_modules/

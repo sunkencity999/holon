@@ -110,6 +110,26 @@ test('no clock ends a turn: only its end, Stop or its window going away', async 
     assert.equal(d.events.find(e => e.type === 'holon_receipt' && e.state !== 'running').state,'revoked');
   }
 });
+test('inspection is independent of camera and viewer, scoped to the job and respects vision capabilities', async t => {
+  const mind = require('../image/classes/deck-container/holon-mind.cjs');
+  let vision;
+  t.mock.method(mind,'summary',()=>({vision}));
+  for (const mode of ['pre','step']) {
+    for (vision of [undefined,true,false]) {
+      let job, available;
+      const c = connect({routeAndRespond:async ({signal})=>{
+        job=signal.holon;
+        available=!!job.images;
+      }});
+      c.dispatch({type:'holon_start',mode,id:id(),content:'Compare the pictures'});
+      await tick();
+      assert.equal(available,vision!==false);
+      assert.equal(job.camera,undefined);
+      assert.equal(job.present,undefined);
+      assert.equal(job.images,undefined);
+    }
+  }
+});
 test('steering from a routine task to research reclassifies the job and clears its stall', async () => {
   let job;
   const c=connect({routeAndRespond:async ({signal})=>{job=signal.holon;}});

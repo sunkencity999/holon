@@ -130,7 +130,7 @@ class Adaptive(private val dir:File) {
     fun tool(cfg:MindConfig,name:String,ok:Boolean,rev:Int,category:String?=null) {
         val family=when {
             Regex("^(screen|computer|web_pilot|browser)").containsMatchIn(name)->"control"
-            Regex("^(web_|search|gdrive)").containsMatchIn(name)->"web"
+            Regex("^(web_|search|gdrive|inspect_image$)").containsMatchIn(name)->"web"
             Regex("^(file_|read_file|write_file|shell)").containsMatchIn(name)->"files"
             else->"other"
         }

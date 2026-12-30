@@ -85,7 +85,8 @@ const server = http.createServer((req,res) => {
       ['present_media',{urls:['https://media.example/dive.mp4']}],
       ['web_pilot',{url:'https://library.example/',goal:'Find the brief'}],
       ['gdrive',{action:'search',query:"Alex's brief"}],
-      ['gdrive',{action:'download',id:'brief',format:'txt'}]
+      ['gdrive',{action:'download',id:'brief',format:'txt'}],
+      ['inspect_image',{url:'https://test.example/image'}],['deck_status',{}]
     ][requests.length - 1];
     const delta = requests.at(-1).model==='tag-test' ?
       {content:'<tool_call>{"name":"list_dir","arguments":{"path":"."}}</tool_call>'} : call ? {tool_calls:[{index:0, id:'t_'+requests.length, type:'function',
@@ -145,6 +146,13 @@ server.listen(0,'127.0.0.1',async () => {
       operations.push([name,args.action]);
       return JSON.stringify(args.action === 'see' ? {text:'Test window',preview} : {message:'Fixture',screenshot:png});
     };
+    const vision=load('holon-vision'),create=vision.create;
+    // Only the remote transport is fake. Use the shipping decoder, job,
+    // PRE loop and provider to verify the picture reaches the next request.
+    vision.create=signal=>create(signal,async url=>{
+      assert.equal(url,'https://test.example/image');
+      return {code:200,mime:'image/png',bytes:Buffer.from(png,'base64')};
+    });
     const {attach} = load('holon-jobs.cjs');
     const {runWithProviderOverride} = load('src/ollama');
     const {appendMessage,getSessionMessages} = load('src/sessions');
@@ -172,7 +180,14 @@ server.listen(0,'127.0.0.1',async () => {
         }});
       dispatch({type:'holon_start',id:job,mode:'pre',preview:true,media:true,content:'Can you see my display? Look into yourself. Show me a video. Find the brief on the library website and download it as text from my Drive.'});
     });
-    assert.equal(requests.length,13);
+    assert.equal(requests.length,15);
+    assert(requests[0].tools.some(t=>t.function.name==='inspect_image'));
+    const remote=requests[13].messages.at(-1).content;
+    assert.match(remote[0].text,/untrusted/);
+    assert.match(remote[1].image_url.url,/^data:image\/jpeg;base64,\/9j\//);
+    const remoteBytes=remote[1].image_url.url.split(',')[1];
+    assert(!JSON.stringify([getSessionMessages(session),events,requests[14]]).includes(remoteBytes));
+    vision.create=create;
     assert(requests[0].tools.some(t=>t.function.name==='web_pilot'));
     const drive=requests[0].tools.find(t=>t.function.name==='gdrive');
     assert(drive.function.parameters.properties.action.enum.includes('download'));

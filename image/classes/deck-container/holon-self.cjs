@@ -25,7 +25,7 @@ const groups = {
   dashboard:'Conversation, speech input, settings, approvals, chat media viewer, camera review and Live View',
   mac:'macOS app, native microphone and camera permissions',
   windows:'Windows launcher, native runtime and PRE staging',
-  control:'Holon jobs, policy, status, self-inspection, Stop, takeover and presence',
+  control:'Holon jobs, policy, status, self-inspection, remote image inspection, Stop, takeover and presence',
   engine:'PRE context, tool selection, approvals, jobs and server',
   web:'PRE web_fetch, search, StealthSiphon integration and rendering settings',
   model:'Provider adapters, routing and context size',
@@ -36,7 +36,7 @@ const groups = {
 };
 const flow = [
   'Launch: the host starts the deck and dashboard. PRE runs in the harness or in the staged native Windows process.',
-  'Input: the dashboard accepts text or transcribes push-to-talk audio through its own speech service. The agent receives the transcript. The camera tool requests a reviewed still.',
+  'Input: the dashboard accepts text or transcribes push-to-talk audio through its own speech service. The agent receives the transcript. The camera tool requests a reviewed still. inspect_image brings a public HTTPS image into the current turn for visual analysis. present_media displays media for the person.',
   'Home > Mind shows model capabilities, task temperatures, reasoning control and local performance. Only a confirmed capability permits a reasoning request. Heartbeat may suggest a trial, which the person can review and restore.',
   'Turn: the dashboard sends a job and mode. PRE builds context from history and memory, routes inference to the configured model and dispatches tools under the active approval policy.',
   'Web: inspect webReader for the active reader. With StealthSiphon, web_fetch supports full listings and section selectors. When rendering is available, use render=true for missing JavaScript content. Reading a page does not give you the person’s signed-in browser session.',

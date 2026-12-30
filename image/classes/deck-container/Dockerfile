@@ -77,6 +77,9 @@ RUN if [ -f package-lock.json ]; then npm ci --omit=dev --no-audit --no-fund; \
     else npm install --omit=dev --no-audit --no-fund; fi \
  && npm cache clean --force
 COPY web/ ./
+RUN if [ -f holon-vision/package-lock.json ]; then \
+      npm ci --prefix holon-vision --omit=dev --ignore-scripts --no-audit --no-fund \
+      && node -e "require('./holon-vision/node_modules/sharp')" && npm cache clean --force; fi
 
 COPY holon_deck.py /usr/local/bin/holon-deck
 COPY ambient/ /opt/ambient/

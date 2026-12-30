@@ -31,6 +31,9 @@ interface Platform {
     /** A real browser to load a page in, for pages that are built by script. */
     fun renderer(): Renderer? = null
 
+    /** Bound, orient and flatten a public raster into a JPEG, in memory only. */
+    fun webImageDecoder(): ((ByteArray) -> ByteArray?)? = null
+
     /** A model that runs on this machine, if this machine can run one. */
     fun localMind(): LocalMind? = null
 

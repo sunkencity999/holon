@@ -652,6 +652,12 @@ function onEvent(m) {
       settle(); S.activity = "acting"; S.cognition="act";
       const stepMark = Number.isInteger(m.step) && Number.isInteger(m.limit) && m.step > 0 && m.step <= m.limit
         ? STEP_MARK + " " + m.step + "/" + m.limit : STEP_MARK;
+      if (m.name === "inspect_image") {
+        let host = "";
+        try { host = " · " + new URL(m.args.url).hostname; } catch (_) {}
+        meta(stepMark + " Inspecting image" + clip(host, 80), "tool").dataset.call = m.id || "";
+        break;
+      }
       if (m.name === "present_media" && m.id) {
         presentationCalls.add(m.id);
         meta(stepMark + " Preparing media", "tool").dataset.call = m.id;

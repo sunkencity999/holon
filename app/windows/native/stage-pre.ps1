@@ -112,6 +112,11 @@ $env:PYTHONUTF8 = '1'
 $said = Invoke-Quiet $python @((Join-Path $Class 'integrate.py'), $web)
 $integrated = (Test-Path -LiteralPath (Join-Path $web 'holon-jobs.cjs')) -and (Test-Path -LiteralPath (Join-Path $web 'holon-gate.cjs'))
 if ($integrated) {
+    $vision = Join-Path $web 'holon-vision'
+    $npmOut = Invoke-Quiet npm.cmd @('ci', '--prefix', $vision, '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund')
+    if ($LASTEXITCODE -ne 0) { Stop-With 'Cannot install the locked image decoder. The live PRE is untouched.' }
+    $check = Invoke-Quiet node @('-e', 'require(process.argv[1])', (Join-Path $vision 'node_modules\sharp'))
+    if ($LASTEXITCODE -ne 0) { Stop-With 'Cannot load the image decoder. The live PRE is untouched.' }
     if (-not (Test-Path -LiteralPath (Join-Path $web 'holon-sources.json'))) { Stop-With 'Missing Holon source catalog. The live PRE is untouched.' }
     foreach ($f in @('server.js', 'src\context.js', 'src\ollama.js', 'src\tools.js', 'src\host-bridge-agent.js', 'src\tools\computer.js', 'src\tools\desktop-local.js', 'holon-jobs.cjs', 'holon-studio.cjs', 'holon-mind.cjs', 'holon-cognition.cjs', 'src\inference.js', 'holon-drive.cjs', 'holon-heartbeat.cjs', 'holon-reflection.cjs', 'holon-checkpoints.cjs', 'src\skills.js', 'holon-senses.cjs', 'holon-self.cjs', 'holon-gate.cjs', 'holon-presence.cjs')) {
         $check = Invoke-Quiet node @('--check', (Join-Path $web $f))

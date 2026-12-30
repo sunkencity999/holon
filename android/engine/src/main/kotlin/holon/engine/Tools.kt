@@ -43,6 +43,7 @@ abstract class Tool(val name: String, val description: String, val parameters: J
 class ToolContext @JvmOverloads constructor(val abort: Abort, val session: String, val confirm: (String) -> Boolean = { true }, val turn: String = "", val paceMs: Long = 0,
     val step: Boolean = false, val allowed: () -> Boolean = { true }, val asking: () -> Boolean = { false }, val tell: (JsonObject) -> Unit = { }) {
     var scope: String? = null
+    internal var inspectImage: ((String) -> String)? = null
     internal var camera: (() -> String)? = null
     fun check() {
         if (abort.on || !allowed()) throw Refused("Stopped or permission lost. Start a new review.")

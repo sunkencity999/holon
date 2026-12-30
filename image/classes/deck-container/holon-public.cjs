@@ -10,11 +10,20 @@ function pageURL(raw){
   if(!domain.test(u.hostname)||/\.(?:local|internal|localhost|lan|home|arpa)$/i.test(u.hostname))throw Error();
   return u.href;
 }
+// Check the actual addresses used for the TLS connection. Public image
+// inspection also works on installations without the optional web reader.
+const blocked=new (require('node:net').BlockList)();
+for(const [ip,bits] of [['0.0.0.0',8],['10.0.0.0',8],['100.64.0.0',10],['127.0.0.0',8],
+    ['169.254.0.0',16],['172.16.0.0',12],['192.0.0.0',24],['192.0.2.0',24],['192.168.0.0',16],
+    ['198.18.0.0',15],['198.51.100.0',24],['203.0.113.0',24],['224.0.0.0',3]])blocked.addSubnet(ip,bits);
+function publicAddress({family,address}){
+  if(family===4)return !blocked.check(address);
+  return family===6&&/^[23][0-9a-f]{3}:/i.test(address)&&!/^2001:(?:0{0,4}:|0?db8:)|^2002:/i.test(address);
+}
 function lookup(host,opts,cb){
   dns.lookup(host,{all:true},(err,ips)=>{
     if(err)return cb(err);
-    if(!ips.length||ips.some(ip=>siphon().safety.isPrivateIP(ip.address)||
-        (ip.family===6&&(!/^[23][0-9a-f]{3}:/i.test(ip.address)||/^200[12]:(?:0*:|:)|^2002:/i.test(ip.address)))))return cb(Error('Unavailable'));
+    if(!ips.length||!ips.every(publicAddress))return cb(Error('Unavailable'));
     if(opts.all)cb(null,ips);else cb(null,ips[0].address,ips[0].family);
   });
 }
@@ -224,4 +233,4 @@ async function keep(url,signal,get=read){
   if(!text||text.includes('\uFFFD'))throw Error();
   return links.size ? {url:address,text,links:[...links]} : {url:address,text};
 }
-module.exports={pageURL,allowed,page,watch,compare,summary,feed,source,keep,plain};
+module.exports={domain,lookup,publicAddress,pageURL,allowed,page,watch,compare,summary,feed,source,keep,plain};

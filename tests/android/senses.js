@@ -24,6 +24,18 @@ const {adb,quiet}=dev;
   assert(await p.wait('!!window.holonLoop && S.link && !S.unwired',18000));
   const click = label => p.ev('([...document.querySelectorAll("button")].find(b=>b.textContent==='+JSON.stringify(label)+'&&b.offsetWidth).click(),true)');
   const wait = async query=>assert(await p.wait(query,16000),query+" · "+await p.ev('document.getElementById("mobile-status").textContent+" "+(document.querySelector("#camera-review p[role]")||{}).textContent'));
+  // Optional live network smoke test with a supplied public image fixture.
+  if (process.env.HOLON_TEST_REMOTE_IMAGE) {
+    const request="!tool inspect_image "+JSON.stringify({url:process.env.HOLON_TEST_REMOTE_IMAGE});
+    await p.ev('(box.value='+JSON.stringify(request)+',submit(),true)');
+    await wait('S.busy || document.getElementById("log").innerText.includes("Reviewed photo received")');
+    await wait('!S.busy');
+    assert(mind.tools.includes("inspect_image"));
+    assert(mind.photo,JSON.stringify(mind.results));
+    assert(!await p.ev('document.getElementById("log").textContent.includes("base64,")'));
+    console.log("The model received the remote image in the Android app.");
+    mind.photo=false;
+  }
   await p.ev('(box.value="!tool camera {}",submit(),true)');
   await wait('!!document.querySelector("#camera-review[open]")');
   assert(mind.tools.includes("camera"));
@@ -35,7 +47,7 @@ const {adb,quiet}=dev;
   assert.equal(await p.ev('lens.readyState'),"ended");
   assert(!mind.photo);
   await click("Send photo");
-  await wait('document.getElementById("log").textContent.includes("Reviewed photo received.")');
+  await wait('!S.busy && document.getElementById("log").textContent.includes("Reviewed photo received.")');
   assert(mind.photo);
   assert.equal(await p.ev('document.getElementById("log").textContent.includes("/9j/")'),false);
   console.log("Reviewed emulator camera photo delivered to the model once. No frame in the page log.");
