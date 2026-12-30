@@ -4,8 +4,8 @@
 // current request. No excerpts, tool payloads, hostnames or secrets on disk.
 const fs=require('node:fs'), path=require('node:path'), crypto=require('node:crypto');
 const temperatures={control:.15,tools:.30,code:.35,research:.45,reflection:.50,chat:.65,creative:.80};
-const defaults={mode:'auto',adaptive:true,tracking:true,metered:false,temperatures};
-const modes=['auto','fast','deliberate','default'];
+const cognition=require('./holon-cognition.cjs');
+const defaults={mode:'auto',adaptive:true,tracking:true,metered:false,temperatures,adapter:'auto',budgets:cognition.targets};
 function classify(text,mode){
   const t=String(text||'').slice(0,4000);
   if(mode==='step'||/\b(click|tap|swipe|scroll|computer use|control|press|screen|navigate|open (?:the |my )?(?:app|browser))\b/i.test(t))return 'control';
@@ -17,14 +17,14 @@ function classify(text,mode){
   return 'chat';
 }
 function policy(input) {
-  if(!modes.includes(input?.mode)||typeof input.adaptive!=='boolean'||typeof input.tracking!=='boolean')throw Error('Invalid policy');
+  if(typeof input?.adaptive!=='boolean'||typeof input.tracking!=='boolean')throw Error('Invalid policy');
   const values={};
   for(const k of Object.keys(temperatures)){
     const v=input.temperatures?.[k];
     if(!Number.isFinite(v)||v<0||v>2)throw Error('Temperature out of range');
     values[k]=Math.round(v*100)/100;
   }
-  return {mode:input.mode,adaptive:input.adaptive,tracking:input.tracking,metered:input.metered===true,temperatures:values};
+  return {...cognition.settings(input),mode:input.mode,adaptive:input.adaptive,tracking:input.tracking,metered:input.metered===true,temperatures:values};
 }
 function family(name) {
   if(/^(computer|screen|desktop|browser|web_pilot)/.test(name))return 'control';
@@ -32,17 +32,9 @@ function family(name) {
   if(/^(file_|read_file|write_file|bash|shell)/.test(name))return 'files';
   return 'other';
 }
-function summarize(rows){
-  const requests=rows.filter(r=>r.task), tools=rows.filter(r=>r.family);
-  const avg=k=>{const ns=requests.map(r=>r[k]).filter(Number.isFinite);return ns.length?Math.round(ns.reduce((a,b)=>a+b,0)/ns.length):null;};
-  const weighted=requests.filter(r=>r.total>0 && r.thought!=null);
-  const sum=k=>weighted.reduce((a,r)=>a+r[k],0);
-  return {requests:requests.length,first:avg('first'),speed:avg('speed'),calls:tools.length,
-    succeeded:tools.filter(r=>r.ok).length,thinking:sum('total')?Math.round(100*sum('thought')/sum('total')):null,
-    estimated:weighted.some(r=>r.estimated),truncated:requests.filter(r=>r.cut).length,last:requests.at(-1)};
-}
+const summarize=cognition.summarize;
 function review(state,support){
-  const rows=state.rows, stats=summarize(rows);
+  const rows=state.rows, stats={...summarize(rows),groups:cognition.groups(rows)};
   const issues=[];
   let proposal=null;
   if(!state.policy.tracking)return {issues,stats};
@@ -56,10 +48,12 @@ function review(state,support){
     if(!proposal && state.policy.adaptive && support.sampling && v>.05)
       proposal={task,value:Math.max(.05,Math.round((v-.10)*100)/100)};
   }
-  if(stats.requests>=5 && stats.thinking>=40){
-    issues.push('Mind · Reasoning used at least 40% of measured output. Review reasoning in Mind.');
-    if(!proposal && support.reasoning && state.policy.mode==='auto')proposal={mode:'fast'};
+  const costly=cognition.slow(rows,state.policy);
+  if(costly){
+    issues.push('Mind · Repeated slow responses with high reasoning use for '+costly.category+'. Review this task in Mind.');
+    if(!proposal&&state.policy.mode==='auto')proposal=costly;
   }
+  if(stats.repeats>=2)issues.push('Mind · Repeated planning detected on multiple requests. Check the model and tool results.');
   if(stats.truncated>=2)issues.push('Mind · Multiple replies hit their output limit. Check context and answer limits.');
   if(stats.requests>=5 && stats.first>=8000)issues.push('Mind · Slow first response. Check model load, context size and network.');
   return {stats,issues,proposal:state.trial?null:proposal};
@@ -82,11 +76,13 @@ function store(dir,p){
     try{fs.writeFileSync(tmp,JSON.stringify(s),{mode:0o600,flag:'wx'});fs.renameSync(tmp,file);}
     finally{try{fs.unlinkSync(tmp);}catch{}}
   }
-  function record(row,rev,rejected){
+  function record(row,rev,rejected,ignored){
     try{
       const s=read();
       if(s.rev!==rev)return;
-      if(rejected)s.rejected=true;
+      if(rejected==='sampling')s.rejected=true;
+      if(rejected==='reasoning')s.rejectedReason=true;
+      if(ignored && s.policy.tracking)s.ignored=true;
       if(s.policy.tracking)s.rows=s.rows.concat(row).slice(-80);
       if(rejected||s.policy.tracking)save(s);
     }catch{/* Telemetry must never interrupt a turn. */}
@@ -96,9 +92,7 @@ function store(dir,p){
 function support(p,s){
   const t=require('./src/inference').traits(p);
   const sampling=!s.rejected&&t.sampling&&s.caps.sampling!==false;
-  const control=!s.rejected&&(t.effort||s.caps.effort===true);
-  const native=!s.rejected&&p.type==='ollama'&&s.caps.thinking===true;
-  return {...t,metered:t.metered||s.policy.metered,sampling,reasoning:control?'effort':native?'think':null};
+  return {...t,metered:t.metered||s.policy.metered,sampling,reasoning:cognition.adapter(p,s,t)};
 }
 async function discover(p){
   const cw=require('./src/context-window');
@@ -114,14 +108,13 @@ async function discover(p){
   const data=await get(base.origin+'/api/v1/models');
   const row=Array.isArray(data?.models)&&data.models.find(m=>m.key===p.model||m.loaded_instances?.some(i=>i.id===p.model));
   const flag=v=>typeof v==='boolean'?v:undefined;
-  if(row)return {vision:flag(row.capabilities?.vision),tools:flag(row.capabilities?.trained_for_tool_use),
-    thinking:row.capabilities?.reasoning?true:undefined,sampling:true};
-  const list=await get(p.base_url.replace(/\/+$/,'')+'/models');
+  const list=await get(p.base_url.replace(/\/+$/,'')+'/models').catch(()=>null);
   const entry=Array.isArray(list?.data)&&list.data.find(m=>m.id===p.model);
-  if(!entry)return null;
-  const params=entry.supported_parameters;
-  return {vision:flag(entry.capabilities?.vision),tools:flag(entry.capabilities?.tools),
-    ...(Array.isArray(params)?{sampling:params.includes('temperature'),effort:params.includes('reasoning_effort')}:{})};
+  if(!entry&&!row)return null;
+  return {vision:flag(row?.capabilities?.vision??entry?.capabilities?.vision),
+    tools:flag(row?.capabilities?.trained_for_tool_use??entry?.capabilities?.tools),
+    ...(row?{sampling:true}:{}),...cognition.options(entry?.supported_parameters,row?.capabilities?.reasoning)};
+
 }
 function active(){
   const p=require('./src/ollama').getActiveProvider();
@@ -154,12 +147,14 @@ async function handle(msg){
     if(msg.id!==db.id||msg.rev!==s.rev)throw Error('Refresh Mind');
     if(msg.op==='save'){
       if(s.trial)throw Error();
-      s.policy=policy(msg.policy);s.rows=[];
+      const next=policy(msg.policy);
+      if(next.adapter!==s.policy.adapter){delete s.rejectedReason;delete s.ignored;}
+      s.policy=next;s.rows=[];
     }else if(msg.op==='apply'){
       const {stats,proposal}=review(s,features);
       if(!proposal||JSON.stringify(msg.proposal)!==JSON.stringify(proposal))throw Error();
-      s.trial={before:s.policy,baseline:stats};
-      s.policy=policy(proposal.mode?{...s.policy,mode:proposal.mode}:
+      s.trial={before:s.policy,baseline:stats,category:proposal.category||proposal.task};
+      s.policy=policy(proposal.category?{...s.policy,budgets:{...s.policy.budgets,[proposal.category]:proposal.budget}}:proposal.mode?{...s.policy,mode:proposal.mode}:
         {...s.policy,temperatures:{...s.policy.temperatures,[proposal.task]:proposal.value}});
       s.rows=[];
     }else if(['restore','keep'].includes(msg.op)&&s.trial){
@@ -167,21 +162,21 @@ async function handle(msg){
       delete s.trial;
     }else if(msg.op==='clear'){
       s.rows=[];if(s.trial)s.trial.baseline=summarize([]);
-    }else if(msg.op==='retry'){delete s.rejected;}
+    }else if(msg.op==='retry'){delete s.rejected;delete s.rejectedReason;delete s.ignored;}
     else throw Error();
     s.rev++;db.save(s);
   }
   const now=support(p,s);
   return {id:db.id,rev:s.rev,policy:s.policy,trial:s.trial,model:p.model||path.basename(p.model_path||''),
     type:p.type,support:now,context:cw.info(),limit:p.max_tokens||null,caps:s.caps,checked:s.checked,
-    rejected:!!s.rejected,...review(s,now)};
+    rejected:!!s.rejected,rejectedReason:!!s.rejectedReason,ignored:!!s.ignored,...review(s,now)};
 }
 function summary(){
   try{
     const p=active(),s=current(p).read(),cap=support(p,s);
     const stats=summarize(s.rows);
     return {location:cap.local?'local network or device':'remote',sampling:cap.sampling&&s.policy.adaptive?'adaptive':'model default',
-      reasoningControl:cap.reasoning||'unconfirmed',reasoning:cap.reasoning?s.policy.mode:'model default',
+      reasoningControl:cap.reasoning||'guidance only',reasoning:s.policy.mode,
       outputLimit:p.max_tokens||null,tracking:s.policy.tracking,requests:stats.requests,tools:stats.calls,successful:stats.succeeded};
   }catch{return undefined;}
 }
@@ -198,29 +193,46 @@ async function stream(opts,dispatch){
   const cfg=s.policy, caps=support(p,s);
   const task=opts.holonTask||job.task;
   if(!Object.hasOwn(temperatures,task))return dispatch(opts);
-  const wanted=cfg.mode!=='auto'?cfg.mode:['code','research','reflection'].includes(task)?'deliberate':'fast';
-  const requested=caps.reasoning&&wanted!=='default'?wanted:'default';
+  const plan=cognition.plan(cfg,caps,s.caps.levels,task,job);
+  const {option,guide,stage,budget,category}=plan;
+  job?.phase?.(stage);
+  const messages=opts.messages?.slice()||[];
+  if(guide&&(!opts.maxTokens||opts.maxTokens>=256)){
+    const i=messages.findIndex(m=>m.role==='system'&&typeof m.content==='string');
+    const hint='Reasoning preference. '+guide;
+    if(i<0)messages.unshift({role:'system',content:hint});
+    else messages[i]={...messages[i],content:messages[i].content+'\n'+hint};
+  }
   const temp=cfg.adaptive&&caps.sampling?cfg.temperatures[task]:null;
-  let first,started,seen=false,rejected=false;
-  const send={...opts,think:undefined,reasoningEffort:undefined,extraOptions:{...opts.extraOptions},
+  let first,started,seen=false,rejected=null,hidden=0,long=false,repeated=false;
+  const repeat=cognition.repetition();
+  const send={...opts,messages,reasoningControl:undefined,think:undefined,reasoningEffort:undefined,extraOptions:{...opts.extraOptions},
     onToken:e=>{
       seen=true;
       started??=performance.now();
       if(e.type==='token'||e.type==='tool_calls')first??=performance.now();
+      if(e.type==='thinking'&&!first&&!repeated&&repeat(e.content)){
+        repeated=true;job?.phase?.('reconsider');
+      }
+      if(e.type==='thinking'&&!first&&!long&&!repeated){
+        hidden+=e.content?.length||0;
+        if(performance.now()-start>8000||hidden>Math.max(2048,budget*8)){
+          long=true;job?.phase?.('deep');
+        }
+      }
       opts.onToken?.(e);
     }};
   // A private gateway may bill for calls. Keep explicit limits authoritative.
   if(cfg.metered && !p.max_tokens)send.maxTokens=Math.min(send.maxTokens||8192,4096);
   delete send.extraOptions.temperature;
   if(temp!=null)send.extraOptions.temperature=temp;
-  if(requested!=='default'){
-    if(caps.reasoning==='think')send.think=requested==='deliberate';
-    else {send.effortSupported=true;send.reasoningEffort=requested==='fast'?'low':'high';}
-  }
+  if(option?.kind==='think')send.think=option.value;
+  else if(option)send.reasoningControl=option;
   if(job)job.recordTool=event=>{
+    job.after?.(event);
     if(event.status!=='done')return;
     const group=family(event.name);
-    db.record({family:group,ok:!event.failed},s.rev);
+    db.record({family:group,category,ok:!event.failed},s.rev);
     if(group==='control')job.task='control';
     else if(job.task==='chat')job.task='tools';
   };
@@ -230,20 +242,31 @@ async function stream(opts,dispatch){
   catch(e){
     // Only retry a rejected *request*. Never replay an accepted stream or a tool.
     if(p.type!=='ollama'||seen||opts.signal?.aborted||![400,422].includes(e.httpStatus)||!/\b(temperature|reasoning_effort|think)\b/i.test(e.message)||
-        (temp==null&&requested==='default'))throw e;
-    delete send.extraOptions.temperature;delete send.think;delete send.reasoningEffort;
-    result=await dispatch(send);rejected=true;
+        (temp==null&&!option))throw e;
+    if(/\bthink\b/i.test(e.message)&&option){delete send.think;rejected='reasoning';}
+    else {delete send.extraOptions.temperature;rejected='sampling';}
+    result=await dispatch(send);
   }
   if(opts.signal?.aborted)return result;
-  if(result.stats?.controls_rejected)rejected=true;
+  if(result.stats?.controls_rejected)rejected=result.stats.rejected_control||'sampling';
   const stop=performance.now(),stats=result.stats||{};
   const exact=Number.isSafeInteger(stats.reasoning_tokens)&&stats.reasoning_tokens>=0?stats.reasoning_tokens:null;
   const thought=exact??Math.ceil((result.thinking?.length||0)/4);
   const generated=Number.isSafeInteger(stats.eval_count)&&stats.eval_count>0?stats.eval_count:0;
-  const total=Math.max(thought,generated||thought+Math.ceil((result.response?.length||0)/4));
+  const visible=generated?Math.max(0,generated-thought):
+    Math.ceil(((result.response?.length||0)+(result.toolCalls?.length?JSON.stringify(result.toolCalls).length:0))/4);
+  const total=thought+visible;
   const speed=generated&&started&&stop-started>50?Math.round(generated*1000/(stop-started)):null;
-  db.record({task,first:first?Math.round(first-start):null,speed,thought,total,estimated:exact==null,
-    cut:!!result.truncated,temperature:rejected?null:temp,reasoning:rejected?'default':requested},s.rev,rejected);
+  const control=cfg.mode==='default'?'native':option&&rejected!=='reasoning'?option.kind:'guide';
+  const missed=exact!=null&&((control==='budget'&&thought>budget+32)||
+    (['template','think'].includes(control)&&!option.value&&thought>32)||
+    (control==='effort'&&option.value==='none'&&thought>32));
+  const ignored=missed&&s.rows.filter(r=>r.control===control&&r.tested&&r.rev===s.rev).slice(-2).filter(r=>r.missed).length===2;
+  if(job)job.repeated=repeated;
+  if(job&&long)job.stalled=true;
+  db.record({task,category,stage,budget,control,missed,repeated,rev:s.rev,tested:exact!=null,first:first?Math.round(first-start):null,
+    speed,thought,total,visible,estimated:exact==null||!generated,cut:!!result.truncated,
+    temperature:rejected==='sampling'?null:temp,reasoning:plan.reasoning},s.rev,rejected,ignored);
   return result;
 }
 module.exports={handle,summary,issues,stream,classify,policy,review,store,defaults};

@@ -7,9 +7,29 @@ import java.security.MessageDigest
 import kotlin.math.roundToInt
 
 /** A request's policy, independent of the saved connection and its secrets. */
-class Inference(val temperature:Double?=null, val effort:String?=null, val think:Boolean?=null) {
-    var rejected=false
-    val active get() = !rejected && (temperature!=null || effort!=null || think!=null)
+class Inference(val temperature:Double?=null, val effort:String?=null, val think:Boolean?=null,
+                val budget:Int?=null,val template:Boolean?=null) {
+    var rejected:String?=null
+    val control get()=when {
+        rejected=="reasoning"->null
+        budget!=null->"budget"
+        template!=null->"template"
+        effort!=null->"effort"
+        think!=null->"think"
+        else->null
+    }
+    fun reject(detail:String):Boolean {
+        if(rejected!=null)return false
+        fun mentions(name:String)=Regex("""(?i)\b($name)\b""").containsMatchIn(detail)
+        rejected=when {
+            (budget!=null&&mentions("reasoning_budget_tokens")) ||
+            (template!=null&&mentions("chat_template_kwargs|enable_thinking")) ||
+            (effort!=null&&mentions("reasoning_effort")) || (think!=null&&mentions("think"))->"reasoning"
+            temperature!=null&&mentions("temperature")->"sampling"
+            else->return false
+        }
+        return true
+    }
 }
 
 // Same policy and private, bounded statistics as holon-mind.cjs.
@@ -17,7 +37,8 @@ class Adaptive(private val dir:File) {
     companion object {
         val temperatures=linkedMapOf("control" to .15,"tools" to .30,"code" to .35,"research" to .45,
             "reflection" to .50,"chat" to .65,"creative" to .80)
-        val defaults=json("mode" to "auto","adaptive" to true,"tracking" to true,"metered" to false,"temperatures" to temperatures)
+        val defaults=json("mode" to "auto","adaptive" to true,"tracking" to true,"metered" to false,"temperatures" to temperatures,
+            "budgets" to Cognition.targets,"adapter" to "auto")
         fun classify(text:String,mode:String):String {
             val t=text.take(4000)
             fun has(words:String)=Regex("""(?i)\b($words)\b""").containsMatchIn(t)
@@ -48,14 +69,17 @@ class Adaptive(private val dir:File) {
             .joinToString("") { "%02x".format(it) }
     }
     private fun policy(s:JsonObject):JsonObject {
-        require(s["mode"].str() in listOf("auto","fast","deliberate","default"))
+        require(s["mode"].str() in listOf("auto","fast","deliberate","deep","default"))
+        val adapter=s["adapter"].str()?:"auto"
+        require(adapter in Cognition.adapters)
         val values=temperatures.keys.associateWith {
             val n=requireNotNull(s["temperatures"][it].num())
             require(n in 0.0..2.0)
             (n*100).roundToInt()/100.0
         }
         return json("mode" to s["mode"],"adaptive" to requireNotNull(s["adaptive"].bool()),
-            "tracking" to requireNotNull(s["tracking"].bool()),"metered" to (s["metered"].bool()==true),"temperatures" to values)
+            "tracking" to requireNotNull(s["tracking"].bool()),"metered" to (s["metered"].bool()==true),"temperatures" to values,
+            "budgets" to Cognition.budgets(s),"adapter" to adapter)
     }
     private fun file(cfg:MindConfig)=File(dir,"holon-mind-"+id(cfg)+".json")
     private val initial=json("version" to 1,"rev" to 0,"policy" to defaults,"rows" to emptyList<Int>(),"caps" to json())
@@ -85,77 +109,92 @@ class Adaptive(private val dir:File) {
     private fun support(cfg:MindConfig,s:JsonObject):JsonObject {
         val ok=s["rejected"].bool()!=true
         val caps=s["caps"]
-        val effort=caps["effort"].bool()==true || (host(cfg)=="api.openai.com" &&
-            Regex("""(?i)^(o3|o4-mini|gpt-5)(-|$)""").containsMatchIn(cfg.model))
-        val reasoning=when {
-            !ok -> null
-            cfg.type=="ollama" && caps["thinking"].bool()==true && !cfg.model.contains("gpt-oss",true) -> "think"
-            cfg.type=="openai" && effort -> "effort"
-            else -> null
-        }
+        val reasoning=Cognition.adapter(cfg,s)
         return json("local" to local(cfg),"metered" to (!local(cfg) || s["policy"]["metered"].bool()==true),
             "sampling" to (ok && cfg.type!="anthropic" && !restricted(cfg) && caps["sampling"].bool()!=false),
             "reasoning" to reasoning)
     }
-    @Synchronized private fun record(cfg:MindConfig,rev:Int,row:JsonObject,rejected:Boolean=false) {
+    @Synchronized private fun record(cfg:MindConfig,rev:Int,row:JsonObject,rejected:String?=null) {
         runCatching {
             var s=read(cfg)
             if(s["rev"].int()!=rev)return
-            if(rejected)s=s.with("rejected" to true)
+            if(rejected=="sampling")s=s.with("rejected" to true)
+            if(rejected=="reasoning")s=s.with("rejectedReason" to true)
+            if(s["policy"]["tracking"].bool()==true && row["missed"].bool()==true &&
+                s["rows"].arr().orEmpty().filter{it["tested"].bool()==true && it["control"]==row["control"] && it["rev"].int()==rev}
+                    .takeLast(2).count{it["missed"].bool()==true}==2)s=s.with("ignored" to true)
             if(s["policy"]["tracking"].bool()==true)s=s.with("rows" to (s["rows"].arr().orEmpty()+row).takeLast(80))
-            if(rejected || s["policy"]["tracking"].bool()==true)save(cfg,s)
+            if(rejected!=null || s["policy"]["tracking"].bool()==true)save(cfg,s)
         }
     }
-    fun tool(cfg:MindConfig,name:String,ok:Boolean,rev:Int) {
+    fun tool(cfg:MindConfig,name:String,ok:Boolean,rev:Int,category:String?=null) {
         val family=when {
             Regex("^(screen|computer|web_pilot|browser)").containsMatchIn(name)->"control"
             Regex("^(web_|search|gdrive)").containsMatchIn(name)->"web"
             Regex("^(file_|read_file|write_file|shell)").containsMatchIn(name)->"files"
             else->"other"
         }
-        record(cfg,rev,json("family" to family,"ok" to ok))
+        record(cfg,rev,json("family" to family,"category" to category,"ok" to ok))
     }
     @Synchronized fun snapshot(cfg:MindConfig)=runCatching { read(cfg) }.getOrDefault(initial)
 
     fun ask(cfg:MindConfig,key:String?,system:String,messages:List<Msg>,tools:List<ToolSpec>,sink:Sink,
-            abort:Abort,base:String?,task:String,format:JsonObject?=null,state:JsonObject=snapshot(cfg),room:Int?=null):Turn {
-        val p=state["policy"]
+            abort:Abort,base:String?,task:String,format:JsonObject?=null,state:JsonObject=snapshot(cfg),room:Int?=null,progress:Progress=Progress()):Turn {
         val cap=support(cfg,state)
-        val wanted=when(val mode=p["mode"].str()) {
-            "auto" -> if(task in listOf("code","research","reflection"))"deliberate" else "fast"
-            else -> mode
-        }
-        val control=cap["reasoning"].str()
-        val goal=if(control!=null)wanted else "default"
-        val speed=goal=="fast"
-        val options=Inference(
-            if(p["adaptive"].bool()==true && cap["sampling"].bool()==true)p["temperatures"][task].num() else null,
-            if(goal!="default" && control=="effort") (if(speed)"low" else "high") else null,
-            if(goal!="default" && control=="think") !speed else null)
+        val plan=Cognition.plan(cfg,state,cap,task,progress)
+        progress.phase(plan.stage)
+        val options=plan.options
+        val instructions=if(plan.guide.isEmpty())system else system+"\nReasoning preference. "+plan.guide
         val limit=cfg.maxTokens ?: if(cap["metered"].bool()==true)4096 else 65536
         if(room!=null && room<1)throw MindError("No room for a reply. Shorten the input or start a new conversation.",true)
-        val wire=MindConfig(cfg.type,cfg.baseUrl,cfg.model,cfg.apiVersion,cfg.context,minOf(limit,room ?: limit))
+        val available=room?.let{ if(plan.guide.isEmpty() || it<256)it else it-estimate(plan.guide)-12 }
+        val wire=MindConfig(cfg.type,cfg.baseUrl,cfg.model,cfg.apiVersion,cfg.context,minOf(limit,available ?: limit))
         val start=System.nanoTime()
         var first:Long?=null
         var hidden=0
+        var prolonged=false
+        var repeated=false
+        val repetition=Repetition()
         val measured=object:Sink {
             override fun text(piece:String){if(first==null)first=(System.nanoTime()-start)/1_000_000;sink.text(piece)}
-            override fun thinking(piece:String){hidden+=piece.length;sink.thinking(piece)}
+            override fun thinking(piece:String){
+                hidden+=piece.length
+                if(first==null&&!repeated&&repetition.accept(piece)){
+                    repeated=true
+                    progress.phase("reconsider")
+                }
+                if(first==null&&!prolonged&&!repeated && (hidden>maxOf(2048,plan.budget*8)||System.nanoTime()-start>8_000_000_000L)){
+                    prolonged=true
+                    progress.phase("deep")
+                }
+                sink.thinking(piece)
+            }
         }
-        val turn=Minds.ask(wire,key,system,messages,tools,measured,abort,base,format,options)
+        val turn=Minds.ask(wire,key,if(room!=null&&room<256)system else instructions,messages,tools,measured,abort,base,format,options)
         if(!abort.on){
             if(first==null && turn.calls.isNotEmpty())first=(System.nanoTime()-start)/1_000_000
             val thought=turn.reasoningTokens ?: ((hidden+3)/4)
             val total=maxOf(thought,turn.outTokens ?: (thought+(turn.text.length+3)/4))
+            val visible=if(turn.outTokens!=null)total-thought else
+                (turn.text.length+turn.calls.sumOf{it.name.length+it.args.compact().length}+3)/4
+            val missed=turn.reasoningTokens!=null && when(options.control){
+                "budget"->thought>plan.budget+32
+                "think"->options.think==false&&thought>32
+                "template"->options.template==false&&thought>32
+                "effort"->options.effort=="none"&&thought>32
+                else->false
+            }
+            progress.repeated=repeated
+            if(prolonged)progress.stalled=true
             record(cfg,state["rev"].int()!!,json("task" to task,"first" to first,"speed" to turn.tokS?.takeIf { it.isFinite() },
-                "thought" to thought,"total" to total,"estimated" to (turn.reasoningTokens==null),
-                "cut" to (turn.stop=="length"),"temperature" to options.temperature.takeUnless { options.rejected },
-                "reasoning" to (if(options.rejected)"default" else goal)),options.rejected)
+                "thought" to thought,"total" to (thought+visible),"visible" to visible,"estimated" to (turn.reasoningTokens==null||turn.outTokens==null),
+                "stage" to plan.stage,"category" to plan.category,"budget" to plan.budget,"control" to (options.control?:"guide"),
+                "repeated" to repeated,"rev" to state["rev"],"tested" to (turn.reasoningTokens!=null),"missed" to missed,"cut" to (turn.stop=="length"),
+                "temperature" to options.temperature?.takeUnless{options.rejected=="sampling"},"reasoning" to plan.reasoning),options.rejected)
         }
         return turn
     }
-    private fun review(s:JsonObject,cap:JsonObject):JsonObject {
-        val rows=s["rows"].arr().orEmpty()
+    private fun summarize(rows:List<kotlinx.serialization.json.JsonElement>):JsonObject {
         val requests=rows.filter { it["task"]!=null }
         val tools=rows.filter { it["family"]!=null }
         fun avg(key:String)=requests.mapNotNull { it[key].num() }.takeIf { it.isNotEmpty() }?.average()?.roundToInt()
@@ -163,9 +202,20 @@ class Adaptive(private val dir:File) {
         val thinking=if(total>0)(requests.sumOf { it["thought"].long() ?: 0L }*100.0/total).roundToInt() else null
         val cut=requests.count { it["cut"].bool()==true }
         val first=avg("first")
-        val stats=json("requests" to requests.size,"first" to first,"speed" to avg("speed"),"calls" to tools.size,
+        return json("thought" to requests.sumOf{it["thought"].long()?:0L},"visible" to requests.sumOf{it["visible"].long()?:0L},
+            "repeats" to requests.count{it["repeated"].bool()==true},"unknownVisible" to requests.any{it["visible"]==null},"corrections" to requests.count{it["stage"].str()=="reconsider"},
+            "requests" to requests.size,"first" to first,"speed" to avg("speed"),"calls" to tools.size,
             "succeeded" to tools.count { it["ok"].bool()==true },"thinking" to thinking,
             "estimated" to requests.any { it["estimated"].bool()==true },"truncated" to cut,"last" to requests.lastOrNull())
+    }
+    private fun review(s:JsonObject,cap:JsonObject):JsonObject {
+        val rows=s["rows"].arr().orEmpty()
+        val tools=rows.filter{it["family"]!=null}
+        val groups=Cognition.targets.keys.mapNotNull { category->
+            val summary=summarize(rows.filter{(it["category"].str()?:it["task"].str())==category})
+            if(summary["requests"].int()==0)null else summary.with("category" to category)
+        }
+        val stats=summarize(rows).with("groups" to groups)
         val issues=mutableListOf<String>()
         var proposal:JsonObject?=null
         val p=s["policy"]
@@ -179,19 +229,30 @@ class Adaptive(private val dir:File) {
             if(proposal==null && p["adaptive"].bool()==true && cap["sampling"].bool()==true && v>.05)
                 proposal=json("task" to task,"value" to maxOf(.05,((v-.10)*100).roundToInt()/100.0))
         }
-        if(requests.size>=5 && (thinking ?: 0)>=40){
-            issues.add("Mind · Reasoning used at least 40% of measured output. Review reasoning in Mind.")
-            if(proposal==null && cap["reasoning"].str()!=null && p["mode"].str()=="auto")proposal=json("mode" to "fast")
+        for(g in groups){
+            val k=g["category"].str()!!
+            val target=p["budgets"][k].int()?:Cognition.targets.getValue(k)
+            val n=g["requests"].int()!!
+            if(n<5||target<=0||g["truncated"].int()!=0||g["repeats"].int()!=0||g["corrections"].int()!=0||g["calls"]!=g["succeeded"])continue
+            val costly=rows.count{ r-> val thought=r["thought"].long()?:0L
+                (r["category"].str()?:r["task"].str())==k && (r["first"].long()?:0L)>=1500 &&
+                    thought>=maxOf(256,target)&&thought*2>=(r["total"].long()?:0L) }
+            if(costly*5>=n*3){
+                issues.add("Mind · Repeated slow responses with high reasoning use for $k. Review this task in Mind.")
+                if(proposal==null&&p["mode"].str()=="auto")proposal=json("category" to k,"budget" to target/2)
+                break
+            }
         }
-        if(cut>=2)issues.add("Mind · Multiple replies hit their output limit. Check context and answer limits.")
-        if(requests.size>=5 && (first ?: 0)>=8000)issues.add("Mind · Slow first response. Check model load, context size and network.")
+        if(stats["repeats"].int()!!>=2)issues.add("Mind · Repeated planning detected on multiple requests. Check the model and tool results.")
+        if(stats["truncated"].int()!!>=2)issues.add("Mind · Multiple replies hit their output limit. Check context and answer limits.")
+        if(stats["requests"].int()!!>=5 && (stats["first"].int()?:0)>=8000)issues.add("Mind · Slow first response. Check model load, context size and network.")
         return json("stats" to stats,"issues" to issues,"proposal" to proposal.takeIf { s["trial"]==null })
     }
     fun summary(cfg:MindConfig):String {
         val s=snapshot(cfg)
         val cap=support(cfg,s)
         val sampling=if(cap["sampling"].bool()==true && s["policy"]["adaptive"].bool()==true)"adaptive" else "model default"
-        val mode=if(cap["reasoning"].str()==null)"model default (control unconfirmed)" else s["policy"]["mode"].str()
+        val mode=s["policy"]["mode"].str()+if(cap["reasoning"].str()==null)" (guidance only)" else ""
         return "Home > Mind · sampling $sampling · reasoning $mode. Heartbeat can suggest a reversible trial for the person to review."
     }
     @Synchronized fun issues(cfg:MindConfig):List<String> = runCatching {
@@ -206,26 +267,32 @@ class Adaptive(private val dir:File) {
             require(msg["id"].str()==id(cfg) && msg["rev"].int()==rev)
             val trial=s["trial"].obj()
             when(op){
-                "save" -> {require(trial==null); s=s.with("policy" to policy(msg["policy"].obj()!!),"rows" to emptyList<Int>())}
+                "save" -> {
+                    require(trial==null)
+                    val next=policy(msg["policy"].obj()!!)
+                    if(next["adapter"]!=s["policy"]["adapter"])s=s.with("rejectedReason" to Skip,"ignored" to Skip)
+                    s=s.with("policy" to next,"rows" to emptyList<Int>())
+                }
                 "clear" -> {
                     s=s.with("rows" to emptyList<Int>())
-                    if(trial!=null)s=s.with("trial" to trial.with("baseline" to review(initial,support(cfg,s))["stats"]))
+                    if(trial!=null)s=s.with("trial" to trial.with("baseline" to review(initial,support(cfg,initial))["stats"]))
                 }
                 "apply" -> {
                     val result=review(s,support(cfg,s))
                     val prop=requireNotNull(result["proposal"].obj())
                     require(prop==msg["proposal"])
                     val p=s["policy"].obj()!!
-                    val next=if(prop["mode"]!=null)p.with("mode" to prop["mode"]) else
+                    val next=if(prop["category"]!=null)p.with("budgets" to p["budgets"].obj()!!.with(prop["category"].str()!! to prop["budget"]))
+                        else if(prop["mode"]!=null)p.with("mode" to prop["mode"]) else
                         p.with("temperatures" to p["temperatures"].obj()!!.with(prop["task"].str()!! to prop["value"]))
-                    s=s.with("trial" to json("before" to p,"baseline" to result["stats"]),"policy" to policy(next),"rows" to emptyList<Int>())
+                    s=s.with("trial" to json("before" to p,"baseline" to result["stats"],"category" to (prop["category"]?:prop["task"])),"policy" to policy(next),"rows" to emptyList<Int>())
                 }
                 "keep","restore" -> {
                     require(trial!=null)
                     if(op=="restore")s=s.with("policy" to policy(trial["before"].obj()!!),"rows" to emptyList<Int>())
                     s=s.with("trial" to Skip)
                 }
-                "retry" -> s=s.with("rejected" to Skip)
+                "retry" -> s=s.with("rejected" to Skip,"rejectedReason" to Skip,"ignored" to Skip)
                 else -> error("Unknown Mind operation")
             }
             s=s.with("rev" to rev+1)
@@ -235,6 +302,7 @@ class Adaptive(private val dir:File) {
         return review(s,cap).with("id" to id(cfg),"rev" to s["rev"],"policy" to s["policy"],
             "model" to cfg.model,"type" to cfg.type,"trial" to s["trial"],"support" to cap,
             "context" to json("tokens" to status.context,"source" to status.contextFrom),"limit" to cfg.maxTokens,
-            "caps" to s["caps"],"checked" to s["checked"],"rejected" to s["rejected"])
+            "caps" to s["caps"],"checked" to s["checked"],"rejected" to s["rejected"],
+            "rejectedReason" to s["rejectedReason"],"ignored" to s["ignored"])
     }
 }

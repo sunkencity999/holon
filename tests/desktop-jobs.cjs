@@ -110,6 +110,18 @@ test('no clock ends a turn: only its end, Stop or its window going away', async 
     assert.equal(d.events.find(e => e.type === 'holon_receipt' && e.state !== 'running').state,'revoked');
   }
 });
+test('steering from a routine task to research reclassifies the job and clears its stall', async () => {
+  let job;
+  const c=connect({routeAndRespond:async ({signal})=>{job=signal.holon;}});
+  c.dispatch({type:'holon_start',mode:'pre',id:id(),content:'Hello!'});
+  await tick();
+  assert.equal(job.greeting,true);
+  job.stalled=true;
+  job.steer('Compare the evidence');
+  assert.equal(job.greeting,false);
+  assert.equal(job.stalled,false);
+  assert.equal(job.task,'research');
+});
 test('approval is single-use and pending steps are denied on disconnect', async () => {
   const results = [], job = id();
   const c = connect({routeAndRespond:async ({onConfirmRequest,signal}) => {

@@ -29,7 +29,7 @@ Use **Home → More → Review changes** for eligible file edits and **Spaces** 
 
 ## Put it on a device
 
-Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.14.0/holon-deck-1.14.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.14.0/holon-deck-1.14.0-lite.apk) for other processors. The [Android 1.14.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.14.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
+Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.15.0/holon-deck-1.15.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.15.0/holon-deck-1.15.0-lite.apk) for other processors. The [Android 1.15.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.15.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
 
 To install the download or a build of your own, choose either method below.
 

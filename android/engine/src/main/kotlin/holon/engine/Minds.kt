@@ -191,8 +191,10 @@ object Minds {
             "response_format" to (responseFormat ?: Skip),
             "tools" to (if (tools.isEmpty()) Skip else openaiTools(tools)),
             (if (cfg.type=="azure" || Adaptive.restricted(cfg)) "max_completion_tokens" else "max_tokens") to (cfg.maxTokens ?: Skip),
-            "temperature" to (inference.temperature?.takeIf { inference.active } ?: Skip),
-            "reasoning_effort" to (inference.effort?.takeIf { inference.active } ?: Skip),
+            "temperature" to (inference.temperature?.takeUnless { inference.rejected=="sampling" } ?: Skip),
+            "reasoning_effort" to (inference.effort?.takeIf { inference.control=="effort" } ?: Skip),
+            "reasoning_budget_tokens" to (inference.budget?.takeIf { inference.control=="budget" && it in 0..65536 && Adaptive.local(cfg) } ?: Skip),
+            "chat_template_kwargs" to (inference.template?.takeIf {inference.control!=null&&Adaptive.local(cfg)}?.let{json("enable_thinking" to it)} ?: Skip),
         )
         val text = StringBuilder()
         val split = ThinkSplit(sink, text)
@@ -231,8 +233,7 @@ object Minds {
             if (!abort.on && first==0L && building.isEmpty() && e.status in listOf(400,422)) {
                 val detail=e.message.orEmpty()
                 if (usage && "stream_options" in detail) return openai(cfg,key,system,messages,tools,sink,abort,baseOverride,false,responseFormat,inference)
-                if (inference.active && Regex("""(?i)\b(temperature|reasoning_effort)\b""").containsMatchIn(detail)) {
-                    inference.rejected=true
+                if (inference.reject(detail)) {
                     return openai(cfg,key,system,messages,tools,sink,abort,baseOverride,usage,responseFormat,inference)
                 }
             }
@@ -273,9 +274,9 @@ object Minds {
         val options = LinkedHashMap<String, Any?>()
         cfg.context?.let { options["num_ctx"] = it }
         cfg.maxTokens?.let { options["num_predict"] = it }
-        if(inference.active) inference.temperature?.let { options["temperature"]=it }
+        if(inference.rejected!="sampling") inference.temperature?.let { options["temperature"]=it }
         val body = json("model" to cfg.model, "messages" to sent, "stream" to true,
-            "think" to (if (direct) false else inference.think?.takeIf { inference.active } ?: Skip),
+            "think" to (if (direct&&inference.rejected!="reasoning") false else inference.think?.takeIf { inference.control=="think" } ?: Skip),
             "tools" to (if (tools.isEmpty()) Skip else openaiTools(tools)), "options" to (if (options.isEmpty()) Skip else options))
         val text = StringBuilder()
         val split = ThinkSplit(sink, text)
@@ -301,8 +302,7 @@ object Minds {
             }
             true
         } } catch (e:HttpError) {
-            if(!abort.on && inference.active && e.status in listOf(400,422) && Regex("""(?i)\b(think|temperature)\b""").containsMatchIn(e.message.orEmpty())){
-                inference.rejected=true
+            if(!abort.on && text.isEmpty()&&calls.isEmpty() && e.status in listOf(400,422) && inference.reject(e.message.orEmpty())){
                 return ollama(cfg,key,system,messages,tools,sink,abort,false,inference)
             }
             throw e

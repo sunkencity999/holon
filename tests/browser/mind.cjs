@@ -45,11 +45,24 @@ module.exports=async function(browser,base,mobile){
     assert(await fits(),'Mind must fit the visible deck');
     if(process.env.HOLON_PANEL_CAPTURE)await p.screenshot({path:process.env.HOLON_PANEL_CAPTURE});
     assert.equal(await p.$$eval('.mind-values input',items=>items.length),7);
+    assert.deepEqual(await p.$$eval('#mindMode option',items=>items.map(i=>i.textContent)),
+      ['Adaptive','Reflex','Deliberate','Deep','Model native']);
+    await p.select('#mindMode','default');
+    assert(await p.$eval('#mindAdapter',el=>el.closest('details').hidden));
+    await p.select('#mindMode','deliberate');
+    await p.$eval('#mindAdapter',el=>{el.closest('details').open=true;});
+    await p.select('#mindAdapter','guide');
+    assert.equal(await p.$$eval('.mind-targets input',items=>items.length),9);
+    assert(await fits(),'Expanded targets should remain within the pane');
+    await p.$eval('.mind-targets input',el=>el.value='24');
     await p.$eval('.mind-values input',el=>el.value='0');
     await click('Save settings');
     await p.waitForFunction(()=>document.querySelector('#studio').textContent.includes('Saved for this model'));
     await click('Refresh');
     await p.waitForFunction(()=>document.querySelector('.mind-values input').value==='0.00');
+    assert.deepEqual(await p.evaluate(()=>[document.querySelector('#mindMode').value,
+      document.querySelector('#mindAdapter').value,document.querySelector('.mind-targets input').value]),
+      ['deliberate','guide','24']);
     await click('Heartbeat');
     await p.waitForFunction(()=>document.querySelector('#studio h2').textContent==='Heartbeat');
     assert.deepEqual(errors,[]);

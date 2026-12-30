@@ -33,6 +33,10 @@ module.exports=async function motion(p,theme){
     const moving=await moves(ready);
     show('thinking');
     const thinking=await moves(pattern());
+    const cognition=['reflex','focus','plan','deep','reconsider','verify','reflect'].map(stage=>{
+      tell('paint',Object.assign({},state,{presence:'thinking',cognition:stage}));
+      return [pattern(),$('yk-en').textContent];
+    });
     const cues=[];
     for(const phase of ['thinking','acting','asking','speaking','hearing']){
       show(phase);
@@ -44,9 +48,11 @@ module.exports=async function motion(p,theme){
     show('offline');
     const reset=fill.style.width;
     show(state.presence);
-    return {ready,moving,thinking,cues,input,reset,stationary:rect()===before};
+    return {ready,moving,thinking,cognition,cues,input,reset,stationary:rect()===before};
   });
   assert(result.moving && result.thinking && result.stationary,theme+' dial '+JSON.stringify(result));
+  assert.equal(new Set(result.cognition.map(x=>x[0])).size,7,theme+' reasoning cues');
+  assert.deepEqual(result.cognition.map(x=>x[1]),['reflex','focused','planning','deep thought','rechecking','verifying','reflecting']);
   assert.deepEqual(result.cues,['scanning','scanning','awaiting','sending','receiving'],theme+' header');
   assert.deepEqual([result.input,result.reset],['60%','0%'],theme+' live level reset');
   await p.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);

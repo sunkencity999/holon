@@ -257,6 +257,7 @@ function presence() {
 function paint() {
   const p = presence();
   document.body.dataset.presence = p;
+  document.body.dataset.cognition = S.busy ? S.cognition||"" : "";
   $("state").textContent = p;
   $("mind").textContent = S.mind ? "· " + S.mind : "";
   go.textContent = !HOLON.desktop && S.busy && !box.value.trim() ? "stop" : "send";
@@ -276,7 +277,7 @@ function paint() {
 //                   that, and if not, the key that does (see holon.full)
 const tell = (name, detail) => document.dispatchEvent(new CustomEvent("holon:" + name, { detail }));
 window.holon = {
-  state: () => ({ presence: presence(), link: S.link, busy: S.busy, activity: S.activity, mind: S.mind,
+  state: () => ({ presence: presence(), cognition: S.busy ? S.cognition : "", link: S.link, busy: S.busy, activity: S.activity, mind: S.mind,
                   tier: S.tier, self: S.self, voiceLoop: S.voiceLoop, talk: S.voiceLoop === "hearing" ? "recording" : V.state, held: V.held, ears: V.ears, settings: V.set, grabbing: !!V.grab,
                   system: SYSTEM, touch: TOUCH, session: talkingIn }),
   identity: null,
@@ -573,6 +574,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && cam
 window.addEventListener("pagehide", () => { if (cameraReview) cameraReview.finish(); });
 
 function endTurn() {
+  S.cognition = "";
   presentationCalls.clear();
   if (cameraReview) cameraReview.finish("",false);
   settle();
@@ -631,6 +633,11 @@ function onEvent(m) {
   if ((HOLON.desktop || MOBILE) && m.job && m.job !== S.job) return;
   const prior = S.activity;
   switch (m.type) {
+    case "holon_cognition":
+      if(S.busy&&["reflex","focus","plan","deep","reconsider","verify","reflect"].includes(m.stage)){
+        S.cognition=m.stage; S.activity="thinking";
+      }
+      break;
     case "holon_web_card": if(window.holon.webCard)window.holon.webCard(m); break;
     case "holon_camera": reviewCamera(m); break;
     case "holon_camera_closed": if (cameraReview && cameraReview.id === m.id) cameraReview.finish("",false); break;
@@ -642,7 +649,7 @@ function onEvent(m) {
       if (S.busy && !S.tier) S.tier = m.tier || "";
       break;
     case "tool_call": {
-      settle(); S.activity = "acting";
+      settle(); S.activity = "acting"; S.cognition="act";
       const stepMark = Number.isInteger(m.step) && Number.isInteger(m.limit) && m.step > 0 && m.step <= m.limit
         ? STEP_MARK + " " + m.step + "/" + m.limit : STEP_MARK;
       if (m.name === "present_media" && m.id) {

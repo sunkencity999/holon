@@ -71,11 +71,14 @@ class AdaptiveTest {
                 assertEquals(52000,request["max_tokens"].int())
                 val review=a.handle(cfg,status,json("op" to "get"))
                 assertEquals(60,review["stats"]["thinking"].int())
-                assertEquals("fast",review["proposal"]["mode"].str())
-                val applied=a.handle(cfg,status,review.with("op" to "apply"))
+                // A high ratio on six reasoning tokens is no evidence of waste.
+                assertNull(review["proposal"].obj())
+                assertEquals(30,review["stats"]["thought"].int())
+                assertEquals(20,review["stats"]["visible"].int())
+                val quick=a.handle(cfg,status,review.with("op" to "save","policy" to Adaptive.defaults.with("mode" to "fast")))
                 ask("research")
                 assertEquals("low",fake.posts(endpoint).last().json!!["reasoning_effort"].str())
-                val restored=a.handle(cfg,status,applied.with("op" to "restore"))
+                val restored=a.handle(cfg,status,quick.with("op" to "save","policy" to Adaptive.defaults))
                 assertEquals("auto",restored["policy"]["mode"].str())
                 repeat(3){a.tool(cfg,"screen",false,2)}
                 val next=a.handle(cfg,status,json("op" to "get"))
@@ -104,6 +107,106 @@ class AdaptiveTest {
                 assertEquals(format,it.json!!["response_format"])
             }
             assertEquals(true,a.snapshot(cfg)["rejected"].bool())
+        }}
+    }
+    @Test fun existingPolicyAndSlowCategoryTrialAreReversible() {
+        DeskFor("cognition-migration").use { d ->
+            val a=Adaptive(d.platform.dataDir)
+            val cfg=MindConfig("openai","http://host.docker.internal/v1","sample")
+            val status=MindStatus(true,true,listOf("sample"),32000,"server")
+            val legacy=Adaptive.defaults.with("budgets" to Skip,"adapter" to Skip,"metered" to true)
+            val file=File(d.platform.dataDir,"holon-mind-"+Adaptive.id(cfg)+".json")
+            val slow=json("task" to "chat","first" to 1900,"thought" to 640,"total" to 700,"visible" to 60)
+            val old=json("version" to 1,"rev" to 12,"policy" to legacy,"rows" to List(5){slow},"caps" to json()).compact()
+            Files.writeText(file,old)
+            val panel=a.handle(cfg,status,json("op" to "get"))
+            assertEquals(old,file.readText())
+            assertEquals("chat",panel["proposal"]["category"].str())
+            val trial=a.handle(cfg,status,panel.with("op" to "apply"))
+            assertEquals(48,trial["policy"]["budgets"]["chat"].int())
+            assertEquals(2048,trial["policy"]["budgets"]["code"].int())
+            assertEquals(5,trial["trial"]["baseline"]["requests"].int())
+            val restored=a.handle(cfg,status,trial.with("op" to "restore"))
+            assertEquals(panel["policy"],restored["policy"])
+            assertEquals(true,restored["policy"]["metered"].bool())
+        }
+    }
+
+    @Test fun repeatedPlanningIsTransient(){
+        val passage="Consider the next likely alternative while checking the same evidence. "
+        val one=Repetition()
+        assertFalse(one.accept(passage))
+        assertFalse(one.accept(passage))
+        assertTrue(one.accept(passage))
+        assertFalse(Repetition().accept(passage))
+    }
+
+    @Test fun automaticProgressAndLearningDoNotReplayActions() {
+        val cfg=MindConfig("openai","https://private.ts.net/v1","x")
+        val status=json("caps" to json(),"policy" to Adaptive.defaults)
+        val p=Progress("Use learned skill · weather")
+        fun plan(mode:String="auto")=Cognition.plan(cfg,status.with("policy" to Adaptive.defaults.with("mode" to mode)),
+            json("sampling" to true),"control",p)
+        assertTrue(plan().guide.contains("reviewed procedure"))
+        assertEquals(128,plan().budget)
+        val call=ToolCall("id","screen",json("action" to "see"))
+        p.result(call,"one",false)
+        assertEquals("verify",plan().stage)
+        p.result(call,"one",false)
+        assertEquals("reconsider",plan().stage)
+        assertTrue(plan().budget>=1024)
+        p.result(call,"two",false)
+        assertFalse(p.blocked(call))
+        repeat(2){p.result(call,"two",false)}
+        assertTrue(p.blocked(call))
+        val tap=ToolCall("next","screen",json("action" to "tap","x" to 6))
+        repeat(2){p.result(tap,"failed",true)}
+        assertTrue(p.blocked(tap))
+        assertFalse(Progress().blocked(tap))
+        assertTrue(plan("default").guide.isEmpty())
+        assertEquals(-1,plan("deep").budget)
+        val retry=Progress().apply{failed=true}
+        assertEquals(-1,Cognition.plan(cfg,status,json(),"research",retry).budget)
+    }
+
+    @Test fun noAdvertisedControlUsesGuidanceAndRejectedBudgetKeepsSampling() {
+        DeskFor("cognition-reject").use { d -> FakeServer().use { fake ->
+            val a=Adaptive(d.platform.dataDir)
+            val cfg=MindConfig("openai",fake.url+"/v1","test-model",maxTokens=52000)
+            val url="/v1/chat/completions"
+            val status=MindStatus(true,true,listOf(cfg.model),65536,"server")
+            fun ask()=a.ask(cfg,null,"base",listOf(Msg("user","hello")), emptyList(),sink,Abort(),null,"chat",progress=Progress("hello"))
+            fake.say(url,Answer(Openai.words("ok")))
+            ask()
+            val first=fake.posts(url).first().json!!
+            assertTrue(first["messages"].arr()!!.first()["content"].str()!!.contains("32 internal"))
+            assertNull(first["reasoning_budget_tokens"])
+            val view=a.handle(cfg,status,json("op" to "get"))
+            a.handle(cfg,status,view.with("op" to "save","policy" to Adaptive.defaults.with("adapter" to "budget")))
+            fake.say(url,Answer(listOf("""{"error":{"message":"Unsupported reasoning_budget_tokens"}}"""),400),Answer(Openai.words("ok")))
+            repeat(2){ask()}
+            val posted=fake.posts(url).map {it.json!!}
+            assertEquals(4,posted.size)
+            assertEquals(32,posted[1]["reasoning_budget_tokens"].int())
+            posted.drop(2).forEach{ assertNull(it["reasoning_budget_tokens"]);assertEquals(.65,it["temperature"].num());assertEquals(52000,it["max_tokens"].int()) }
+            assertEquals(true,a.snapshot(cfg)["rejectedReason"].bool())
+        }}
+    }
+    @Test fun lmStudioOptionsSurviveDiscoveryAndIgnoredLimitsPause() {
+        DeskFor("cognition-options").use { d -> FakeServer().use { fake ->
+            val a=Adaptive(d.platform.dataDir)
+            val cfg=MindConfig("openai",fake.url+"/v1","sample")
+            fake.always("/v1/models","""{"data":[{"id":"sample","supported_parameters":["temperature","reasoning_budget_tokens"]}]}""")
+            fake.always("/api/v1/models","""{"models":[{"key":"sample","capabilities":{"reasoning":{"allowed_options":["off","low","high"]}}}]}""")
+            val status=a.remember(cfg,Probe.look(cfg,null))
+            assertEquals(true,status.capabilities?.get("effort").bool())
+            assertEquals(3,status.capabilities?.get("levels").arr()?.size)
+            val url="/v1/chat/completions"
+            fake.say(url,Answer(listOf("""data: {"choices":[{"delta":{"content":"hi"}}],"usage":{"completion_tokens":201,"completion_tokens_details":{"reasoning_tokens":200}}}""","data: [DONE]")))
+            repeat(4){a.ask(cfg,null,"base",listOf(Msg("user","hello")),emptyList(),sink,Abort(),null,"chat")}
+            assertEquals(96,fake.posts(url)[0].json!!["reasoning_budget_tokens"].int())
+            assertNull(fake.posts(url)[3].json!!["reasoning_budget_tokens"])
+            assertEquals(true,a.snapshot(cfg)["ignored"].bool())
         }}
     }
 }

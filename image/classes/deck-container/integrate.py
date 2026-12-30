@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 # one per system; each machine runs the one that is its own.
 ADDED = ("holon-drive.cjs", "holon-jobs.cjs", "holon-studio.cjs", "holon-heartbeat.cjs", "holon-reflection.cjs", "holon-checkpoints.cjs", "holon-senses.cjs", "holon-self.cjs", "holon-gate.cjs", "holon-presence.cjs",
          "holon-presence.ps1", "holon-presence.jxa", "holon-presence.py",
-         "holon-body.cjs", "holon-mind.cjs", "holon-smart.cjs", "holon-models.json", "holon-public.cjs", "holon-curiosity.cjs", "holon-curiosity.json")
+         "holon-body.cjs", "holon-mind.cjs", "holon-cognition.cjs", "holon-smart.cjs", "holon-models.json", "holon-public.cjs", "holon-curiosity.cjs", "holon-curiosity.json")
 
 # Snapshot only these source files. Never enumerate a checkout, installed
 # state, a user's home, generated configuration, or the app's working directory.
@@ -179,20 +179,24 @@ const deck = require('../holon-self.cjs');"""),
     if (photo) messages.push(photo);
     const sharedPage = signal?.holon?.page?.frame();
     if (sharedPage) messages.push(sharedPage);
-    const lastAllowedTurn = turn === turnLimit - 1;
+    const stalled = !!signal?.holon?.finishOnly;
+    const lastAllowedTurn = stalled || turn === turnLimit - 1;
+    if (stalled) messages.push({role:'system',content:'Repeated attempts stopped. Give an answer with verified results and any remaining blocker. No more actions.'});
     if (turn > 0 && !lastAllowedTurn && turnLimit - turn <= 6) {
       messages.push({role:'system', content:'Up to ' + (turnLimit - turn - 1) +
         ' tool rounds left. Check the requested outcome. Finish early when verified. Avoid repeating failed actions or uncertain submissions.'});
     }"""),
         # Models can still emit native calls or text tags when offered no
         # tools. Never dispatch those, or store an unmatched tool request.
+        ("if (lastAllowedTurn) {\n      messages.push", "if (lastAllowedTurn && !stalled) {\n      messages.push"),
         ("if (!hasNative && result.response) {", "if (!lastAllowedTurn && !hasNative && result.response) {"),
         ("    // Save assistant message\n    if (result.response || result.toolCalls)", """    if (lastAllowedTurn) {
       result.toolCalls = null;
       if (hasTag) result.response = stripToolCallText(result.response);
       if (hasNative || hasTag || !result.response?.trim()) {
         const note = (result.response?.trim() ? '\\n\\n' : '') +
-          'Step limit reached. No further actions ran. Check the last result before continuing.';
+          (stalled ? 'Repeated attempts stopped. Check the last result before continuing.' :
+          'Step limit reached. No further actions ran. Check the last result before continuing.');
         result.response = (result.response || '') + note;
         send({type:'token', content:note});
       }
@@ -208,7 +212,7 @@ const deck = require('../holon-self.cjs');"""),
     case 'camera': return opts?.signal?.holon?.camera?.request() ?? 'Error: no Holon camera review window';
     case 'system_info': return systemTool.systemInfo();"""),
         ("const steers = pendingSteers.get(sessionId);", "const steers = signal?.holon?.steers || pendingSteers.get(sessionId);"),
-        ("const joined = steers.join('\\n');", "const joined = steers.splice(0).join('\\n');"),
+        ("const joined = steers.join('\\n');", "const joined = steers.splice(0).join('\\n'); signal?.holon?.steer?.(joined);"),
         ("const canParallelize = resolvedCalls.length", "const canParallelize = signal?.holon?.mode !== 'step' && resolvedCalls.length"),
         # A single inspection often makes many calls. Release each completed
         # tool's cancellation listener while preserving Stop for pending work.
@@ -229,6 +233,11 @@ const deck = require('../holon-self.cjs');"""),
         ("async function executeTool(name, args, cwd, opts) {", """async function executeTool(name, args, cwd, opts) {
   if (opts?.signal?.aborted || opts?.signal?.holon?.mode === 'guide') throw Error('Revoked');"""),
         ("      // Run pre_tool hooks (can block)", """      if (signal?.aborted || signal?.holon?.mode === 'guide') return null;
+      if (signal?.holon?.before?.(toolName,toolArgs,toolId)) {
+        const output = 'Paused a repeated failure or unchanged observation. Choose a different check or report the blocker. Do not repeat an uncertain action.';
+        send({type:'tool_result',id:toolId,name:toolName,output,status:'blocked',failed:true});
+        return {name:toolName,output};
+      }
       // Run pre_tool hooks (can block)"""),
         ("type: 'browser_screenshot', id: toolId,", "type: 'browser_screenshot', forModel: !!parsed.screenshot, id: toolId,"),
         ("images: pendingScreenshots,", """images: pendingScreenshots,
@@ -355,6 +364,9 @@ def integrate(web):
     if not inference.is_file() or inference.resolve() != inference:
         return False
     changed = {}
+    if "function reasoningOptions(" not in inference.read_text(encoding="utf-8"):
+        print("PRE lacks reasoning controls. Update PRE or use the pinned revision.", file=sys.stderr)
+        return False
     for name, edits in EDITS.items():
         path = web / name
         if not path.is_file() or path.is_symlink() or web.resolve() not in path.resolve().parents:

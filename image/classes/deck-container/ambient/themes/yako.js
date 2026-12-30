@@ -300,7 +300,8 @@
     const st = K.st, p = st.presence, id = K.id || {};
     document.body.style.setProperty("--yk-p", HUE[p] || HUE.offline);
     paintWord(false);
-    const label = (HOLON.desktop || HOLON.android) && p === "listening"
+    const cognitive={reflex:"reflex",focus:"focused",plan:"planning",deep:"deep thought",reconsider:"rechecking",verify:"verifying",reflect:"reflecting"};
+    const label = p==="thinking" && cognitive[st.cognition] ? cognitive[st.cognition] : (HOLON.desktop || HOLON.android) && p === "listening"
       ? (HOLON.android && document.body.hasAttribute("data-unwired") ? "set up" : fallback ? "mic closed" : "ready · mic closed") : p;
     if (label !== caption) { caption = label; fitCaption(); }
     for (const name in lamps) lamps[name].classList.toggle("on", name === p);
@@ -464,7 +465,7 @@
   const SPIN = { offline: [0, 0, 0], listening: [0.1, -0.16, 0.05], hearing: [0.22, -0.3, 0.1], thinking: [1.3, -2.1, 0.7],
                  speaking: [0.45, -0.6, 0.2], acting: [0, -0.9, 0.3], asking: [0, 0, 0] };
 
-  let dialState = "", timer = 0, frame = 0, changedAt = -Infinity;
+  let dialState = "", dialPhase="", timer = 0, frame = 0, changedAt = -Infinity;
   function animate(p) {
     return !still.matches && p !== "offline";
   }
@@ -667,7 +668,9 @@
     const t = now / 1000, dt = then ? Math.min(0.1, t - then) : 0; then = t;
     const p = K.st.presence, hue = HUE[p] || HUE.offline, moving = animate(p);
     const spin = moving ? SPIN[p] || SPIN.offline : SPIN.offline;
-    rotA += dt * spin[0];
+    const stage=p==="thinking"?K.st.cognition:"";
+    const direction=stage==="reconsider"?-1:1;
+    rotA += dt * spin[0]*direction;
     rotB += dt * spin[1]; rotC += dt * spin[2];
     g2.setTransform(dpr, 0, 0, dpr, 0, 0);
     g2.clearRect(0, 0, W, H);
@@ -682,6 +685,31 @@
       g2.fillStyle = sweep; g2.fill();
     }
 
+    // Reasoning cues share the existing frame clock and respect still mode.
+    if(stage){
+      const a=moving?rotA:0;
+      const pulse=moving? .5+.5*Math.sin(a*2.6):.6;
+      g2.save();
+      g2.translate(cx,cy);
+      const tracks=stage==="deep"?4:stage==="plan"?3:stage==="reflect"?2:1;
+      for(let i=0;i<tracks;i++){
+        const path=a*(i%2?-1:1)+i*turn/tracks;
+        const r=R*(stage==="reflect"? .55+.03*pulse+i*.045:stage==="reflex"? .56+.11*pulse:.565+i*.045);
+        g2.beginPath();
+        g2.arc(0,0,r,path,path+(stage==="focus"||stage==="reflect"?turn:stage==="verify"? .36:2.1));
+        g2.strokeStyle=rgba(hue,stage==="reflect"? .3+pulse*.45:.78);
+        g2.lineWidth=Math.max(1,R*(stage==="reflex"? .019:.007));g2.stroke();
+        g2.beginPath();
+        g2.arc(r*Math.cos(path),r*Math.sin(path),Math.max(2,R*.014),0,turn);
+        g2.fillStyle=hue;g2.fill();
+      }
+      if(stage==="verify"){
+        g2.rotate(a*1.8);
+        g2.fillStyle=rgba(hue,.12);g2.fillRect(R*.54,-R*.016,R*.34,R*.032);
+        g2.fillStyle=hue;g2.fillRect(R*.54,0,R*.34,Math.max(1,R*.005));
+      }
+      g2.restore();
+    }
     // What the mind is saying, as rings going outward.
     K.ripples = K.ripples.filter((born) => now - born < 1100);
     if (moving) {
@@ -711,6 +739,12 @@
         stroke(R * .8, a, a + turn / 36, R * .07, rgba(i % 2 ? HUE.thinking : hue, lit));
       }
     } else if (p === "acting") {
+      // Direction of the current step travels outward to the device rim.
+      const progress=moving?(t*1.55)%1:.65;
+      for(let i=0;i<3;i++){
+        const angle=rotA+i*turn/3;
+        stroke(R*(.59+.35*progress),angle,angle+.13,Math.max(2,R*.025),rgba(hue,1-.65*progress));
+      }
       const head = moving ? Math.floor(t * 7) % 12 : 0;
       for (let i = 0; i < 12; i++) {
         const a = (i * Math.PI) / 6 - Math.PI / 2, behind = (head - i + 12) % 12;
@@ -826,7 +860,8 @@
   }
   function syncDial(force) {
     const p = K.st.presence;
-    if (!force && dialState === p) return;
+    if (!force && dialState === p && dialPhase===K.st.cognition) return;
+    dialPhase=K.st.cognition;
     clearTimeout(timer); cancelAnimationFrame(frame);
     const now = performance.now();
     changedAt = !force && dialState && dialState !== "offline" ? now : -Infinity;

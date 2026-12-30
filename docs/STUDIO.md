@@ -2,9 +2,11 @@
 
 Open **Home** beside the composer. Choose **Style → Look → Hadal → Apply layout**. Write a sentence in the composer, tap **Catch a thought** and save it as a decision. Then use **Hold my place** to leave yourself one next step. When you return, **Resume** brings back the checkpoint. You decide when to send anything to the model.
 
-## Adaptive Intelligence
+<a id="adaptive-intelligence"></a>
 
-In 1.14, open **Home → Mind** or select the **Mind** gauge in Yako. The panel is shared across themes. Each model and endpoint has its own preferences on this deck. Switching back brings those preferences back too.
+## Adaptive Cognition
+
+In 1.15, open **Home → Mind** or select the **Mind** gauge in Yako. The panel is shared across themes. Each model and endpoint has its own preferences on this deck. Switching back brings those preferences back too.
 
 **Check model** asks your configured server for metadata. It does not generate an answer. **Refresh** rereads performance and settings. A server value for context describes the window available to the session. If the server goes offline, **remembered** means the last observed size for this model and server. A training maximum can be much larger than a loaded window. On Android a local loader can round the selected size to a supported value.
 
@@ -24,17 +26,39 @@ Automatic sampling uses the current request and the kind of tool being used. The
 | Conversation | 0.65 |
 | Creative work | 0.80 |
 
-**Automatic** reasoning favors speed on routine tasks and more deliberation for code, research and reflection. **Fast** and **Deliberate** choose the corresponding effort on supported adapters. **Model default** leaves reasoning to the server. Fast may still produce reasoning tokens. A model can report thinking output without offering a control for it. A tool training flag describes server metadata and never disables existing tools. The adapter can request an option without being able to verify how the server sampled.
+### How much to think
 
-A parameter-specific HTTP rejection before streaming can trigger one attempt without optional controls. Holon remembers the rejection. After a server upgrade, use **Try controls on next request** to test again. Holon does not rerun tools as part of this fallback.
+| Mode | Behavior |
+| --- | --- |
+| Reflex | Favors a direct response. Starts at up to 128 reasoning tokens for routine work. |
+| Adaptive | Uses the task, selected procedure and tool results to set the pace. Default for new profiles. |
+| Deliberate | Checks assumptions and raises finite targets to at least 1,024 tokens. |
+| Deep | Leaves the reasoning target open and asks for careful verification. |
+| Model native | Leaves reasoning to the server. Temperature has its own setting. |
+
+Existing Automatic, Fast, Deliberate and Model default preferences map to Adaptive, Reflex, Deliberate and Model native. Earlier measurements and open trials still load. Model preferences belong to this device and this endpoint.
+
+Open **Reasoning targets & server controls** to tune each category. Initial targets are 32 for greetings, 96 for conversation, 128 for device control or tool selection, 512 for multi-step or creative work, and 2,048 for code and repair. Research and reflection start open. Enter −1 for open or 0 to request a direct answer. A reasoning target never replaces your answer limit. Tool failures can raise a finite target to allow a fresh assessment.
+
+**Detect automatically** uses the options reported by the model service, including LM Studio reasoning levels, compatible effort settings, Ollama thinking controls and supported llama.cpp budgets. The bundled Android runner can receive a per-request budget. A model may still lack the template needed to enforce it. **Guidance only** shapes instructions. A server without controls may still generate hidden reasoning. If you know that a local server supports an unadvertised option, choose that option manually. Holon sends it with your next regular request. **Check model** never submits a trial prompt.
+
+A parameter-specific HTTP rejection before streaming can trigger one retry without the rejected control. Holon keeps independent settings and never reruns a tool as part of this fallback. Three measured violations of an explicit reasoning budget or off request, allowing 32 tokens of tolerance, pause that control. Effort levels alone do not imply a hard cap. Use **Try controls on next request** after a server change. On services without reported counts, estimates are informational and cannot trigger this pause.
+
+### Following a task
+
+The dial changes with the requested approach. A pulse signals Reflex. The inner ring marks focused work, layered arcs mark planning or deeper thought, a reverse sweep marks reconsideration, an outward trace marks an action, a scan marks verification, and breathing rings mark reflection. Reduced motion keeps the caption and still dial. These cues describe what the harness is doing and cannot reveal a model's private reasoning.
+
+A selected Learned Skill stays subject to normal permissions and checks. The engine can use the reviewed steps directly, reassess after a failed action and check the outcome before moving on. It watches for long or repeating deliberation in the current request. It can pause identical failed actions and unchanged screen observations. Repeated blocks lead to an answer-only round. A paused operation may have had an effect earlier. Check the actual result before trying again.
 
 ### Performance and Heartbeat
 
-The local record keeps up to 80 request measurements and tool outcomes combined for each model. First response measures time to visible text or a tool call. Generation speed uses server timing or streamed token counts when available. Reasoning share uses reported token counts or an estimate from character counts. Tool success counts completed operations and excludes declined approvals. These counts cannot establish whether the user's overall goal was met.
+First response measures time to visible text or a tool call. Generation speed uses server timing or streamed token counts when available. **Compare by task** separates totals for reasoning, answers and tool arguments from average latency, tool outcomes, reassessments and cutoffs. A single-word answer can show a large reasoning percentage with little delay. The ≈ mark indicates estimates. Older samples can lack a separate answer count. A successful tool operation alone cannot prove that the user's goal was met.
 
-Hourly Heartbeat checks can flag repeated failures within a tool category, slow responses, high reasoning share or replies cut off at the output limit. No extra model call or web search is needed for this analysis. An issue can reflect permissions or connectivity, so check those first. When a trial is available, choose **Start trial** to change one setting. Run similar tasks and compare the two samples, then choose **Restore previous settings** or **Keep change**. Heartbeat never applies tuning automatically. Existing Reflection and Learned Skills remain separate.
+Heartbeat looks for repeated overhead within comparable tasks. A reasoning trial needs at least five requests in a category. At least 60% must take 1.5 seconds or more to first response and spend at least half their output and at least 256 tokens on reasoning, reaching the category target. The check excludes open targets, incomplete replies, repeated planning, reassessments and observed tool failures. It can suggest halving a single target. It can also flag slow responses, tools that fail repeatedly, or replies cut short. This analysis makes no extra inference or web request.
 
-The new files are named `holon-mind-<digest>.json` in the private engine data directory. They contain preferences, capability flags, context metadata on Android and bounded numeric measurements with task categories. These records contain no prompt, reply, reasoning text, tool arguments or credentials. **Clear measurements** removes the performance sample. Saving preferences starts a new sample. Turn off **Keep local performance measurements** to stop collecting it. None of these controls clears conversations, memory, Learned Skills or the existing Heartbeat schedule.
+Select **Start trial** only when the change makes sense. Compare similar work, including accuracy and failures, then choose **Restore previous settings** or **Keep change**. Heartbeat never applies a suggestion by itself.
+
+Mind stores up to 80 request and tool records in `holon-mind-<digest>.json` in the private engine data directory. They contain preferences, capability flags, context metadata on Android and bounded numeric measurements with task categories. These records contain no prompt, reply, reasoning text, tool arguments or credentials. **Clear measurements** removes the performance sample. Saving preferences starts a new sample. Turn off **Keep local performance measurements** to stop collecting it. None of these controls clears conversations, memory, Learned Skills or the existing Heartbeat schedule.
 
 ## Holon Web
 

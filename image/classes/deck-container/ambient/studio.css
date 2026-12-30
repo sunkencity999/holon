@@ -394,3 +394,20 @@ body.living #studio .studio-info .studio-row button {padding-inline:.45rem;heigh
 #studio .mind-meters strong {display:block;font:600 1rem/1.55 ui-monospace,monospace;color:var(--accent)}
 #studio .mind-values label {min-width:0;margin:.25rem 0;align-content:end}
 #studio .mind-form select {width:100%}
+
+#studio .mind-beacon {
+  display:flex;align-items:center;flex-wrap:wrap;gap:.4rem .8rem;
+  font:600 .76rem/1.5 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--accent);margin-bottom:.7rem
+}
+#studio .mind-beacon::before {
+  content:"";width:.6rem;height:.6rem;border-radius:50%;background:currentColor;
+  box-shadow:0 0 0 3px var(--panel),0 0 0 4px currentColor,0 0 15px currentColor;margin:.25rem
+}
+#studio .mind-beacon span+span {color:var(--ink);letter-spacing:.03em;opacity:.82}
+#studio .mind-breakdown {border-block:1px solid var(--line);margin:.75rem 0;padding:.35rem 0;min-width:0}
+#studio .mind-breakdown summary {cursor:pointer;color:var(--accent);padding:.65rem .1rem;font-weight:600}
+#studio .mind-category {margin-block:.8rem}
+#studio .mind-targets {display:grid;gap:.6rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))}
+#studio .mind-targets label {min-width:0;align-content:end}
+#studio .mind-targets input,#studio .mind-form select {min-width:0;max-width:100%}

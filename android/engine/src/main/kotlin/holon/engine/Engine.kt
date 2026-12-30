@@ -481,6 +481,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     forgetMind()
                 }
                 var task=Adaptive.classify(first,mode)
+                var progress=Progress(first){stage->emit(session,json("type" to "holon_cognition","stage" to stage))}
                 if (mode == "guide") {
                     val instructions="Give guidance in text only. You cannot access any apps or perform actions."
                     val guidance=object: Sink {
@@ -489,7 +490,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                         }
                     val question=listOf(Msg("user",first))
                     val response=if(ephemeral) Minds.ask(cfg,key,instructions,question,emptyList(),guidance,abort,base)
-                        else adaptive.ask(cfg,key,instructions,question,emptyList(),guidance,abort,base,task)
+                        else adaptive.ask(cfg,key,instructions,question,emptyList(),guidance,abort,base,task,progress=progress)
                     if (!ephemeral && !abort.on && response.text.isNotBlank()) sessions.append(session, Msg("assistant",response.text))
                     return
                 }
@@ -503,7 +504,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                 while (!abort.on) {
                     // Reserve a separate answer after all working rounds. A
                     // context retry below reuses its round, including this one.
-                    val closing = recoverSilence || steps == MAX_STEPS
+                    val closing = recoverSilence || progress.finishOnly || steps == MAX_STEPS
                     steps++
                     val status = mind(false)
                     window = status.context
@@ -526,7 +527,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                             append(". Learned skills support local reflection. Check deck(action=about) before comparisons. Correct contradictory memories. Availability never proves an action worked.\n")
                         }
                         if (closing) {
-                            append(if (recoverSilence) "\nYour last reply was empty." else "\nThe $MAX_STEPS working rounds are complete.")
+                            append(if(progress.finishOnly)"\nRepeated attempts stopped." else if (recoverSilence) "\nYour last reply was empty." else "\nThe $MAX_STEPS working rounds are complete.")
                             append(" No more tools. Report only verified results, any remaining work and the next safe step. Do not claim unverified actions succeeded.")
                         } else {
                             correction?.let { append("\nThe last screen request was rejected before execution. $it\n") }
@@ -553,7 +554,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                         photo = null
                         val room = window - estimate(system) - sent.sumOf { cost(it) } -
                             specs.sumOf { estimate(it.parameters.compact()) + estimate(it.description) + 20 } - minOf(window/8,2048)
-                        try { adaptive.ask(cfg,key,system,sent,specs,sink,abort,base,task,state=profile,room=room) }
+                        try { adaptive.ask(cfg,key,system,sent,specs,sink,abort,base,task,state=profile,room=room,progress=progress) }
                         catch (e: MindError) {
                             if (frame != null) throw MindError("The model could not process the photo. Check that it supports vision.")
                             throw e
@@ -584,6 +585,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     if (closing) {
                         val note = when {
                             turn.calls.isEmpty() && turn.text.isNotBlank() -> ""
+                            progress.finishOnly -> "Repeated attempts stopped. Check the last result before continuing."
                             recoverSilence -> "The model did not provide a final report. Check the last result before continuing."
                             turn.calls.isNotEmpty() -> "The $MAX_STEPS-step limit was reached. No further actions ran. Check the last result before continuing."
                             else -> "Step limit reached. No final report was available. Check the last result before continuing."
@@ -611,6 +613,8 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     if (turn.calls.isEmpty()) {
                         if (turn.text.isEmpty() && turn.stop == "end" && steers.isEmpty()) say("*The mind answered with nothing.*")
                         val next = steers.poll() ?: break
+                        progress=Progress(next,progress.phase)
+                        task=Adaptive.classify(next,mode)
                         sessions.append(session, Msg("user", next))
                         emit(session, json("type" to "steer_applied"))
                         continue
@@ -618,12 +622,16 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     for (call in turn.calls) {
                         if (abort.on) { sessions.append(session, Msg("tool", "Stopped by the person before this step ran.", callId = call.id, name = call.name)); continue }
                         emit(session, json("type" to "tool_call", "step" to steps, "limit" to MAX_STEPS, "id" to call.id, "name" to call.name, "args" to call.args))
-                        val (text, status2) = if (tools.none { it.name == call.name })
+                        val (text, status2) = if(progress.blocked(call))
+                            "Paused a repeated failure or unchanged observation. Choose a different check or report the blocker. Do not repeat an uncertain action." to "skipped"
+                        else if (tools.none { it.name == call.name })
                             (allTools().find { it.name == call.name }?.unavailable()?.let { "Error: ${call.name} is not possible here: $it" }
                                 ?: "Error: tool unavailable for this job") to "skipped" else perform(call,ctx)
                         val bad = status2 == "skipped" || failedResult(text)
+                        val category=Cognition.category(task,progress)
+                        progress.result(call,text,bad)
                         if(status2=="done" && !abort.on){
-                            adaptive.tool(cfg,call.name,!bad,profile["rev"].int()!!)
+                            adaptive.tool(cfg,call.name,!bad,profile["rev"].int()!!,category)
                             if(call.name in listOf("screen","web_pilot"))task="control"
                             else if(task=="chat")task="tools"
                         }
@@ -648,6 +656,8 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     correction = malformed
                     while (true) {
                         val next = steers.poll() ?: break
+                        progress=Progress(next,progress.phase)
+                        task=Adaptive.classify(next,mode)
                         sessions.append(session, Msg("user", next))
                         emit(session, json("type" to "steer_applied"))
                     }
@@ -737,7 +747,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
     }
 }
 
-private fun estimate(text: String) = ceil(text.length / 3.5).toInt()
+internal fun estimate(text: String) = ceil(text.length / 3.5).toInt()
 private fun cost(m: Msg) = 6 + estimate(m.content) + m.calls.sumOf { 8 + estimate(it.name) + estimate(it.args.compact()) }
 
 /** Read backwards until the next older exchange no longer fits. Only a user

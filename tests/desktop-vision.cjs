@@ -184,6 +184,7 @@ server.listen(0,'127.0.0.1',async () => {
     assert.match(requests[11].messages.at(-1).content,/2026-10-01/);
     assert.match(requests[12].messages.at(-1).content,/Verified deck file/);
     const receipt=await load('holon-drive.cjs').store(session).data(cards[1].item.id);
+    assert(events.some(e=>e.type==='holon_cognition'&&e.stage==='verify'),'tool results should transition to verification');
     assert.equal(receipt.bytes.toString(),'Mock document contents');
     const historyCards=load('holon-jobs.cjs').displayHistory(load('src/sessions').getSession(session));
     assert(!getSessionMessages(session).some(m=>m.role==='display'));
@@ -300,7 +301,19 @@ server.listen(0,'127.0.0.1',async () => {
       const restored=await adaptive.handle({...applied,op:'restore'});
       await ask();assert.equal(requests.at(-1).temperature,.15);
       assert(!fs.readFileSync(path.join(root,'.pre','holon-mind-'+m.id+'.json'),'utf8').match(/PRIVATE_TEST|127\.0\.0\.1|Finished/));
-      await adaptive.handle({...restored,op:'save',policy:{...m.policy,tracking:false}});
+      let latest=await adaptive.handle({...restored,op:'save',policy:{...m.policy,adapter:'budget'}});
+      signal.holon={task:'chat',greeting:true};
+      await ask();
+      assert.equal(requests.at(-1).reasoning_budget_tokens,32);
+      assert.equal(requests.at(-1).max_tokens,52000);
+      latest=await adaptive.handle({...latest,op:'save',policy:{...m.policy,mode:'fast',adapter:'template'}});
+      await ask();
+      assert.deepEqual(requests.at(-1).chat_template_kwargs,{enable_thinking:false});
+      latest=await adaptive.handle({...latest,op:'save',policy:{...m.policy,mode:'default',adapter:'budget'}});
+      await ask();
+      assert.equal(requests.at(-1).reasoning_budget_tokens,undefined);
+      assert.equal(requests.at(-1).messages.length,1);
+      await adaptive.handle({...latest,op:'save',policy:{...m.policy,tracking:false}});
       await ask();
       assert.equal((await adaptive.handle({op:'get'})).stats.requests,0);
       assert.deepEqual(fs.readFileSync(connections),settings);

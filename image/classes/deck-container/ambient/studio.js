@@ -1157,15 +1157,41 @@
     let busy=false,profile=null;
     const digits=n=>n==null?"—":n.toLocaleString();
     const result=(stats,unit,key)=>stats[key]==null?"—":digits(stats[key])+unit;
-    const labels={auto:"Automatic",fast:"Fast",deliberate:"Deliberate",default:"Model default"};
+    const labels={auto:"Adaptive",fast:"Reflex",deliberate:"Deliberate",deep:"Deep",default:"Model native"};
+    const categories=Object.assign({greeting:"Greetings"},tasks,{multi:"Multi-step"});
+    const controls={effort:"Effort",budget:"Token budget",template:"Template",think:"Ollama",guide:"Guidance only"};
+    const targets={greeting:32,chat:96,control:128,tools:128,multi:512,code:2048,research:-1,reflection:-1,creative:512};
+    const modes={
+      auto:"Adapts to the request, the procedure and recent tool results.",
+      fast:"Favors a direct response. Rechecks evidence after failures.",
+      deliberate:"Checks assumptions and allows time for verification.",
+      deep:"Leaves the reasoning target open for difficult work.",
+      default:"Leaves reasoning to the server. Temperature is configured separately."
+    };
+    function breakdown(parent,stats){
+      if(!stats.groups||!stats.groups.length)return;
+      const details=el("details","mind-breakdown");
+      details.append(el("summary","","Compare by task"));
+      for(const g of stats.groups){
+        const card=el("section","mind-category");
+        card.append(label(categories[g.category]+" · "+g.requests+" requests"));
+        measurements(card,g);
+        details.append(card);
+      }
+      parent.append(details);
+    }
     function measurements(parent,stats){
       const grid=el("div","mind-meters");
       const share=(stats.estimated&&stats.thinking>0?"≈":"")+result(stats,"%","thinking");
-      [[result(stats," ms","first"),"First response"],[result(stats," tok/s","speed"),"Generation"],
-        [share,"Reasoning share"],[stats.calls?stats.succeeded+" / "+stats.calls:"—","Tools succeeded"]].forEach(pair=>{
+      const approx=stats.estimated?"≈":"";
+      [[result(stats," ms","first"),"First response"],[result(stats," tok/s","speed"),"Generation"],[share,"Reasoning share"],
+        [stats.thought==null?"—":approx+digits(stats.thought),"Reasoning tokens"],
+        [stats.unknownVisible||stats.visible==null?"—":approx+digits(stats.visible),"Answer & tool tokens"],
+        [digits(stats.corrections),"Reassessments"],[digits(stats.truncated),"Cut short"],[stats.calls?stats.succeeded+" / "+stats.calls:"—","Tools succeeded"]].forEach(pair=>{
         const item=el("div");item.append(el("strong","",pair[0]),el("small","",pair[1]));grid.append(item);
       });
       parent.append(grid);
+      if(stats.repeats)parent.append(noteLine("Repeated planning · "+stats.repeats+" requests"));
     }
     async function request(op,extra){
       if(busy||!here(token))return;
@@ -1192,47 +1218,87 @@
     function paintMind(m){
       page.textContent="";
       const p=m.policy,s=m.support,c=m.caps,stats=m.stats;
-      begin("Mind","Adaptive intelligence · "+(m.type||"unknown")+" · "+(s.local?"Local or private network":"Remote service"));
+      begin("Mind","Adaptive cognition · "+(m.type||"unknown")+" · "+(s.local?"Local or private network":"Remote service"));
       const card=el("article","mind-instrument");
-      card.append(label(m.model||"No model selected"),el("strong","",digits(m.context.tokens)+" tokens"),
+      const beacon=el("div","mind-beacon");
+      beacon.append(el("span","",labels[p.mode]),el("span","",p.mode==="default"?"Server decides":controls[s.reasoning]||controls.guide));
+      card.append(beacon,label(m.model||"No model selected"),el("strong","",digits(m.context.tokens)+" tokens"),
         noteLine("Context · "+m.context.source+"   /   "+(m.limit?digits(m.limit)+" output limit":s.metered?"Metered budget":"Local budget")));
       const chips=el("div","studio-row");
       const capability=(name,v)=>chips.append(el("span","mind-chip",name+" · "+(v===true?"yes":v===false?"no":v||"unknown")));
       capability("Vision",c.vision);capability("Tool training",c.tools);
       capability("Sampling",s.sampling?(c.sampling===true?"reported":"adapter"):"unavailable");
-      capability("Reasoning control",s.reasoning||"unconfirmed");
+      if(c.levels&&c.levels.length)capability("Reasoning options",c.levels.join(" / "));
       card.append(chips,row(btn("Check model",()=>request("probe")),btn("Refresh",()=>request("get"))));
       if(m.checked)card.append(noteLine("Last capability report · "+stamp(m.checked)));
       page.append(card);
-      if(m.rejected)page.append(panel("Model defaults in use","The server rejected a request option. Holon stopped sending optional controls for this model."),
+      if(m.rejected||m.rejectedReason||m.ignored)page.append(panel("Control paused",
+        (m.rejected?"The server rejected sampling. ":"")+(m.rejectedReason?"The server rejected reasoning controls. ":"")+
+        (m.ignored?"Three measured replies exceeded the requested reasoning limit. ":"")+"Other supported controls remain available."),
         row(btn("Try controls on next request",()=>request("retry"))));
       if(p.tracking){
         page.append(heading("Performance · "+stats.requests+" recent requests"));
         measurements(page,stats);
         const last=stats.last;
-        if(last)page.append(noteLine("Last request · "+tasks[last.task]+" · "+
-          (last.temperature==null?"default sampling":"temperature "+last.temperature.toFixed(2))+" · "+labels[last.reasoning]));
-        page.append(noteLine(stats.requests?"First response counts visible text or a tool call. ≈ indicates an estimate from character counts.":
+        if(last)page.append(noteLine("Last request · "+(categories[last.category]||tasks[last.task])+" · "+
+          (last.temperature==null?"default sampling":"temperature "+last.temperature.toFixed(2))+" · "+(labels[last.reasoning]||"Server default")+
+          (last.budget!=null&&last.reasoning!=="default"?" · "+(last.budget<0?"open target":last.budget+" target")+" · "+(controls[last.control]||controls.guide):"")));
+        breakdown(page,stats);
+        page.append(noteLine(stats.requests?"First response measures time to visible text or a tool call. Token counts are totals. ≈ marks estimates. Short answers can have a high reasoning share.":
           "Send a message to see measurements. Private guidance stays out of this record."));
         m.issues.forEach(issue=>page.append(noteLine(issue)));
       }
       if(m.trial){
         page.append(heading("Before this trial · "+m.trial.baseline.requests+" requests"));
-        measurements(page,m.trial.baseline);
+        const group=(data,key)=>(data.groups||[]).find(g=>g.category===key);
+        const before=group(m.trial.baseline,m.trial.category),now=group(stats,m.trial.category);
+        if(before){
+          page.append(label(categories[m.trial.category]+" · before · "+before.requests+" requests"));measurements(page,before);
+          if(now){
+            page.append(label(categories[m.trial.category]+" · trial · "+now.requests+" requests"));measurements(page,now);
+            if(now.truncated||now.corrections||now.repeats||now.calls>now.succeeded)
+              page.append(noteLine("Check incomplete replies, reassessments and tool failures before keeping this trial."));
+          }else page.append(noteLine("Waiting for comparable work in this category."));
+        }else measurements(page,m.trial.baseline);
         page.append(noteLine("Compare similar tasks. Workload and network conditions can change the result."),
           row(primary("Restore previous settings",()=>request("restore")),btn("Keep change",()=>request("keep"))));
       }else if(m.proposal){
         const a=m.proposal;
-        const change=a.mode?"Try Fast reasoning":"Try "+tasks[a.task].toLowerCase()+" at "+a.value.toFixed(2);
+        const change=a.category?"Try a "+a.budget+" token reasoning target for "+categories[a.category].toLowerCase():
+          a.mode?"Try Reflex reasoning":"Try "+tasks[a.task].toLowerCase()+" at "+a.value.toFixed(2);
         page.append(panel("Heartbeat suggestion",change+". Holon will keep the current settings and measurements for comparison. You can restore them here."),
           row(btn("Start trial",()=>request("apply",{proposal:a}))));
       }
       page.append(heading("Reasoning"));
       const form=el("div","mind-form");
-      const mode=choice(form,"How much to think",Object.keys(labels).map(k=>[k,labels[k]]),p.mode);
-      form.append(noteLine(s.reasoning?"Automatic favors speed for routine requests and more reasoning for code, research and reflection. The provider decides how to apply it.":
-        "The current adapter cannot confirm reasoning control for this model. Holon leaves reasoning at the model default."));
-      mode.disabled=!s.reasoning;
+      const mode=choice(form,"Reasoning mode",Object.keys(labels).map(k=>[k,labels[k]]),p.mode);
+      mode.id="mindMode";
+      const description=noteLine(modes[mode.value]);
+      description.setAttribute("aria-live","polite");
+      form.append(description);
+      const advanced=el("details","mind-breakdown");
+      advanced.append(el("summary","","Reasoning targets & server controls"));
+      const adapters=[["auto","Detect automatically"],["guide","Guidance only"]];
+      if(["local","openai","azure","llamacpp"].includes(m.type)){
+        adapters.push(["effort","Try reasoning_effort"]);
+        if(s.local)adapters.push(["budget","Try llama.cpp token budget"],["template","Try enable_thinking"]);
+      }
+      const adapter=choice(advanced,"Reasoning control",adapters,p.adapter||"auto");
+      adapter.id="mindAdapter";
+      advanced.append(noteLine("Use a manual control only for a compatible server. If the server rejects it before streaming, Holon can retry once. Accepted requests can still ignore hints."));
+      const fieldsByCategory={},budgetGrid=el("div","mind-targets");
+      for(const key of Object.keys(targets)){
+        const wrap=el("label","",categories[key]),input=el("input");
+        input.type="number";input.min="-1";input.max="65536";input.step="1";
+        input.value=String(p.budgets&&p.budgets[key]!=null?p.budgets[key]:targets[key]);
+        fieldsByCategory[key]=input;wrap.append(input);budgetGrid.append(wrap);
+      }
+      advanced.append(noteLine("Adaptive targets in reasoning tokens. Enter −1 for open or 0 for a direct answer. These are preferences unless the engine enforces a budget. The saved output limit still applies."),budgetGrid);
+      mode.onchange=()=>{description.textContent=modes[mode.value];advanced.hidden=mode.value==="default";};
+      mode.onchange();
+      form.append(advanced);
+      if(!s.reasoning)form.append(noteLine("No active server control. Holon can guide routine work and reconsider failed steps. Hidden reasoning may continue."));
+      form.append(heading("Sampling"));
       const auto=checked(form,"Adjust temperature by task",p.adaptive);
       auto.disabled=!s.sampling;
       const fields={},grid=el("div","mind-values");
@@ -1254,7 +1320,13 @@
           if(!field.value||!field.checkValidity()){field.focus();throw Error("Choose a temperature from 0 to 2.");}
           temperatures[k]=Number(field.value);
         }
-        return request("save",{policy:{mode:mode.value,adaptive:auto.checked,tracking:track.checked,metered:metered?metered.checked:!!p.metered,temperatures}});
+        const budgets={};
+        for(const key of Object.keys(fieldsByCategory)){
+          const field=fieldsByCategory[key];
+          if(!field.value||!field.checkValidity()){advanced.open=true;field.focus();throw Error("Choose whole reasoning targets from −1 to 65,536.");}
+          budgets[key]=Number(field.value);
+        }
+        return request("save",{policy:{mode:mode.value,adapter:adapter.value||p.adapter||"auto",budgets,adaptive:auto.checked,tracking:track.checked,metered:metered?metered.checked:!!p.metered,temperatures}});
       });
       save.disabled=!!m.trial;
       page.append(form,row(save,btn("Heartbeat",goTo("Heartbeat")),p.tracking&&

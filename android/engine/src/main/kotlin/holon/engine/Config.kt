@@ -159,7 +159,9 @@ object Probe {
         var caps=json("vision" to (entry["capabilities"]["vision"].bool() ?: Skip),
             "tools" to (entry["capabilities"]["tools"].bool() ?: Skip),
             "sampling" to (supported?.contains("temperature") ?: Skip),
-            "effort" to (supported?.contains("reasoning_effort") ?: Skip))
+            "effort" to (supported?.contains("reasoning_effort") ?: Skip),
+            "budget" to (supported?.contains("reasoning_budget_tokens") ?: Skip),
+            "template" to (supported?.let{"chat_template_kwargs" in it && "enable_thinking" in it} ?: Skip))
         if (list.ok && Adaptive.local(cfg)) {
             val rows=Http.getJson("$base/api/v1/models", timeoutMs=1800)["models"].arr()
             val lm=rows?.firstOrNull { m->m["key"].str()==cfg.model ||
@@ -168,9 +170,12 @@ object Probe {
                 val loaded=lm["loaded_instances"].arr().orEmpty()
                 val instance=loaded.firstOrNull { it["id"].str()==cfg.model } ?: loaded.singleOrNull()
                 served=instance["config"]["context_length"].int()
-                caps=json("vision" to (lm["capabilities"]["vision"].bool() ?: Skip),
-                    "tools" to (lm["capabilities"]["trained_for_tool_use"].bool() ?: Skip),
-                    "sampling" to true,"thinking" to (lm["capabilities"]["reasoning"]!=null))
+                val levels=lm["capabilities"]["reasoning"]["allowed_options"].arr().orEmpty()
+                    .mapNotNull{it.str()}.filter{it in listOf("low","medium","high","on","off")}.distinct()
+                caps=caps.with("vision" to (lm["capabilities"]["vision"].bool() ?: caps["vision"] ?: Skip),
+                    "tools" to (lm["capabilities"]["trained_for_tool_use"].bool() ?: caps["tools"] ?: Skip),
+                    "sampling" to (caps["sampling"].bool()?:true),"levels" to levels,
+                    "effort" to (levels.isNotEmpty()||caps["effort"].bool()==true))
             }
             if(served==null)served=Http.getJson("$base/api/v0/models", auth, 2500)["data"].arr()
                 ?.firstOrNull { it["id"].str()==cfg.model }?.get("loaded_context_length").int()
