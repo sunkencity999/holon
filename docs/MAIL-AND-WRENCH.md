@@ -54,7 +54,7 @@ Install the printed XPI using **Add-ons and Themes → Install Add-on From File*
 
 Holon is the agent for Wrench. Choose a model once in **Connections**. **Home → Mail & Body** shows the Chat model when you enable observations. **Ask Holon about this device** prepares an editable question in Chat and leaves existing drafts alone. When you send it, Holon can call `deck_health` and interpret the fresh report in the same conversation, using the model active for that turn. If that model runs remotely, the report goes to its provider. Switching models in Holon requires no Wrench setup.
 
-On desktop, send the unchanged question in regular Chat or Step for a focused check. Holon asks for one reading first, then gives the model the question and fresh result without replaying the conversation. Step still asks for approval. The answer stays in the same chat. Edit the draft, attach a page, share a window or include a saved procedure to use the usual conversation context.
+On desktop and Android, send the unchanged question in regular Chat or Step for a focused check. Holon asks for one reading first, then gives the model the question and fresh result without replaying the conversation. Step still asks for approval. The answer stays in the same chat. Edit the draft, attach a page, share a window or include a saved procedure to use the usual conversation context.
 
 **Measure now** and hourly sampling run locally without a model request. Enabling Wrench does not create another agent, copy a key or start a new service.
 

@@ -199,6 +199,8 @@ class Native(private val engine:Engine, private val now:()->Long=System::current
     }
     @Synchronized fun issues()=if(monitoring())state["issues"].arr().orEmpty().mapNotNull{it.str()} else emptyList()
     companion object {
+        // The shared Mail & Body page prepares this editable draft.
+        internal const val DEVICE_QUESTION = "Use deck_health to check this device with Wrench. Explain any issues and trends, flag missing readings and suggest what to check next. Do not make changes."
         const val WEEK=604800000L
         // Port of Wrench 3.2.0 fit_trend, confidence and project_eta_days.
         // Same 8-reading, 6-hour floor and high-confidence requirement.

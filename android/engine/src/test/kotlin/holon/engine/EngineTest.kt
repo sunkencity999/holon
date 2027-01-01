@@ -27,6 +27,64 @@ class EngineTest {
 
     private val chat = "/v1/chat/completions"
 
+    @Test fun deviceDraftReadsOnceWithoutReplayingOldChat() = deck("device-check",context=301251) { engine,w,fake ->
+        val page = requireNotNull(javaClass.getResource("/holon/page/native.js")).readText()
+        assertTrue(page.contains("\"" + Native.DEVICE_QUESTION + "\""))
+        val sid = Sessions.FIRST
+        engine.native.handle(sid,json("op" to "configure","rev" to 0,"client" to "default",
+            "mail" to false,"body" to true,"monitor" to true))
+        val old = "old-reading-".repeat(48000)
+        engine.sessions.append(sid,Msg("user",old))
+        engine.sessions.append(sid,Msg("assistant","Old result"))
+        fake.say(chat,Answer(Openai.words("Checked.")),Answer(Openai.words("Follow-up.")))
+        w.connect()
+        w.send(json("type" to "holon_start","id" to "a".repeat(32),"mode" to "pre","content" to Native.DEVICE_QUESTION))
+        assertEquals("Checked.",w.turn().first)
+        val posted = fake.posts(chat).single().json!!
+        assertEquals("test-model",posted["model"].str())
+        assertNull(posted["tools"])
+        val messages = posted["messages"].arr()!!
+        assertEquals(listOf("system","user","assistant","tool"),messages.map { it["role"].str() })
+        assertEquals(Native.DEVICE_QUESTION,messages[1]["content"].str())
+        val call = messages[2]["tool_calls"].arr()!!.single()
+        assertEquals("deck_health",call["function"]["name"].str())
+        assertEquals(call["id"],messages.last()["tool_call_id"])
+        assertTrue(messages.last()["content"].str()!!.contains("\"wrench\""))
+        assertFalse(posted.compact().contains("old-reading-"))
+        assertEquals(listOf("deck_health"),w.seen.filter { it["type"].str()=="tool_call" }.map { it["name"].str() })
+        val saved = engine.sessions.read(sid)
+        assertTrue(saved.first().content==old)
+        assertEquals("Checked.",saved.last().content)
+        w.send(json("type" to "holon_start","id" to "b".repeat(32),"mode" to "pre",
+            "content" to Native.DEVICE_QUESTION + " Compare this with the prior result."))
+        assertEquals("Follow-up.",w.turn().first)
+        val next = fake.posts(chat).last().json!!
+        assertNotNull(next["tools"])
+        assertTrue(next["messages"].arr()!!.any { it["content"].str()=="Checked." })
+    }
+
+    @Test fun deviceDraftHonorsStepAndDisabledHealth() = deck("device-step") { engine,w,fake ->
+        val job = "c".repeat(32)
+        val input = json("type" to "holon_start","id" to job,"mode" to "step","content" to Native.DEVICE_QUESTION)
+        fake.say(chat,Answer(Openai.call("extra","get_time","{}")))
+        w.connect()
+        w.send(input)
+        val grant = w.await("confirm_request")!!["id"].str()!!
+        assertTrue(fake.posts(chat).isEmpty())
+        w.send(json("type" to "confirm","job" to job,"id" to grant,"approved" to false))
+        assertEquals("skipped",w.await("tool_result")!!["status"].str())
+        assertTrue(w.turn().first.contains("No further actions"))
+        val report = fake.posts(chat).single().json!!["messages"].arr()!!.last()
+        assertTrue(report["content"].str()!!.contains("did not approve"))
+        assertEquals(1,w.seen.count { it["type"].str()=="tool_call" })
+        assertTrue(engine.sessions.read(Sessions.FIRST).last().calls.isEmpty())
+        engine.config.toolsOff = setOf("deck_health")
+        w.send(input.with("id" to "d".repeat(32)))
+        assertTrue(w.turn().first.contains("switched off"))
+        assertEquals(1,fake.posts(chat).size)
+        assertEquals(1,w.seen.count { it["type"].str()=="tool_call" })
+    }
+
     @Test fun wrenchUsesChatSelectionAcrossSwitches() = deck("wrench") { engine,w,fake ->
         val sid=Sessions.FIRST
         engine.native.handle(sid,json("op" to "configure","rev" to 0,"client" to "default",
