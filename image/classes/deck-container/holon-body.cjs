@@ -84,10 +84,10 @@ async function network(platform,command=exec,faces=os.networkInterfaces,file=rea
   const known=/^[0-9a-f]{1,2}([:-][0-9a-f]{1,2}){5}$/i.test(mac)&&!/^(00[:-]?){6}$|^(ff[:-]?){6}$/i.test(mac+':');
   return {link:port||'connected',place:known?mark(mac):null};
 }
-async function sample(){
+async function sample({includeNetwork=true}={}){
   const platform=os.platform(),home=os.homedir(),first=cpu();
   const battery=power(platform).catch(()=>null);
-  const net=network(platform).catch(()=>null);
+  const net=includeNetwork?network(platform).catch(()=>null):null;
   const volumes=[],devices=new Set();
   const root=platform==='win32'?(process.env.SystemDrive||'C:')+'\\':'/';
   for(const [label,folder] of [['System',root],['Home',home]]){

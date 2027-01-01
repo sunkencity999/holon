@@ -1,0 +1,46 @@
+// osascript -l JavaScript. The request is data on stdin, never source.
+ObjC.import('Foundation');
+function run() {
+  const input=$.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
+  const q=JSON.parse(ObjC.unwrap($.NSString.alloc.initWithDataEncoding(input,$.NSUTF8StringEncoding)));
+  const mail=Application('Mail');
+  const accounts=[];
+  mail.accounts().forEach(a=>{
+    if(a.enabled())a.emailAddresses().forEach(address=>{
+      accounts.push({id:JSON.stringify([String(a.id()),address]),address:address});
+    });
+  });
+  if(q.op==='accounts')return JSON.stringify({accounts:accounts});
+  const identity=accounts.find(a=>a.id===q.account);
+  if(!identity)throw Error('Account changed');
+  const account=mail.accounts.byId(JSON.parse(q.account)[0]);
+  if(q.op==='compose'){
+    const out=mail.OutgoingMessage({visible:false,subject:q.subject,content:q.body,sender:identity.address});
+    mail.outgoingMessages.push(out);
+    q.to.forEach(a=>out.toRecipients.push(mail.ToRecipient({address:a})));
+    q.cc.forEach(a=>out.ccRecipients.push(mail.CcRecipient({address:a})));
+    q.bcc.forEach(a=>out.bccRecipients.push(mail.BccRecipient({address:a})));
+    out.visible=true;
+    mail.activate();
+    return JSON.stringify({status:'handoff'});
+  }
+  // Select only this account. A localized/ambiguous folder fails closed.
+  const inboxes=account.mailboxes().filter(b=>b.name().toLowerCase()==='inbox');
+  if(inboxes.length!==1)throw Error('Inbox unavailable');
+  const messages=inboxes[0].messages;
+  if(q.op==='search'){
+    const rows=[],term=q.query.toLowerCase(),n=Math.min(75,messages.length);
+    for(let i=0;i<n&&rows.length<12;i++){
+      const m=messages[i],from=m.sender(),subject=m.subject()||'';
+      if((from+' '+subject).toLowerCase().indexOf(term)!==-1)
+        rows.push({id:String(m.id()),from:from,subject:subject.slice(0,240)});
+    }
+    return JSON.stringify({rows:rows});
+  }
+  if(q.op==='read'){
+    const m=messages.byId(Number(q.id));
+    if(String(m.id())!==q.id)throw Error('Message changed');
+    return JSON.stringify({body:String(m.content()).slice(0,4000),from:m.replyTo()||m.sender(),subject:m.subject()});
+  }
+  throw Error('Unsupported action');
+}

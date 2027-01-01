@@ -216,7 +216,7 @@
       const request=uid(),session=talkingIn;
       // A shelf page or RSS source can need two independent 6.5 s reads
       // (robots policy and content). Keep the short deadline for local work.
-      const wait=action==="mind"?20000:action==="smartPull"?(values.op==="switch"?330000:18000):action==="pilotPlan"?65000:action==="page"||action==="feed"?16000:9000;
+      const wait=action==="native"?62000:action==="mind"?20000:action==="smartPull"?(values.op==="switch"?330000:18000):action==="pilotPlan"?65000:action==="page"||action==="feed"?16000:9000;
       const timer=setTimeout(()=>{requests.delete(request);reject(Error("No receipt. Refresh before retrying."));},wait);
       requests.set(request,m=>{
         clearTimeout(timer);requests.delete(request);
@@ -232,6 +232,7 @@
   api.strategy=learning.strategy;
   const skills=learnedSkills({learning,space,doc:()=>state,change,show,here,page,pane,begin,btn,primary,row,field,choice,
     heading,noteLine,panel,stamp,cut,uid,notice,call,api,fillDraft,toChat:()=>chat(),load,apiJSON});
+  const device=nativeWorkspace({show,begin,page,btn,primary,row,field,choice,checked,panel,heading,noteLine,stamp,here,call,notice});
   const social=socialWorkspace({space,change,call,show,here,begin,page,btn,primary,row,field,choice,heading,label,
     notice,panel,noteLine,stamp,cut,uid,lastReply,capture,requestTask});
   const web=webWorkspace({space,change,call,show,here,page,pane,btn,primary,row,field,choice,checked,heading,label,
@@ -241,6 +242,7 @@
   const live = api.living = livingPresence({page,show,begin,btn,primary,row,heading,label,noteLine,panel,stamp,
     definition:skills.definition,checked,field,choice,notice,failure,chat,space,doc:()=>state,change,load,apiJSON,call,uid,here,fillDraft});
   function releasePreview(){
+    device.close();
     front.leave();
     if(api.closeMedia)api.closeMedia(page);      // the front page's viewer; a video in the conversation is not this page's
     page.querySelectorAll("[data-preview]").forEach(node=>{
@@ -254,7 +256,7 @@
     skills.stopPath();
     web.leave();
     releasePreview();
-    if(view==="Web"||view==="Continuity")page.textContent="";
+    if(view==="Web"||view==="Continuity"||view==="Native")page.textContent="";
     if(!ui.hidden && dirty) rememberEditor();
     ui.hidden=true;body.classList.remove("studio-open","studio-home");seq++;
     toggle.textContent="Home";toggle.setAttribute("aria-expanded","false");dirty=false;
@@ -301,6 +303,7 @@
     if(next==="Living"&&!S.self)live.render(token);
     if(next==="Continuity"&&!S.self)live.sync(token);
     if(next==="Mind")mindPanel(token);
+    if(next==="Native"&&!S.self)device.render(token,item);
     if(next==="Heartbeat")heartbeat(token);
     if(next==="Watches")watches(token,item);
     if(next==="Social")social.render(token,item);
@@ -365,7 +368,7 @@
     if(top)copy.append(el("time","",stamp(top.at)));
     const continueWith=checkpoint ? primary("Resume →",goTo("Mark")) :
       recent?primary("Open "+recent.kind.toLowerCase()+" →",()=>show("Focus",recent)):primary("Catch a thought",()=>capture(box.value,"Composer"));
-    copy.append(row(continueWith,btn("Hold my place",goTo("Mark")),pulseButton(),btn("Mind",goTo("Mind")),btn("Learned skills",goTo("Skills")),btn("Social",goTo("Social"))));
+    copy.append(row(continueWith,btn("Hold my place",goTo("Mark")),pulseButton(),!S.self&&btn("Mail & Body",goTo("Native")),btn("Mind",goTo("Mind")),btn("Learned skills",goTo("Skills")),btn("Social",goTo("Social"))));
     if(cockpit && look!=="ghost")hero.append(art);
     else hero.classList.add("text-only");
     hero.append(copy);land.append(hero);
@@ -1352,6 +1355,7 @@
       if(!h)throw Error("Update both the deck and harness to see Heartbeat.");
       badge(h.unread);
       page.textContent="";
+      if(!S.self)page.append(btn("Mail & Body",goTo("Native")));
       begin("Heartbeat",h.enabled?"Hourly checks · Morning review at 8 a.m. · "+(h.zone||"device time"):"Off · No scheduled checks or reviews");
       page.append(row(btn("Mind",goTo("Mind"))));
       if(!h.enabled){
@@ -1532,7 +1536,7 @@
   function more(){
     begin("Workspace tools","Local to this deck. The PRE or Android engine owns conversation history and memory.");
     if(!S.self)page.append(row(primary("Living Presence",goTo("Living")),btn("Device sync",goTo("Continuity"))));
-    page.append(row(primary("Spaces",goTo("Spaces")),pulseButton(),btn("Mind",goTo("Mind")),btn("Learned skills",goTo("Skills")),btn("Social",goTo("Social")),btn("Hold my place",goTo("Mark")),btn("Catch this",()=>capture(box.value,"Composer")),
+    page.append(row(primary("Spaces",goTo("Spaces")),pulseButton(),!S.self&&btn("Mail & Body",goTo("Native")),btn("Mind",goTo("Mind")),btn("Learned skills",goTo("Skills")),btn("Social",goTo("Social")),btn("Hold my place",goTo("Mark")),btn("Catch this",()=>capture(box.value,"Composer")),
       btn("What changed?",goTo("Briefing")),btn("Hand off",goTo("Transfer")),btn("Talk and theme settings",()=>{chat();$("talkset").click();}),btn("Smart Pull",openPicker)));
     const mind=(api.identity||{}).live || (api.identity||{}).mind || {};
     if(!S.self)page.append(row(btn("Review changes",goTo("Changes")),btn("Reflection",goTo("Reflection")),btn("Side by side",goTo("Split"))));
@@ -1657,6 +1661,7 @@
   document.addEventListener("holon:event",e=>{
     const m=e.detail;
     if(m.type==="session_history"&&!privateMode())learning.refresh();
+    if(m.type==="holon_native"&&!privateMode())device.offer(m.item);
     if(m.type==="studio_result"){
       const done=requests.get(m.request);if(done)done(m);return;
     }

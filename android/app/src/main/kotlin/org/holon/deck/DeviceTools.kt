@@ -496,19 +496,6 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
                 "The messages app is open with the message to $to written. It is not sent: the person sends it there."
             }
         },
-        object : Tool("compose_email", "Open the person's mail app with a message written, for them to send. The deck never sends one itself.",
-            params(listOf("subject", "body"), "to" to text("Addresses, separated by commas; optional"), "subject" to text("The subject"), "body" to text("The message")), "phone") {
-            override fun run(args: JsonObject, ctx: ToolContext) = guard {
-                val to = args["to"].str().orEmpty().split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
-                to.firstOrNull { !Regex("^[^@\\s]+@[^@\\s]+$").matches(it) }?.let { throw Refused("\"$it\" is not a mail address") }
-                val mail = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
-                    .putExtra(Intent.EXTRA_EMAIL, to.toTypedArray())
-                    .putExtra(Intent.EXTRA_SUBJECT, args["subject"].str().orEmpty())
-                    .putExtra(Intent.EXTRA_TEXT, args["body"].str().orEmpty())
-                hand(ctx, mail, "write a mail")
-                "The mail app is open with the message written" + (if (to.isEmpty()) "" else " to ${to.joinToString(", ")}") + ". It is not sent: the person sends it there."
-            }
-        },
         object : Tool("dial", "Open the phone's dialler with a number entered, for the person to call. No call is placed by this.",
             params(listOf("number"), "number" to text("The phone number")), "phone") {
             override fun unavailable() = if (calls) null else "this device makes no calls"

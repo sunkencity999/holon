@@ -58,6 +58,10 @@ interface Platform {
     fun heartbeatReady() {}
     fun researchReady() {}
     fun systemHealth(): JsonObject = json()
+    fun mailAvailable(): Boolean = false
+    fun openMail(draft:JsonObject):Boolean = false
+    fun openAccounts():Boolean = false
+    fun openStorage():Boolean = false
     fun memoryPressure(): Boolean = false
     fun batteryPercent(): Int? = null
     fun overheating(): Boolean = false

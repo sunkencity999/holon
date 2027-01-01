@@ -32,6 +32,7 @@ import holon.engine.Renderer
 import holon.engine.Secrets
 import holon.engine.Tool
 import holon.engine.json
+import holon.engine.arr
 import holon.engine.obj
 import holon.engine.parseJson
 import holon.engine.pretty
@@ -143,6 +144,24 @@ class AndroidPlatform(private val app: Application) : Platform {
     override fun memoryPressure(): Boolean = ActivityManager.MemoryInfo().also {
         (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it)
     }.lowMemory
+
+    private fun composeIntent()=Intent(Intent.ACTION_SENDTO,android.net.Uri.parse("mailto:"))
+    override fun mailAvailable():Boolean=composeIntent().resolveActivity(app.packageManager)!=null
+    private fun openFromDeck(intent:Intent):Boolean{
+        if(!Holon.visible||!unlocked())return false
+        return runCatching{app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));true}.getOrDefault(false)
+    }
+    override fun openAccounts()=openFromDeck(Intent(Settings.ACTION_SYNC_SETTINGS))
+    override fun openStorage()=openFromDeck(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))
+    override fun openMail(draft:JsonObject):Boolean{
+        fun addresses(key:String)=draft[key].arr().orEmpty().mapNotNull{it.str()}.toTypedArray()
+        return openFromDeck(composeIntent()
+            .putExtra(Intent.EXTRA_EMAIL,addresses("to"))
+            .putExtra(Intent.EXTRA_CC,addresses("cc"))
+            .putExtra(Intent.EXTRA_BCC,addresses("bcc"))
+            .putExtra(Intent.EXTRA_SUBJECT,draft["subject"].str().orEmpty())
+            .putExtra(Intent.EXTRA_TEXT,draft["body"].str().orEmpty()))
+    }
 
     override fun systemHealth(): JsonObject {
         val memory = ActivityManager.MemoryInfo().also {

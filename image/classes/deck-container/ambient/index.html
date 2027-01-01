@@ -771,6 +771,10 @@ function onEvent(m) {
         meta(stepMark + " " + what + (name ? " · " + name : ""), "tool").dataset.call = m.id || "";
         break;
       }
+      if (m.name === "mail") {
+        meta(stepMark + " Preparing a private mail review", "tool").dataset.call=m.id||"";
+        break;
+      }
       if (m.name === "inspect_image") {
         let host = "";
         try { host = " · " + new URL(m.args.url).hostname; } catch (_) {}

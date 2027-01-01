@@ -33,7 +33,7 @@ Use **Home → More → Review changes** for eligible file edits and **Spaces** 
 
 ## Put it on a device
 
-Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.17.0/holon-deck-1.17.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.17.0/holon-deck-1.17.0-lite.apk) for other processors. The [Android 1.17.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.17.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
+Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.18.0/holon-deck-1.18.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.18.0/holon-deck-1.18.0-lite.apk) for other processors. The [Android 1.18.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.18.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
 
 To install the download or a build of your own, choose either method below.
 
@@ -157,7 +157,9 @@ starts with none of them: each is a switch of Android's own, flipped by you.
 | media | `present_media` queues up to 12 YouTube, video or image links for [Chat](../docs/STUDIO.md#media-in-chat) | A media request in full Chat. Preparing an item contacts the host. |
 | device | `device_status`, `clipboard_write`, `clipboard_read`*, `notify`, `torch`, `camera`, `speak`, `set_volume`, `media_key`, `location`, `list_apps`, `open_app`, `open_url`*, `open_map`, `share`, `set_alarm`*, `set_timer`* | Android's dialog, the first time, where there is one |
 | people | `calendar_events`, `calendar_add` (opens the entry to save), `contacts_find` | the same |
-| drafts | `compose_message`, `compose_email`, `dial`: opened in your own app, for you to send | nothing |
+| drafts | `compose_message`, `dial` open your own app | nothing |
+| email | `mail` prepares a local draft. You can hand it to your mail app after review. Android marks a handoff as unverified. | Turn on [Mail & Body](../docs/MAIL-AND-WRENCH.md) in Home. Sharing a plain-text excerpt with your model requires a separate opt-in and review. |
+| system | `deck_health` can include a Wrench reading of phone storage, memory, battery and thermal state. | Optional Wrench observations. Scheduled samples also need Heartbeat. |
 | texts and calls | `send_message`*, `read_messages`, `place_call`*, `call_history` | Android's dialog, the first time |
 | the other apps | `screen`: see what is on the screen as a numbered outline, and `open`, `tap`, `long_press`, `type`, `scroll`, `swipe`, `press` (back, home, recents, notifications, quick settings, the power menu; lock from Android 9), `wait`, `read`, `point`, and `run` for several steps at once | the deck's **hands**: Settings > Accessibility > Holon |
 | notifications | `notifications`: `list`, `recent`, `open`, `dismiss`, `reply`*, `press`* | **notification access**: Settings > Notifications > Notification access (the place has other names on other phones) |

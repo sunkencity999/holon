@@ -583,10 +583,7 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
     r = await step("compose_message", { to: "555-0100", text: "written by the check, never sent" },
       { away: async () => { opened = front(); if (EMULATOR && /messag/i.test(opened)) drafted = await onScreen("written by the check, never sent"); } });
     check("compose_message opens the messages app with the words written, and sends nothing", written(r, opened) && drafted !== false, [r, opened, drafted]);
-    r = await step("compose_email", { to: "someone@example.com", subject: "the check", body: "written by the check, never sent" }, { away: () => { opened = front(); } });
-    check("compose_email opens the mail app with the message written, and sends nothing", written(r, opened), [r, opened]);
-    r = await step("compose_email", { to: "not an address", subject: "x", body: "y" });
-    check("compose_email refuses what is not an address", /^Error: .*is not a mail address/.test(r), r);
+    await require("./native.cjs")({p,check,tap,step,front,backToDeck,sleep,PKG});
     r = await step("calendar_add", { title: "the check", start: "2031-01-15T15:00", place: "nowhere" }, { away: () => { opened = front(); } });
     check("calendar_add opens the calendar with the event filled in, and saves nothing", written(r, opened) && (/^Error/.test(r) || /"the check" on .* at /.test(r)), [r, opened]);
     r = await step("calendar_add", { title: "backwards", start: "2031-01-15T15:00", end: "2031-01-15T14:00" });

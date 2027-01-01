@@ -411,3 +411,17 @@ body.living #studio .studio-info .studio-row button {padding-inline:.45rem;heigh
 #studio .mind-targets {display:grid;gap:.6rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))}
 #studio .mind-targets label {min-width:0;align-content:end}
 #studio .mind-targets input,#studio .mind-form select {min-width:0;max-width:100%}
+/* Mail proposals never use the HTML viewer or a document's styles. */
+.native-review, #studio .native-access { color:var(--ink); background:var(--panel); border:1px solid var(--line);
+  border-inline-start:3px solid var(--accent); border-radius:.6rem; padding:1rem; overflow-wrap:anywhere; min-width:0; }
+.native-review { font:500 1rem/1.5 system-ui,sans-serif; }
+.native-review p,#studio .native-letter p { white-space:pre-wrap; overflow-wrap:anywhere; unicode-bidi:plaintext; }
+.native-review button { border:1px solid var(--accent); background:var(--panel); color:var(--accent);
+  cursor:pointer; padding:.55rem .82rem; border-radius:.4rem; min-height:44px; margin-inline-end:.5rem; }
+#studio .native-access summary,#studio .studio-card summary { font-weight:650; cursor:pointer; min-height:2rem; }
+#studio .native-access>*+* {margin-top:.7rem}
+#studio .native-access [hidden] {display:none}
+#studio .native-values { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr));gap:.8rem;padding:.75rem 0; }
+#studio .native-values strong { font-size:1.12rem; color:var(--accent); }
+#studio .native-bars { display:flex; align-items:flex-end; gap:3px; height:4rem; margin:.8rem 0; border-bottom:1px solid var(--line); }
+#studio .native-bars i { flex:1; min-width:0; max-width:1.2rem; background:var(--accent); }

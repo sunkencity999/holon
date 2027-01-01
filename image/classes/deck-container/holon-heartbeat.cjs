@@ -168,7 +168,7 @@ async function routineAnswer(input,signal){
       {role:'user',content:input}]});
   return result.response;
 }
-function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,review=infer,context=collect,lookup=research,get,judge,workflowAnswer=routineAnswer,refreshDrive=(job,signal)=>require('./src/tools/google').holonRefresh(job,signal),readPage=webReader.page}={}) {
+function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,nativeService=check===health?()=>require('./holon-native.cjs').current():null,review=infer,context=collect,lookup=research,get,judge,workflowAnswer=routineAnswer,refreshDrive=(job,signal)=>require('./src/tools/google').holonRefresh(job,signal),readPage=webReader.page}={}) {
   const file=path.join(dir,'holon-heartbeat-v1.json');
   let state={version:1,enabled:false},active=null;
   if(fs.existsSync(file)){
@@ -193,7 +193,9 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
     const retry=run==='retryReading'&&state.threadDay===date&&state.retryDay!==date&&state.curiosity?.status==='unavailable';
     if(run==='retryReading'&&!retry)return;
     const manual=run==='scan'||run==='watch';
-    const due=(state.watches||[]).filter(w=>!w.at||at-w.at>=(run==='scan'?60000:HOUR)||at<w.at);
+    let native;
+    try{native=nativeService?.();}catch{ /* optional component */ }
+    const due=(!manual&&native?.paused()?[]:state.watches||[]).filter(w=>!w.at||at-w.at>=(run==='scan'?60000:HOUR)||at<w.at);
     const morning=!retry&&(run==='review'||(hour>=8&&hour<12))&&state.day!==date;
     const explore=retry || (!!state.curiosity && (run==='review'||hour>=8) && state.threadDay!==date);
     const watchOnly=manual||(!morning&&!explore&&run!=='check'&&at>=state.at&&at-state.at<HOUR);
@@ -213,6 +215,7 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
       // Merge each result by ID. Removing a watch during a fetch must
       // never bring it back, even if the same URL is added again.
       for(const w of due){
+        if(!manual&&native?.paused())break;
         if(!safe())return;
         if(!state.watches.some(v=>v.id===w.id))continue;
         let result;
@@ -277,8 +280,18 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,check=health,re
       }
       if(!safe())return;
       report.issues.push(...web.extra,...require('./holon-mind.cjs').issues());
+      let event;
+      if(native?.monitoring()){
+        try{
+          event=await bounded(signal=>native.tick(signal,safe),11000);
+          if(!safe())return;
+          if(event?.recovered)report.checks.push('Wrench · Previous host warning cleared.');
+          if(event)report.issues.push(...event.issues);
+        }catch{report.checks.push('Wrench · Host reading unavailable.');}
+      }
+      if(!safe())return;
       const skillReview=state.skillCounts?.attention||0;
-      const changed=skillReview>(state.skillReview||0)||report.issues.some(x=>!state.report?.issues.includes(x));
+      const changed=event?.changed||skillReview>(state.skillReview||0)||report.issues.some(x=>!state.report?.issues.includes(x));
       save({...state,at,report,web,skillReview,around:around(),unread:Boolean(state.unread||changed)});
       if(morning){
         // Claim today's slot before any provider call, even across restarts.

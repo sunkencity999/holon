@@ -8,11 +8,14 @@ on:
       - "tests/test_container.py"
       - "app/companion/**"
       - "app/macos/**"
+      - "app/thunderbird/**"
+      - "tests/browser/native.cjs"
       - "app/install-app.sh"
       - "tests/test_app.py"
       - "image/classes/deck-container/**"
       - "deck/update.py"
       - "tests/windows/window-controls.*"
+      - "tests/windows/mail*"
       - "tests/browser/window-gtk.py"
       - "holon"
       - "tests/test_launcher.py"
@@ -162,6 +165,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - if: runner.os == 'Windows'
+        run: node tests/windows/mail.cjs
+      - if: runner.os == 'macOS'
+        run: osacompile -l JavaScript -o "$RUNNER_TEMP/mail.scpt" image/classes/deck-container/holon-mail.jxa
       - name: Verify staged PRE, Holon identity, speech and vision
         shell: bash
         env:
@@ -182,7 +189,7 @@ jobs:
           npm ci --prefix "$web" --ignore-scripts --no-audit --no-fund
           npm ci --prefix "$web/holon-vision" --ignore-scripts --no-audit --no-fund
           HOLON_WEB="$web" node --test tests/remote-images.cjs
-          node --test tests/cognition.cjs tests/desktop-jobs.cjs tests/smart-pull.cjs tests/reflection.cjs
+          node --test tests/cognition.cjs tests/desktop-jobs.cjs tests/desktop-native.cjs tests/smart-pull.cjs tests/reflection.cjs
           node tests/desktop-vision.cjs "$web"
           if [ "$RUNNER_OS" = Linux ]; then
             python -m unittest tests.test_container.Dashboard.test_service_name_only_exposes_boolean_voice_status_in_compose tests.test_container.SourceCatalog

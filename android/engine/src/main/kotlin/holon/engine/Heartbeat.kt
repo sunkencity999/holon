@@ -43,7 +43,7 @@ class Heartbeat(
     val tool = object : Tool("deck_health","Check this device's OS, storage, memory, battery, heat, connectivity and Holon services. Read-only suggestions, no private brief or actions.",
         params(),"core",core=true) {
         override val harmless = true
-        override fun run(args: JsonObject, ctx: ToolContext): String = health().compact()
+        override fun run(args: JsonObject, ctx: ToolContext): String = health().with("wrench" to (engine.native.observe(ctx.session)?:Skip)).compact()
     }
 
     private fun health(): JsonObject {
@@ -327,7 +327,7 @@ class Heartbeat(
         val last=state["at"].long()
         val watchOnly=op=="scan" || op=="watch" || (!morning && !explore && op!="check" && last!=null && at-last in 0 until HOUR)
         val interval=if(op=="scan")60000L else HOUR
-        val due=watches().filter { w-> w["at"].long()?.let { at-it !in 0 until interval } ?: true }
+        val due=if(engine.native.paused()&&op!="scan"&&op!="watch")emptyList() else watches().filter { w-> w["at"].long()?.let { at-it !in 0 until interval } ?: true }
         val weekday=java.util.Calendar.getInstance().apply{timeInMillis=at}.get(java.util.Calendar.DAY_OF_WEEK)-1
         val work=if(op!="auto")emptyList() else workflows().filter {
             it["last"].str()!=date && hour>=(it["hour"].int()?:24) && it["day"].int() in listOf(-1,weekday)
@@ -385,8 +385,10 @@ class Heartbeat(
             if (active!==abort || !enabled) return
             val previous=state["report"]["issues"].arr().orEmpty().mapNotNull { it.str() }
             val skillReview=state["skillCounts"]["attention"].int() ?: 0
-            val fresh=skillReview>(state["skillReview"].int() ?: 0) || all.any { it !in previous }
-            save(state.with("report" to report.with("issues" to all),"at" to at,"web" to web,"skillReview" to skillReview,
+            val change=runCatching{engine.native.tick()}.getOrDefault(false)
+            val combined=all+engine.native.issues()
+            val fresh=change||skillReview>(state["skillReview"].int() ?: 0) || all.any { it !in previous }
+            save(state.with("report" to report.with("issues" to combined),"at" to at,"web" to web,"skillReview" to skillReview,
                 "around" to (state["around"].obj()?.let { sense(it,seen,at) } ?: Skip),
                 "unread" to (fresh || state["unread"].bool()==true)))
             if (morning) save(state.with("day" to date))

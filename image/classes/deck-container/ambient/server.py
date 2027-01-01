@@ -1089,7 +1089,7 @@ class Handler(BaseHTTPRequestHandler):
             "/*HOLON_CONFIG*/null": json.dumps(config).replace("</", "<\\/"),
             "/*HOLON_THEME_CSS*/": css,
             "/*HOLON_THEME_JS*/": script,
-            "/*HOLON_STUDIO_JS*/": "\n".join(asset("js", name) for name in ("instruments", "social", "front", "pilot", "web", "evolution", "skills", "living", "continuity", "studio", "media")),
+            "/*HOLON_STUDIO_JS*/": "\n".join(asset("js", name) for name in ("instruments", "native", "social", "front", "pilot", "web", "evolution", "skills", "living", "continuity", "studio", "media")),
             "/*HOLON_STUDIO_CSS*/": "\n".join(asset("css", name) for name in ("palettes", "studio", "living", "media", "web")),
             "/*HOLON_DESKTOP_JS*/": asset("js"),
             "/*HOLON_DESKTOP_CSS*/": asset("css"),

@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Holon Mail",
+  "version": "1.0",
+  "description": "Connect this Thunderbird profile to the local Holon helper.",
+  "browser_specific_settings": {"gecko": {"id": "mail@holon.deck", "strict_min_version": "140.0"}},
+  "permissions": ["nativeMessaging", "accountsRead", "messagesRead", "compose", "compose.save", "compose.send"],
+  "background": {"scripts": ["background.js"]}
+}

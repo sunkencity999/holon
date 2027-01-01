@@ -57,6 +57,16 @@ async function checkHostHealth() {
     const report=await load('holon-body.cjs').health();
     assert(report.checks.some(c=>c.startsWith('Host CPU ·')),JSON.stringify(report));
     assert(report.checks.some(c=>c.startsWith('System storage ·')));
+    assert.equal(bridge.hello().holonNative,1);
+    const native=load('holon-native.cjs').create({dir:root});
+    const initial=await native.studio('test',{op:'status'});
+    assert.equal(initial.where,'host');
+    assert(!initial.body&&!initial.mail);
+    await native.studio('test',{...initial,op:'configure',body:true});
+    const sample=await native.once('test');
+    assert(sample.now?.source && sample.now.freeGiB>=0,JSON.stringify(sample));
+    assert(!JSON.stringify(sample).includes(root));
+    assert.equal(native.inspect('test').latest,null);
     assert.equal(actions,0);
     assert(!JSON.stringify(report).includes(root));
   }finally{
@@ -78,7 +88,10 @@ const server = http.createServer((req,res) => {
   req.on('data', data => body += data);
   req.on('end', () => {
     requests.push(JSON.parse(body));
-    const call = requests.at(-1).model==='long-test' ? ['list_dir',{path:root}] : [
+    const call = requests.at(-1).model==='native-fixture' ? [
+      ['deck_health',{}],
+      ['mail',{action:'compose',to:'support@example.org',subject:'Storage',body:'Synthetic-private-report'}]
+    ][requests.filter(r=>r.model==='native-fixture').length-1] : requests.at(-1).model==='long-test' ? ['list_dir',{path:root}] : [
       ['deck_status',{}], ['computer',{action:'see'}], ['computer',{action:'screenshot'}], ['deck_status',{}],
       ['deck_inspect',{}], ['deck_inspect',{component:'dashboard',search:'def voice_status'}],
       ['deck_inspect',{file:'holon/image/classes/deck-container/ambient/server.py',start:1}], ['deck_health',{}],
@@ -431,6 +444,37 @@ server.listen(0,'127.0.0.1',async () => {
       assert(!saved.some(m=>m.role==='tool'||m.tool_calls));
       assert.match(saved.at(-1).content,/Step limit reached/);
       assert(!saved.at(-1).content.includes('<tool_call>'));
+    }
+    // The first Mail & Body task. Stay local and never open a real mail app.
+    {
+      const sid='web:test-'+randomBytes(16).toString('hex'),sent=[];
+      const n=load('holon-native.cjs').current();
+      const initial=await n.studio(sid,{op:'status'});
+      assert(!requests[0].tools.some(t=>t.function.name==='mail'));
+      await n.studio(sid,{...initial,op:'configure',mail:true,body:true});
+      const channel=new EventEmitter();channel.readyState=1;
+      await new Promise((resolve,reject)=>{
+        channel.send=data=>{
+          const event=JSON.parse(data);sent.push(event);
+          if(event.type==='error'||event.type==='confirm_request')reject(Error(event.message||event.tool));
+          if(event.type==='done')resolve();
+        };
+        const dispatch=attach(channel,()=>sid,{appendMessage,cwd:root,routeAndRespond:opts=>
+          runWithProviderOverride({type:'openai',model:'native-fixture',
+            base_url:'http://127.0.0.1:'+server.address().port+'/v1'},()=>runToolLoop(opts))});
+        dispatch({type:'holon_start',id:randomBytes(16).toString('hex'),mode:'pre',
+          content:'Check host storage and prepare an email draft for support.'});
+      });
+      const calls=requests.filter(req=>req.model==='native-fixture');
+      assert(calls[0].tools.some(t=>t.function.name==='mail'));
+      assert(!calls[0].tools.some(t=>t.function.name==='apple_mail'));
+      assert(sent.some(e=>e.type==='tool_result'&&e.name==='deck_health'&&e.output.includes('wrench')));
+      const card=sent.find(e=>e.type==='holon_native');
+      assert.equal(card?.item.draft.body,'Synthetic-private-report');
+      assert(!JSON.stringify(getSessionMessages(sid)).includes('Synthetic-private-report'));
+      assert(!JSON.stringify(calls.slice(1)).includes('Synthetic-private-report'));
+      assert(!JSON.stringify(sent.filter(e=>e.type!=='holon_native')).includes('Synthetic-private-report'));
+      assert.equal(n.inspect(sid).latest,null);
     }
     // Exercise the real PRE provider resolver without contacting a runtime.
     {

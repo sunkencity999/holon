@@ -3,6 +3,7 @@
 All integration points must match. Older or changed PRE versions keep their
 original chat protocol and cannot be selected for restricted work.
 """
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -13,7 +14,8 @@ HERE = Path(__file__).resolve().parent
 
 # Holon's own files, placed beside PRE's server.js. The presence helpers are
 # one per system; each machine runs the one that is its own.
-ADDED = ("holon-living.cjs", "holon-drive.cjs", "holon-jobs.cjs", "holon-studio.cjs", "holon-heartbeat.cjs", "holon-reflection.cjs", "holon-checkpoints.cjs", "holon-senses.cjs", "holon-self.cjs", "holon-gate.cjs", "holon-presence.cjs",
+ADDED = ("holon-host.cjs", "holon-native.cjs", "holon-mail.jxa", "holon-mail.ps1", "holon-thunderbird.cjs",
+         "holon-wrench.cjs", "wrench-trend.py", "holon-living.cjs", "holon-drive.cjs", "holon-jobs.cjs", "holon-studio.cjs", "holon-heartbeat.cjs", "holon-reflection.cjs", "holon-checkpoints.cjs", "holon-senses.cjs", "holon-self.cjs", "holon-gate.cjs", "holon-presence.cjs",
          "holon-presence.ps1", "holon-presence.jxa", "holon-presence.py",
          "holon-body.cjs", "holon-mind.cjs", "holon-cognition.cjs", "holon-smart.cjs", "holon-models.json", "holon-public.cjs", "holon-curiosity.cjs", "holon-curiosity.json")
 
@@ -25,7 +27,7 @@ HOLON = {
     "runtime": [CLASS + name for name in ("install.sh", "Dockerfile", "entrypoint.sh", "compose.yaml",
                                            "compose.host.yaml", "mind_probe.py", "integrate.py")],
     "windows": ["app/windows/companion.ps1", "app/windows/native/holon.ps1", "app/windows/native/stage-pre.ps1", "app/windows/holon-app.ps1"],
-    "dashboard": [CLASS + "ambient/" + name for name in ("server.py", "index.html", "desktop.js", "living.js", "continuity.js", "studio.js", "evolution.js", "skills.js", "social.js", "front.js", "pilot.js", "web.js", "web.css", "living.css", "studio.css", "palettes.css", "instruments.js", "media.js", "media.css", "themes/yako.js")],
+    "dashboard": [CLASS + "ambient/" + name for name in ("server.py", "index.html", "desktop.js", "living.js", "continuity.js", "studio.js", "native.js", "evolution.js", "skills.js", "social.js", "front.js", "pilot.js", "web.js", "web.css", "living.css", "studio.css", "palettes.css", "instruments.js", "media.js", "media.css", "themes/yako.js")],
     "mac": ["app/macos/holon-window.swift", "app/install-app.sh"],
     "control": [CLASS + name for name in (*ADDED, "holon-vision/index.cjs")],
     "companion": ["app/companion/" + name for name in ("main.cjs", "web-host.cjs", "web-bar.html", "web-bar.cjs", "web-preload.cjs", "web-policy.cjs", "pilot-dom.js", "scope.cjs", "scope.py", "scope.swift", "scope.ps1")],
@@ -141,6 +143,24 @@ for (const o of ALLOWED_WS_ORIGINS) {"""),
          "Math.min(Math.max(Math.floor(Number(maxTurns) || 15), 1), require('../constants').MAX_TOOL_TURNS)")],
     "src/mcp-server.js": [("default 15, max 30", "default 15, max 60")],
     "src/tools.js": [
+        # PRE also maps "mail" to Gmail. Preserve standalone PRE's aliases,
+        # but resolve all three Holon dispatch paths before legacy connectors.
+        ("const ALIASES = {", """function nativeMail(name,signal){
+  if(!signal?.holon||typeof name!=='string')return false;
+  const key=name.split(':').pop();
+  return key==='mail'||(signal.holon.mail&&['email','send_email','send_mail','email_send','read_mail','inbox','mailbox'].includes(key));
+}
+const ALIASES = {"""),
+        ("name = ALIASES[name] || name;", "name = nativeMail(name,opts?.signal)?'mail':ALIASES[name] || name;"),
+        ("n = ALIASES[n] || n;", "n = nativeMail(n,signal)?'mail':ALIASES[n] || n;"),
+        ("name: ALIASES[tc.function?.name] || tc.function?.name || 'unknown',", "name: nativeMail(tc.function?.name,signal)?'mail':ALIASES[tc.function?.name] || tc.function?.name || 'unknown',"),
+        ("case 'gmail': return googleTool.gmail(args);", "case 'gmail': return opts?.signal?.holon?.mail ? 'Error: Use the selected mail client in Home.' : googleTool.gmail(args);"),
+        ("tool: toolName, args: toolArgs, outcome", "tool: toolName, args: signal?.holon && toolName==='mail'?{}:toolArgs, outcome", 2),
+        ("assistantMsg.tool_calls = result.toolCalls;", """assistantMsg.tool_calls = result.toolCalls.map(tc =>
+          nativeMail(tc.function?.name,signal) ? {id:tc.id,type:'function',function:{name:'mail',arguments:{action:['status','compose','search','send','save','setup'].includes(tc.function.arguments?.action)?tc.function.arguments.action:'review'}}} : tc);"""),
+        ("tool: toolName, args: toolArgs, sessionId, cwd", "tool: toolName, args: signal?.holon && toolName==='mail'?{}:toolArgs, sessionId, cwd"),
+        ("tool: toolName, args: toolArgs, output: output?.slice(0, 4000)", "tool: toolName, args: signal?.holon && toolName==='mail'?{}:toolArgs, output: output?.slice(0, 4000)"),
+        ("case 'apple_mail': return mailTool.mail(args);", "case 'apple_mail': return opts?.signal?.holon ? 'Error: Use the reviewed mail tool in Holon.' : mailTool.mail(args);"),
         ("return filesTool.fileWrite(args, cwd);", "return require('../holon-checkpoints.cjs').edit(opts,args,cwd,()=>filesTool.fileWrite(args,cwd));"),
         ("return filesTool.fileEdit(args, cwd);", "return require('../holon-checkpoints.cjs').edit(opts,args,cwd,()=>filesTool.fileEdit(args,cwd));"),
         ("const turnLimit = maxTurns || MAX_TOOL_TURNS;", "const turnLimit = maxTurns || MAX_TOOL_TURNS + 1;"),
@@ -175,6 +195,10 @@ const deck = require('../holon-self.cjs');"""),
     senses.screenRequest(userMessage) || !!(signal?.holon?.camera &&
     /\b(camera|webcam|look through (my|the) lens|what (can |do )?you see)\b/i.test(userMessage || '')) || !!(lastUserMsg"""),
         ("cachedTools = buildToolDefs({ activeDomains });", """cachedTools = [...buildToolDefs({ activeDomains }), senses.statusTool, deck.tool, require('../holon-heartbeat.cjs').tool];
+      if (signal?.holon) {
+        cachedTools = cachedTools.filter(t => t.function?.name !== 'apple_mail' && !(signal.holon.mail && t.function?.name==='gmail'));
+        if (signal.holon.mail) cachedTools.push(signal.holon.mail.tool);
+      }
       if (signal?.holon?.pilot) cachedTools = [...cachedTools, require('../holon-jobs.cjs').pilotTool];
       if (signal?.holon?.watch) cachedTools = [...cachedTools, require('../holon-living.cjs').viewTool];
       if (signal?.holon?.watch?.cues) cachedTools = [...cachedTools, require('../holon-living.cjs').tool];
@@ -218,8 +242,13 @@ const deck = require('../holon-self.cjs');"""),
     if (result.response || result.toolCalls)"""),
         ("case 'system_info': return systemTool.systemInfo();", """case 'web_pilot': return opts?.signal?.holon?.pilot?.(args) ?? 'Error: use Holon Chat';
     case 'deck_status': return senses.status(desktop, true, 2000);
-    case 'deck_health': return JSON.stringify(await require('../holon-heartbeat.cjs').health());
-    case 'deck_inspect': return deck.inspect(args, desktop, opts?.signal?.holon?.mode);
+    case 'mail': return opts?.signal?.holon?.mail?.run(args) ?? 'Error: Enable Mail in Home for this workspace.';
+    case 'deck_health': {
+      const report=await require('../holon-heartbeat.cjs').health();
+      if(opts?.signal?.holon?.observe)report.wrench=await opts.signal.holon.observe();
+      return JSON.stringify(report);
+    }
+    case 'deck_inspect': return deck.inspect(args, desktop, opts?.signal?.holon?.mode, opts?.signal?.holon?.nativeStatus?.());
     case 'present_media': return opts?.signal?.holon?.present?.(args.urls) ?? 'Error: use direct Markdown links in your reply.';
     case 'window_view': return opts?.signal?.holon?.watch?.recall() ?? 'Error: no shared window.';
     case 'point_window': return opts?.signal?.holon?.watch?.point(args) ?? 'Error: no shared window.';
@@ -302,17 +331,40 @@ function dispatchChat(opts) {"""),
     # A distinct read-only request over the existing authenticated bridge.
     # No desktop call, tool arguments, focus change, or screen capture.
     "src/host-bridge.js": [
+        ("version: str(raw.version, 40),", "version: str(raw.version, 40), holonNative: raw.holonNative===1?1:0,"),
         ("  const id = ++callSeq;", """  return queueCall(s,tool,args,ctx,false);
+}
+function holonNative(data,signal) {
+  return session?.hello.holonNative===1 ? queueCall(session,'holonNative',data,{signal},false) : Promise.resolve('null');
 }
 function holonHealth(signal) {
   return session ? queueCall(session,'health',{},{signal},true) : Promise.resolve('null');
 }
 function queueCall(s,tool,args,ctx,health) {
   const id = ++callSeq;"""),
-        ("const sent = write({ cmd: 'call', id, tool,", "const sent = write(health ? { cmd: 'holonHealth', id } : { cmd: 'call', id, tool,"),
-        ("configured, connected, hello, status, call, recordable,", "configured, connected, hello, status, call, holonHealth, recordable,")],
+        ("const sent = write({ cmd: 'call', id, tool,", "const sent = write(tool==='holonNative' ? {cmd:'holonNative', id, data:args} : health ? { cmd: 'holonHealth', id } : { cmd: 'call', id, tool,"),
+        ("configured, connected, hello, status, call, recordable,", "configured, connected, hello, status, call, holonHealth, holonNative, recordable,")],
     "src/host-bridge-agent.js": [
-        ("      case 'call':", """      case 'holonHealth': {
+        ("permissions, version: preVersion()", "permissions, holonNative: this.allow ? 0 : 1, version: preVersion()"),
+        ("      case 'abort':", "      case 'abort':\n        this.nativeJobs?.get(msg.id)?.abort();"),
+        ("      case 'call':", """      case 'holonNative': {
+        const session=this.session, gate=require('../holon-gate.cjs'), epoch=gate.read();
+        const reply=value=>{
+          if(this.attached && this.session===session)this._send({type:'result',id:msg.id,output:JSON.stringify(value)});
+        };
+        const jobs=this.nativeJobs ||= new Map();
+        if(!epoch||this.allow||jobs.size>=4||jobs.has(msg.id)){reply(null);break;}
+        const control=new AbortController();
+        jobs.set(msg.id,control);
+        const valid=()=>this.attached&&this.session===session&&epoch===gate.read()&&!control.signal.aborted;
+        const poll=setInterval(()=>{if(!valid())control.abort();},60);
+        const timeout=setTimeout(()=>control.abort(),23000);
+        require('../holon-host.cjs').execute(msg.data,control.signal)
+          .then(out=>reply(valid()?out:null),e=>reply({error:e.message==='Access denied'?'Access denied':'unavailable'}))
+          .finally(()=>{clearInterval(poll);clearTimeout(timeout);jobs.delete(msg.id);});
+        break;
+      }
+      case 'holonHealth': {
         const session = this.session;
         const send = body => {
           if (this.attached && this.session === session)
@@ -534,6 +586,12 @@ def integrate(web):
     for name in (*ADDED, "holon-sources.json", "holon-vision"):
         if (web / name).exists() or (web / name).is_symlink():
             return False
+    # Check the pure Wrench module before replacing a working staged engine.
+    # Windows checkouts can use CRLF. read_text normalizes it, like intact().
+    source = (HERE / "wrench-trend.py").read_text(encoding="utf-8")
+    expected = hashlib.sha256(source.encode("utf-8")).hexdigest()
+    if f"const digest='{expected}';" not in (HERE / "holon-wrench.cjs").read_text(encoding="utf-8"):
+        raise ValueError("Wrench component failed validation. Keep the previous engine.")
     (web / "holon-vision").mkdir()
     for name in ("index.cjs", "package.json", "package-lock.json"):
         shutil.copy2(HERE / "holon-vision" / name, web / "holon-vision" / name)
