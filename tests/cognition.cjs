@@ -5,6 +5,29 @@ const path=require('node:path'),os=require('node:os'),fs=require('node:fs');
 const cog=require('../image/classes/deck-container/holon-cognition.cjs');
 const mind=require('../image/classes/deck-container/holon-mind.cjs');
 
+test('only large local prompts get a longer wait until the first body byte',()=>{
+  const {EventEmitter}=require('node:events');
+  function watch(bytes,local=true,configured=''){
+    const req=new EventEmitter(),res=new EventEmitter(),waits=[],timeouts=[];
+    req.setTimeout=(ms,fn)=>{waits.push(ms);if(fn)req.once('timeout',fn);};
+    mind.streamTimeout(req,'x'.repeat(bytes),local,ms=>timeouts.push(ms),configured);
+    req.emit('response',res);
+    return {req,res,waits,timeouts};
+  }
+  const large=watch(565804);
+  assert.deepEqual(large.waits,[276500]);
+  large.res.emit('data','first');large.res.emit('data','second');
+  assert.deepEqual(large.waits,[276500,120000]);
+  large.req.emit('timeout');
+  assert.deepEqual(large.timeouts,[120000]);
+  const capped=watch(2000000);
+  capped.req.emit('timeout');
+  assert.deepEqual(capped.timeouts,[600000]);
+  assert.deepEqual(watch(128).waits,[120000]);
+  assert.deepEqual(watch(565804,false).waits,[120000]);
+  assert.deepEqual(watch(565804,true,'75000').waits,[75000]);
+});
+
 test('91% on a one-word answer stays quiet, slow work suggests a scoped trial',()=>{
   const policy=mind.defaults;
   const rows=Array.from({length:5},()=>({task:'chat',thought:10,total:11,visible:1,first:40}));

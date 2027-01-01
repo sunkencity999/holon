@@ -159,6 +159,17 @@ test('addresses, headers, attachments and operator-controlled paths are refused'
   }
   await assert.rejects(host.execute({version:1,scope:host.hash('x'),op:'shell'},signal()));
 });
+test('only the exact standalone Mail & Body draft requests a focused device check',()=>{
+  const {deviceQuestion,deviceCheck}=from('native');
+  const ui=fs.readFileSync(path.join(__dirname,'../image/classes/deck-container/ambient/native.js'),'utf8');
+  assert(ui.includes(JSON.stringify(deviceQuestion)));
+  const job={mode:'pre',observe:()=>{}};
+  assert(deviceCheck(deviceQuestion,job));
+  assert.equal(deviceCheck(deviceQuestion+' Compare to our earlier discussion.',job),null);
+  for(const change of [{mode:'guide'},{observe:null},{watch:{}},{page:{}},{advice:'procedure'},{steers:['stop']}]){
+    assert.equal(deviceCheck(deviceQuestion,{...job,...change}),null);
+  }
+});
 test('Wrench follows the live Chat model without copying it to the helper or device store',async t=>{
   let selected='fixture-first';
   const {dir,requests,n,sid,grant,run}=fake(t,{model:()=>selected});

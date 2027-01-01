@@ -477,6 +477,46 @@ server.listen(0,'127.0.0.1',async () => {
       assert(!JSON.stringify(sent.filter(e=>e.type!=='holon_native')).includes('Synthetic-private-report'));
       assert.equal(n.inspect(sid).latest,null);
     }
+    // Keep the large transcript intact, including any old readings. Only the
+    // current tool result should reach the selected model, even on a refusal.
+    for(const mode of ['pre','step']){
+      const job=randomBytes(16).toString('hex'),sid='web:test-'+job,sent=[];
+      const native=load('holon-native.cjs'),n=native.current(),model='device-'+mode;
+      const prefs=await n.studio(sid,{op:'status'});
+      await n.studio(sid,{...prefs,op:'configure',body:true});
+      const prior='old-reading-'.repeat(48000);
+      appendMessage(sid,{role:'user',content:prior});
+      appendMessage(sid,{role:'assistant',content:'Old result'});
+      const channel=new EventEmitter();channel.readyState=1;
+      await new Promise((resolve,reject)=>{
+        channel.send=data=>{
+          const event=JSON.parse(data);sent.push(event);
+          if(event.type==='confirm_request')
+            queueMicrotask(()=>dispatch({type:'confirm',job,id:event.id,approved:false}));
+          if(event.type==='error')reject(Error(event.message));
+          if(event.type==='done')resolve();
+        };
+        const dispatch=attach(channel,()=>sid,{appendMessage,cwd:root,routeAndRespond:opts=>
+          runWithProviderOverride({type:'openai',model,base_url:'http://127.0.0.1:'+server.address().port+'/v1'},
+            ()=>load('src/tools').routeAndRespond(opts))});
+        dispatch({type:'holon_start',id:job,mode,content:native.deviceQuestion});
+      });
+      const calls=requests.filter(r=>r.model===model);
+      assert.equal(calls.length,1);
+      assert(!calls[0].tools?.length);
+      assert(!JSON.stringify(calls).includes('old-reading-'));
+      const messages=calls[0].messages;
+      assert.deepEqual(messages.map(m=>m.role),['system','user','assistant','tool']);
+      assert.equal(messages[1].content,native.deviceQuestion);
+      assert.equal(messages[2].tool_calls[0].function.name,'deck_health');
+      assert.equal(messages[3].tool_call_id,messages[2].tool_calls[0].id);
+      assert.match(messages[3].content,mode==='pre'?/"wrench"/:/skipped by user/);
+      assert.deepEqual(sent.filter(e=>e.type==='tool_call').map(e=>e.name),['deck_health']);
+      assert.equal(sent.filter(e=>e.type==='confirm_request').length,mode==='step'?1:0);
+      const saved=getSessionMessages(sid);
+      assert(saved[0].content===prior);
+      assert.equal(saved.at(-1).content,'Finished');
+    }
     // Exercise the real PRE provider resolver without contacting a runtime.
     {
       const original=load('src/connections').getProvider();

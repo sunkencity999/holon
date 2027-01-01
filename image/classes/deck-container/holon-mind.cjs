@@ -188,6 +188,21 @@ function summary(){
 function issues(){
   try{const p=active(),s=current(p).read();return review(s,support(p,s)).issues;}catch{return [];}
 }
+// A local server can be busy reading a long transcript before the first
+// response body byte. Extend only that wait, never the stall limit mid-stream.
+function streamTimeout(req,body,local,onTimeout,configured=process.env.PRE_STREAM_IDLE_MS){
+  const idle=parseInt(configured||'120000',10);
+  let wait=idle;
+  if(local&&!configured){
+    // Allow 500 ms per KiB of serialized input, up to ten minutes.
+    wait=Math.max(idle,Math.min(600000,Math.ceil(Buffer.byteLength(body)/1024)*500));
+    if(wait>idle)req.once('response',res=>res.once('data',()=>{
+      wait=idle;
+      req.setTimeout(idle);
+    }));
+  }
+  req.setTimeout(wait,()=>onTimeout(wait));
+}
 async function stream(opts,dispatch){
   const job=opts.signal?.holon;
   if((!job?.task&&!opts.holonTask)||opts.escalate)return dispatch(opts);
@@ -274,4 +289,4 @@ async function stream(opts,dispatch){
     temperature:rejected==='sampling'?null:temp,reasoning:plan.reasoning},s.rev,rejected,ignored);
   return result;
 }
-module.exports={handle,summary,selectedModel,issues,stream,classify,policy,review,store,defaults};
+module.exports={handle,summary,selectedModel,issues,stream,streamTimeout,classify,policy,review,store,defaults};
