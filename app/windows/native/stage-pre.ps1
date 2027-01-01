@@ -52,9 +52,21 @@ $Startup = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup
 foreach ($tool in @('git', 'node', 'npm.cmd', 'tar')) {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { Stop-With "$tool was not found on this machine." }
 }
+# The pinned web reader requires jsdom's Node range. Check before npm or a swap.
+$nodeVersion = [version](& node -p 'process.versions.node')
+if (-not (($nodeVersion.Major -eq 20 -and $nodeVersion.Minor -ge 19) -or
+           ($nodeVersion.Major -eq 22 -and $nodeVersion.Minor -ge 13) -or $nodeVersion.Major -ge 24)) {
+    Stop-With "Node.js $nodeVersion cannot run the pinned PRE web reader. Install Windows Node.js 24+ (LTS), then retry. The live PRE is untouched."
+}
 $python = $null
 foreach ($c in @(Get-Command python.exe -All -ErrorAction SilentlyContinue)) { if ((-not $python) -and $c.Source -notmatch '\\WindowsApps\\') { $python = $c.Source } }
+if (-not $python -and (Get-Command py.exe -ErrorAction SilentlyContinue)) {
+    $python = Invoke-Quiet py.exe @('-3', '-c', 'import sys;print(sys.executable)') | Select-Object -Last 1
+    if ($LASTEXITCODE) { $python = $null }
+}
 if (-not $python) { Stop-With 'Python 3 was not found on this machine.' }
+Invoke-Quiet $python @('-I', '-c', 'import sys,dataclasses;sys.exit(sys.version_info<(3,8))') | Out-Null
+if ($LASTEXITCODE) { Stop-With 'Python 3.8 or later is required for PRE and Wrench.' }
 if (-not (Test-Path -LiteralPath (Join-Path $PreSrc '.git'))) { Stop-With "$PreSrc is not a PRE checkout (PRE_SRC names another place)." }
 
 if (-not $Ref) { $Ref = (Get-Content -LiteralPath (Join-Path $Class 'PRE_REVISION') -TotalCount 1).Trim() }
@@ -107,26 +119,29 @@ try {
     if ($LASTEXITCODE -ne 0) { $npmOut | Select-Object -Last 15 | ForEach-Object { Write-Host "    $_" }; Stop-With 'npm could not install PRE''s packages; the live PRE is untouched.' }
 } finally { Pop-Location }
 
-# The Holon protocol: every insertion point must match, or the copy stays plain PRE.
+# Reject a partial engine before stopping or replacing the running copy.
 $env:PYTHONUTF8 = '1'
 $said = Invoke-Quiet $python @((Join-Path $Class 'integrate.py'), $web)
-$integrated = (Test-Path -LiteralPath (Join-Path $web 'holon-jobs.cjs')) -and (Test-Path -LiteralPath (Join-Path $web 'holon-gate.cjs'))
-if ($integrated) {
-    $vision = Join-Path $web 'holon-vision'
-    $npmOut = Invoke-Quiet npm.cmd @('ci', '--prefix', $vision, '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund')
-    if ($LASTEXITCODE -ne 0) { Stop-With 'Cannot install the locked image decoder. The live PRE is untouched.' }
-    $check = Invoke-Quiet node @('-e', 'require(process.argv[1])', (Join-Path $vision 'node_modules\sharp'))
-    if ($LASTEXITCODE -ne 0) { Stop-With 'Cannot load the image decoder. The live PRE is untouched.' }
-    if (-not (Test-Path -LiteralPath (Join-Path $web 'holon-sources.json'))) { Stop-With 'Missing Holon source catalog. The live PRE is untouched.' }
-    foreach ($f in @('server.js', 'src\context.js', 'src\ollama.js', 'src\tools.js', 'src\host-bridge-agent.js', 'src\tools\computer.js', 'src\tools\desktop-local.js', 'holon-jobs.cjs', 'holon-studio.cjs', 'holon-mind.cjs', 'holon-cognition.cjs', 'src\inference.js', 'holon-drive.cjs', 'holon-heartbeat.cjs', 'holon-reflection.cjs', 'holon-checkpoints.cjs', 'src\skills.js', 'holon-senses.cjs', 'holon-self.cjs', 'holon-gate.cjs', 'holon-presence.cjs', 'holon-native.cjs', 'holon-host.cjs', 'holon-wrench.cjs', 'holon-thunderbird.cjs')) {
-        $check = Invoke-Quiet node @('--check', (Join-Path $web $f))
-        if ($LASTEXITCODE -ne 0) { $check | Select-Object -Last 6 | ForEach-Object { Write-Host "    $_" }; Stop-With "the integrated $f does not parse; the live PRE is untouched." }
-    }
-    Say 'Holon protocol integrated (Show me, Step, PRE).'
-} else {
-    $said | ForEach-Object { Write-Host "    $_" }
-    Say 'Holon scoped jobs are unavailable on this PRE revision: the staged copy is plain PRE.'
+if ($LASTEXITCODE -ne 0) {
+    $said | Select-Object -Last 8 | ForEach-Object { Write-Host "    $_" }
+    Stop-With 'Holon could not integrate this PRE revision. The live PRE is untouched.'
 }
+foreach ($file in @('holon-jobs.cjs','holon-gate.cjs','holon-mail.ps1','wrench-trend.py','holon-sources.json')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $web $file) -PathType Leaf)) { Stop-With "Missing $file. The live PRE is untouched." }
+}
+$integrated = $true
+$check = Invoke-Quiet node @('-e', 'if(!require(process.argv[1]).intact())process.exit(1)', (Join-Path $web 'holon-wrench.cjs'))
+if ($LASTEXITCODE -ne 0) { Stop-With 'Wrench forecast verification failed. The live PRE is untouched.' }
+$vision = Join-Path $web 'holon-vision'
+$npmOut = Invoke-Quiet npm.cmd @('ci', '--prefix', $vision, '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund')
+if ($LASTEXITCODE -ne 0) { Stop-With 'Cannot install the locked image decoder. The live PRE is untouched.' }
+$check = Invoke-Quiet node @('-e', 'require(process.argv[1])', (Join-Path $vision 'node_modules\sharp'))
+if ($LASTEXITCODE -ne 0) { Stop-With 'Cannot load the image decoder. The live PRE is untouched.' }
+foreach ($f in @('server.js', 'src\context.js', 'src\ollama.js', 'src\tools.js', 'src\host-bridge-agent.js', 'src\tools\computer.js', 'src\tools\desktop-local.js', 'holon-jobs.cjs', 'holon-studio.cjs', 'holon-mind.cjs', 'holon-cognition.cjs', 'src\inference.js', 'holon-drive.cjs', 'holon-heartbeat.cjs', 'holon-reflection.cjs', 'holon-checkpoints.cjs', 'src\skills.js', 'holon-senses.cjs', 'holon-self.cjs', 'holon-gate.cjs', 'holon-presence.cjs', 'holon-native.cjs', 'holon-host.cjs', 'holon-wrench.cjs', 'holon-thunderbird.cjs')) {
+    $check = Invoke-Quiet node @('--check', (Join-Path $web $f))
+    if ($LASTEXITCODE -ne 0) { $check | Select-Object -Last 6 | ForEach-Object { Write-Host "    $_" }; Stop-With "the integrated $f does not parse; the live PRE is untouched." }
+}
+Say 'Holon protocol integrated (Show me, Step, PRE, Native Mail and Wrench).'
 $holonRef = (Invoke-Quiet git @('-C', $Repo, 'rev-parse', 'HEAD') | Select-Object -Last 1)
 $stamp = '{"pre_ref": "' + $full + '", "holon_ref": "' + $holonRef + '", "integrated": ' + "$integrated".ToLower() + ', "local_edits": "' + $carried + '", "staged_at": "' + (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') + '"}'
 [System.IO.File]::WriteAllText((Join-Path $Fresh 'holon-stage.json'), $stamp + "`n", (New-Object System.Text.UTF8Encoding($false)))

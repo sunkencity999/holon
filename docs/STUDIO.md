@@ -337,6 +337,7 @@ To wait for a tap every time, select **Home → Style → Requested media → Ta
 - **Load image** displays a still or animated image. **Load video** opens the player. Press Play when ready. **Expand** gives the viewer more space. A small phone can start in the larger view.
 - **Inline** puts the player back in the feed. **Close** unloads it and brings back the channel selector. Escape or Android Back steps out of the viewer. Switching chats or starting a new turn also closes the player.
 - **Source ↗** opens the original link externally. Use it if the site blocks embedding, the device lacks the codec or an older Android WebView cannot isolate the YouTube player.
+- Tap a suggested video in the YouTube player to open its link in your browser or YouTube app. Returning to Holon brings you back to the conversation. If the deck went into the background, the original player will have closed.
 
 The full dashboard recognizes HTTPS YouTube watch, short, live and share links with video IDs and optional start times. It also recognizes direct HTTPS links ending in MP4, M4V, WebM, JPEG, JPG, PNG, GIF, WebP or AVIF. Links inside code blocks, quotations, private guidance and your own messages do not create a viewer. The basic Android page stays text-only.
 

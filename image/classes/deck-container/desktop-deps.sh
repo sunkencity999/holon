@@ -4,6 +4,7 @@
 #
 #   the indicator   Python's GTK 3 bindings, with cairo
 #   the return      wmctrl or xdotool
+#   host tools      AT-SPI, notifications, mail handoff and X11 utilities
 #
 #   desktop-deps.sh              what is missing, and the command that installs it
 #                                (exit 1 when something is missing)
@@ -11,8 +12,7 @@
 #   desktop-deps.sh --install    run it: as root, or through sudo
 #       --no-prompt              ... only when that takes no password
 #
-# The desktop works without either: the agent still sees and operates the
-# screen. So nothing here is a reason to fail an install.
+# The deck can run with limited desktop support if a package is unavailable.
 #
 # For the tests: HOLON_HOST_DISTRO names the distribution, HOLON_PRESENCE_PROBE
 # is a program that prints what is missing ("indicator", "return", both, or
@@ -33,7 +33,7 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-# What is missing: "indicator", "return", both, or nothing.
+# Check binaries and bindings without starting a client or reading a screen.
 missing() {
   if [[ -n "${HOLON_PRESENCE_PROBE:-}" ]]; then "$HOLON_PRESENCE_PROBE"; return 0; fi
   local m=""
@@ -48,6 +48,15 @@ import cairo
 gi.require_foreign("cairo")' >/dev/null 2>&1 || m="indicator"
   if ! command -v wmctrl >/dev/null 2>&1 && ! command -v xdotool >/dev/null 2>&1; then
     m="${m:+$m }return"
+  fi
+  python3 -c 'import gi; gi.require_version("Atspi", "2.0"); from gi.repository import Atspi' >/dev/null 2>&1 || m="${m:+$m }atspi"
+  command -v notify-send >/dev/null 2>&1 || m="${m:+$m }notify"
+  if ! command -v xdg-open >/dev/null || ! command -v xdg-mime >/dev/null; then m="${m:+$m }xdg"; fi
+  if [[ -n "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" && "${XDG_SESSION_TYPE:-}" != wayland ]]; then
+    local tool
+    for tool in xdotool scrot xclip; do
+      command -v "$tool" >/dev/null 2>&1 || m="${m:+$m }$tool"
+    done
   fi
   echo "$m"
 }
@@ -77,7 +86,22 @@ packages() {
                   pacman:*indicator*) p="python-gobject python-cairo gtk3" ;;
   esac
   case "$2" in *return*) p="${p:+$p }wmctrl" ;; esac
-  echo "$p"
+  if [[ "$2" == *atspi* ]]; then
+    case "$1" in
+      apt) p="$p gir1.2-atspi-2.0 at-spi2-core"; [[ "$2" == *indicator* ]] || p="$p python3-gi" ;;
+      dnf) p="$p at-spi2-core"; [[ "$2" == *indicator* ]] || p="$p python3-gobject" ;;
+      pacman) p="$p at-spi2-core"; [[ "$2" == *indicator* ]] || p="$p python-gobject" ;;
+    esac
+  fi
+  if [[ "$2" == *notify* ]]; then
+    if [[ "$1" == apt ]]; then p="$p libnotify-bin"; else p="$p libnotify"; fi
+  fi
+  if [[ "$2" == *xdg* ]]; then p="$p xdg-utils"; fi
+  local tool
+  for tool in xdotool scrot xclip; do
+    if [[ " $2 " == *" $tool "* ]]; then p="$p $tool"; fi
+  done
+  echo "${p# }"
 }
 
 # install_words <family> <packages> — the command, without sudo.
@@ -99,6 +123,7 @@ what() {  # what <missing> — in a person's words
     "indicator return") echo "the working indicator (Python's GTK 3 bindings, with cairo) and the return to Holon (wmctrl or xdotool)" ;;
     indicator)          echo "the working indicator (Python's GTK 3 bindings, with cairo)" ;;
     return)             echo "the return to Holon (wmctrl or xdotool)" ;;
+    *)                  echo "desktop components ($1)" ;;
   esac
 }
 

@@ -79,7 +79,9 @@ RUN if [ -f package-lock.json ]; then npm ci --omit=dev --no-audit --no-fund; \
 COPY web/ ./
 RUN if [ -f holon-vision/package-lock.json ]; then \
       npm ci --prefix holon-vision --omit=dev --ignore-scripts --no-audit --no-fund \
-      && node -e "require('./holon-vision/node_modules/sharp')" && npm cache clean --force; fi
+      && node -e "require('./holon-vision/node_modules/sharp'); require('./holon-native.cjs'); if (!require('./holon-wrench.cjs').intact()) process.exit(1)" \
+      && echo '[]' | python3 -I -S wrench-trend.py \
+      && npm cache clean --force; fi
 
 COPY holon_deck.py /usr/local/bin/holon-deck
 COPY ambient/ /opt/ambient/

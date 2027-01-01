@@ -52,6 +52,10 @@ Install the printed XPI using **Add-ons and Themes → Install Add-on From File*
 
 ## Wrench in the deck
 
+Holon is the agent for Wrench. Choose a model once in **Connections**. **Home → Mail & Body** shows the Chat model when you enable observations. **Ask Holon about this device** prepares an editable question in Chat and leaves existing drafts alone. When you send it, Holon can call `deck_health` and interpret the fresh report in the same conversation, using the model active for that turn. If that model runs remotely, the report goes to its provider. Switching models in Holon requires no Wrench setup.
+
+**Measure now** and hourly sampling run locally without a model request. Enabling Wrench does not create another agent, copy a key or start a new service.
+
 The existing host helper measures the physical host. Holon keeps container storage separate and reports no remote model-server measurements. The desktop integration packages the [Wrench 3.2.0 trend functions](https://github.com/sunkencity999/wrench/blob/940a4ec3a9f480273ae82d40576ff203fc483296/wrench/forecast.py) at a pinned revision, checks the packaged digest before executing the isolated Python code and uses no external Python packages. Android implements the same calculation in Kotlin. A missing runtime or failed integrity check leaves current readings available. The standalone Wrench agent, database, configuration and schedules are untouched.
 
 - **Current observation** uses `deck_health` or **Measure now**. Supported signals include system volume and memory headroom, desktop CPU, phone thermals and battery where available. A Mac can report Time Machine backup age. Linux checks supported fixed-inode storage and PipeWire. Windows checks the audio service. Missing counters stay unknown.

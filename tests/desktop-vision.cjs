@@ -466,6 +466,7 @@ server.listen(0,'127.0.0.1',async () => {
           content:'Check host storage and prepare an email draft for support.'});
       });
       const calls=requests.filter(req=>req.model==='native-fixture');
+      assert(calls[1].messages.some(m=>m.role==='tool'&&m.content.includes('"wrench"')));
       assert(calls[0].tools.some(t=>t.function.name==='mail'));
       assert(!calls[0].tools.some(t=>t.function.name==='apple_mail'));
       assert(sent.some(e=>e.type==='tool_result'&&e.name==='deck_health'&&e.output.includes('wrench')));
@@ -479,15 +480,21 @@ server.listen(0,'127.0.0.1',async () => {
     // Exercise the real PRE provider resolver without contacting a runtime.
     {
       const original=load('src/connections').getProvider();
+      const device=load('holon-native.cjs').current();
+      const workspace='web:test-'+randomBytes(16).toString('hex');
+      const prefs=await device.studio(workspace,{op:'status'});
+      const prior=await device.studio(workspace,{...prefs,op:'configure',body:true});
       const slot=load('holon-smart.cjs').store(connections);
       slot.update(slot.current(),{model:'candidate',base_url:'http://127.0.0.1:'+server.address().port+'/v1',catalog_id:'granite-tiny',context_window:8192});
       const live=load('src/connections').getProvider();
       assert.equal(live.type,'openai');
       assert.equal(live.model,'candidate');
+      assert.equal(device.inspect(workspace).chatModel,'candidate');
       assert.equal(live.api_key,'');
       assert.equal(live.context_window,8192);
       slot.update(slot.current(),null);
       assert.deepEqual(load('src/connections').getProvider(),original);
+      assert.equal(device.inspect(workspace).chatModel,prior.chatModel);
     }
     console.log('Holon identity, inspection, desktop tools, speech status, preview isolation, model image and shared page passed');
     finish();

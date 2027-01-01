@@ -118,7 +118,7 @@ $Help = @{
     'doctor' = @('holon doctor [--fix] [--quick]      (holon --doctor is  holon doctor --fix)',
         'Check the whole installation and say what is wrong, in order:',
         '',
-        '  tools        git, node, npm, python',
+        '  tools        git, node, npm, tar, python',
         '  checkouts    holon and PRE; whether holon has updates waiting',
         '  staged PRE   present, carries Holon''s protocol, at the pinned revision, and',
         '               carries the checkout''s uncommitted edits',
@@ -693,7 +693,9 @@ function Install-Companion {
     Push-Location $CompanionDir
     try {
         $stamp = 'node_modules\.holon-lock'
-        if (-not (Test-Path $stamp) -or (Get-FileHash $stamp).Hash -ne (Get-FileHash 'package-lock.json').Hash) {
+        $install = -not (Test-Path $stamp) -or -not (Test-Path 'node_modules\electron\dist\electron.exe') -or (Get-FileHash $stamp).Hash -ne (Get-FileHash 'package-lock.json').Hash
+        if ($install) {
+            if ([version](& node -p 'process.versions.node') -lt [version]'22.12.0') { Stop-With 'Companion setup needs Windows Node.js 22.12+ and npm.' }
             if (@(Get-CimInstance Win32_Process -Filter "Name='electron.exe'" | Where-Object { $_.ExecutablePath -like "$CompanionDir\*" }).Count -gt 0) {
                 Stop-With 'the companion is open and its packages need reinstalling: close the panel, then run this again.'
             }
@@ -704,7 +706,6 @@ function Install-Companion {
             $npmExit = $LASTEXITCODE
             $ErrorActionPreference = $before
             if ($npmExit) { Stop-With 'Companion setup needs Node.js and npm for Windows.' }
-            Copy-Item 'package-lock.json' $stamp
         }
         $electronDir = Join-Path $CompanionDir 'node_modules\electron'
         $exe = Join-Path $electronDir 'dist\electron.exe'
@@ -729,6 +730,7 @@ function Install-Companion {
                 [System.IO.File]::WriteAllText((Join-Path $electronDir 'path.txt'), 'electron.exe')
             }
         }
+        if ($install) { Copy-Item 'package-lock.json' $stamp }
         return $exe
     } finally {
         Pop-Location
@@ -813,10 +815,10 @@ function Invoke-Doctor {
 
     # -- tools
     $missing = @()
-    foreach ($tool in @('git', 'node', 'npm.cmd')) { if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { $missing += $tool } }
+    foreach ($tool in @('git', 'node', 'npm.cmd', 'tar')) { if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { $missing += $tool } }
     $python = Find-Python
     if (-not $python) { $missing += 'python' }
-    Check 'tools' { if ($missing.Count) { 'not found on this machine: ' + ($missing -join ', ') } } $null 'git, node, npm, python' 'install them (winget), then run the doctor again' | Out-Null
+    Check 'tools' { if ($missing.Count) { 'not found on this machine: ' + ($missing -join ', ') } } $null 'git, node, npm, tar, python' 'install them (winget), then run the doctor again' | Out-Null
     $haveGit = [bool](Get-Command git -ErrorAction SilentlyContinue)
 
     # -- checkouts

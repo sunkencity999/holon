@@ -14,8 +14,8 @@ async function forecast(samples,signal){
   if(!intact())throw Error('Unverified forecast component');
   if(samples.length<8)return null;
   const input=samples.map(s=>[s.at/1000,s.disk]);
-  const run=exe=>new Promise((resolve,reject)=>{
-    const child=require('node:child_process').execFile(exe,['-I','-S',file],
+  const run=(exe,args=[])=>new Promise((resolve,reject)=>{
+    const child=require('node:child_process').execFile(exe,[...args,'-I','-S',file],
       {timeout:3200,maxBuffer:8192,windowsHide:true,signal},(err,out)=>{
         if(err)return reject(err);
         try{resolve(JSON.parse(out));}catch(e){reject(e);}
@@ -23,7 +23,12 @@ async function forecast(samples,signal){
     child.stdin.on('error',()=>{});
     child.stdin.end(JSON.stringify(input));
   });
-  if(process.platform==='win32')return run('python.exe');
+  if(process.platform==='win32'){
+    // Native Windows also accepts the Python launcher during setup.
+    try{return await run('py.exe',['-3']);}
+    catch(e){if(e.code!=='ENOENT')throw e;}
+    return run('python.exe');
+  }
   return run('python3');
 }
 function numeric(x,min,max){return Number.isFinite(x)&&x>=min&&x<=max?x:null;}

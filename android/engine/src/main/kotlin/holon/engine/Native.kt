@@ -33,7 +33,11 @@ class Native(private val engine:Engine, private val now:()->Long=System::current
     @Synchronized fun status(s:String):JsonObject {
         val p=profile(s)
         val operations=if(enabled(s))listOf("status","compose","setup") else emptyList()
+        val chatModel=if(p["body"].bool()==true) runCatching {
+            engine.wired().let { if(it.configured) it.model else "" }
+        }.getOrDefault("") else ""
         return p.with("version" to 1,"where" to "Android","available" to valid(),
+            "chatModel" to chatModel,
             "checked" to now(),"operations" to operations,"scopes" to false,"paused" to paused(),
             "wrench" to true,"history" to if(p["monitor"].bool()==true)
                 history().filter{it["at"].long()!! >= (p["since"].long()?:Long.MAX_VALUE)} else emptyList<JsonObject>(),

@@ -27,6 +27,31 @@ class EngineTest {
 
     private val chat = "/v1/chat/completions"
 
+    @Test fun wrenchUsesChatSelectionAcrossSwitches() = deck("wrench") { engine,w,fake ->
+        val sid=Sessions.FIRST
+        engine.native.handle(sid,json("op" to "configure","rev" to 0,"client" to "default",
+            "mail" to false,"body" to true,"monitor" to true))
+        engine.native.tick()
+        assertTrue(fake.posts(chat).isEmpty())
+        w.connect()
+        for((i,name) in listOf("test-model","another").withIndex()){
+            if(i>0){
+                engine.config.mind=MindConfig("openai",fake.url+"/v1",name)
+                engine.forgetMind()
+            }
+            assertEquals(name,engine.native.status(sid)["chatModel"].str())
+            fake.say(chat,Answer(Openai.call("health$i","deck_health","{}")),Answer(Openai.words("Checked.")))
+            w.say("Use Wrench to check this device.")
+            assertEquals("Checked.",w.turn().first)
+            val posts=fake.posts(chat)
+            assertEquals((i+1)*2,posts.size)
+            assertTrue(posts.takeLast(2).all { it.json!!["model"].str()==name })
+            val report=posts.last().json!!["messages"].arr()!!.last { it["role"].str()=="tool" }
+            assertEquals("health$i",report["tool_call_id"].str())
+            assertTrue(report["content"].str()!!.contains("\"wrench\""))
+        }
+    }
+
     @Test fun sixtyWorkingRoundsAndAnAnswerOnlyFinish() = deck("long-run",context=4096) { engine,w,fake ->
         val calls=List(60) { Answer(Openai.call("c$it","get_time","{}")) }
         fake.say(chat,*calls.toTypedArray(),Answer(Openai.words("Checked.")))

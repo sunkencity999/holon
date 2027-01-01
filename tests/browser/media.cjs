@@ -5,6 +5,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 
 module.exports=async function checkMedia(browser,base,mobile) {
   const page=await browser.newPage();
+  // Stand in for YouTube's watch page in a *different* tab. Interception on
+  // the dashboard alone would not cover network requests made by that tab.
+  const watch=require('node:http').createServer((req,res)=>res.end('Next video'));
+  await new Promise(resolve=>watch.listen(0,'127.0.0.1',resolve));
+  const suggested='http://127.0.0.1:'+watch.address().port+'/watch?v=defD123_4-z';
   const requests=[],errors=[];
   const movie='https://media.example/tide.mp4?quality=high&lang=en';
   const picture='https://media.example/sonar.PNG';
@@ -21,7 +26,9 @@ module.exports=async function checkMedia(browser,base,mobile) {
       body:JSON.stringify([{url:frame,title:'Deep sea'},{url:picture,title:'Octopus'}])});
     if(r.url().startsWith(base+'/'))return r.continue();
     requests.push({url:r.url(),referer:r.headers().referer || undefined});
-    if(r.url()===frame)return r.respond({contentType:'text/html',body:'<!doctype html><title>Player</title>'});
+    if(r.url()===frame)return r.respond({contentType:'text/html',body:
+      '<!doctype html><title>Player</title><style>body{display:grid;place-items:center;height:90vh}</style>'+
+      '<a target="_blank" rel="noopener" href="'+suggested+'">Suggested video</a>'});
     if(r.url().split("?")[0]===picture)return r.respond({contentType:'image/png',body:image});
     // Without a clip the test below releases the request after inspecting
     // the controls. An immediate abort can remove the element before $eval.
@@ -64,14 +71,26 @@ module.exports=async function checkMedia(browser,base,mobile) {
       await page.waitForFunction(()=>document.querySelector('.crt-note').textContent.includes('Source'));
       assert.deepEqual(requests,[{url:frame,referer:base+'/'}]);
       assert(await page.$eval('.crt iframe',n=>n.clientWidth>=200 && n.clientHeight>=200 &&
-        !n.sandbox.contains('allow-top-navigation') && !n.allow.includes('autoplay')));
+        n.sandbox.contains('allow-popups') && !n.sandbox.contains('allow-popups-to-escape-sandbox') &&
+        ![...n.sandbox].some(s=>s.startsWith('allow-top-navigation')) && !n.allow.includes('autoplay')));
       assert(await fits(),look+' player');
       if(!await page.$('.crt-wide'))await click('.crt-expand');
       assert.equal(await count('.crt-wide iframe'),1);
       await page.keyboard.press('Escape');
       assert.equal(await count('iframe'),1);
       assert.equal(requests.length,1);
-      await click('.crt-close');
+      if(width===1160){
+        const player=page.frames().find(f=>f.url()===frame);
+        const opened=browser.waitForTarget(t=>t.url()===suggested,{timeout:4000});
+        await player.click('a');
+        const tab=await (await opened).page();
+        assert.equal(await tab.evaluate(()=>window.opener===null),true);
+        await tab.close();
+        assert.equal(new URL(page.url()).origin,base);
+      }
+      // A foreground tab triggers Holon's normal unload-on-hide. A
+      // background tab leaves the original player open until Close.
+      if(await count('.crt iframe'))await click('.crt-close');
       assert.equal(await count('iframe'),0);
       await click('.crt-next');
       const pending = !video && page.waitForRequest(movie);
@@ -165,5 +184,5 @@ module.exports=async function checkMedia(browser,base,mobile) {
     }
     assert.deepEqual(errors,[]);
     console.log('Media checks passed for history, streaming, click to load, isolated player, video, images and close');
-  } finally { await page.close(); }
+  } finally { watch.close(); await page.close(); }
 };

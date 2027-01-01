@@ -44,9 +44,11 @@
 #   --desktop          let the agent see and operate this computer's desktop:
 #                      PRE's host bridge, a small helper that runs here in your
 #                      session (and at login) and connects to the harness.
-#                      Needs Node.js 18 or newer on this machine. Kept across
+#                      Needs Node.js 18.15+ on this machine. Kept across
 #                      re-installs until you say otherwise.
 #   --no-desktop       stop sharing it: the helper and its token are removed
+#   --with-web         prepare Holon Web and the companion now (Node.js 22.12+ and npm)
+#   holon install --check   check this host before setup, without downloading anything
 # The icon — the deck among this machine's apps (Holon.app on a Mac, an entry
 # in a Linux app launcher, a Start menu shortcut on Windows): it opens the
 # deck as `holon` does. Put there unless you say:
@@ -77,7 +79,7 @@ warn() { echo "[holon] $*" >&2; }
 die()  { echo "[holon] $*" >&2; exit 1; }
 usage() { sed -n '2,/^# Written for bash/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
-INSTALL_DOCKER=0 LAN=0 TAILNET=0 MIND=0 DRY_RUN=0 NO_VOICE=0
+INSTALL_DOCKER=0 LAN=0 TAILNET=0 MIND=0 DRY_RUN=0 NO_VOICE=0 WITH_WEB=0
 ENGINE_CHOICE="" ENDPOINT_URL="" MODEL_CHOICE="" BIND_ADDR=""
 CLASS_CHOICE="" ACCEL_CHOICE="" NET_CHOICE="" VOICE_ENDPOINT="" VOICE_CHOICE="${VOICE_MODEL:-}"
 MOUTH=""              # on | off; empty = as the last install left it
@@ -108,6 +110,7 @@ while [[ $# -gt 0 ]]; do
     --no-mouth) [[ "$MOUTH" != "on" ]] || die "choose one: --mouth or --no-mouth"; MOUTH="off"; shift ;;
     --theme)    need "$@"; THEME="$2"; shift 2 ;;
     --desktop)  [[ "$DESKTOP" != "off" ]] || die "choose one: --desktop or --no-desktop"; DESKTOP="on"; shift ;;
+    --with-web) WITH_WEB=1; shift ;;
     --no-desktop) [[ "$DESKTOP" != "on" ]] || die "choose one: --desktop or --no-desktop"; DESKTOP="off"; shift ;;
     --no-app)   APP="off"; shift ;;
     --dry-run)  DRY_RUN=1; shift ;;
@@ -253,6 +256,15 @@ if [[ "$BODY_ARCH" == "arm32" ]]; then
 fi
 
 command -v curl >/dev/null 2>&1 || die "curl is required"
+command -v tar >/dev/null 2>&1 || die "Install tar to stage PRE."
+python3 -I -c 'import sys, json, hashlib, dataclasses; sys.exit(sys.version_info < (3, 8))' >/dev/null 2>&1 ||
+  die "Python 3.8+ is required to integrate PRE, Native Mail and Wrench. Install it and retry."
+if [[ -z "${PRE_SRC:-}" ]]; then
+  git --version >/dev/null 2>&1 || die "Install Git to fetch PRE."
+fi
+if [[ $NO_VOICE -eq 0 && -z "$VOICE_ENDPOINT" ]] && ! command -v sha256sum >/dev/null && ! command -v shasum >/dev/null; then
+  die "Install sha256sum or shasum to verify the voice model, or use --no-voice."
+fi
 
 # ── Docker, or instructions to get it ────────────────────────────────
 ensure_docker() {
@@ -782,8 +794,8 @@ if [[ "$DESKTOP" == "on" ]]; then
     DESKTOP="windows"
   elif [[ -z "$NODE_BIN" ]]; then
     DESKTOP="blocked" DESKTOP_WHY="Node.js is not on this machine"
-  elif ! "$NODE_BIN" -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)' >/dev/null 2>&1; then
-    DESKTOP="blocked" DESKTOP_WHY="the Node.js on this machine is older than 18"
+  elif ! "$NODE_BIN" -e 'process.exit(typeof require("fs").statfsSync === "function" && parseInt(process.versions.node) >= 18 ? 0 : 1)' >/dev/null 2>&1; then
+    DESKTOP="blocked" DESKTOP_WHY="the Node.js on this machine is older than 18.15 or lacks filesystem statistics"
   else
     NODE_VER="$("$NODE_BIN" --version 2>/dev/null || true)"
   fi
@@ -795,7 +807,7 @@ node_hint() {
     *:debian|*:ubuntu|*:raspbian|*:linuxmint|*:pop) echo "sudo apt install nodejs" ;;
     *:fedora|*:rhel|*:centos|*:rocky|*:almalinux)   echo "sudo dnf install nodejs" ;;
     *:arch|*:manjaro|*:endeavouros)       echo "sudo pacman -S nodejs" ;;
-    *)                                    echo "https://nodejs.org (version 18 or newer)" ;;
+    *)                                    echo "https://nodejs.org (version 18.15 or newer)" ;;
   esac
 }
 # On a Linux desktop two more things lean on packages the system may not
@@ -889,6 +901,7 @@ case "$VOICE" in local) voice_plan="$VOICE_MODEL" ;; *) voice_plan="$VOICE" ;; e
 if [[ $DRY_RUN -eq 1 ]]; then
   echo ""
   say "plan (dry run — nothing was changed)"
+  if [[ $WITH_WEB -eq 1 ]]; then echo "  Web:       install locked Electron packages for Holon Web and companion"; fi
   echo "  body:      $BODY_OS/$BODY_ARCH · ${BODY_RAM} GB · $BODY_CORES cores · class $BODY_CLASS"
   echo "  docker:    $DOCKER_KIND, $NET network"
   echo "  mind:      ${ENGINE_NAME:-none}${ENGINE_URL:+ → $ENGINE_URL}"
@@ -907,7 +920,7 @@ if [[ $DRY_RUN -eq 1 ]]; then
     on)      echo "  desktop:   this computer's, through PRE's host bridge (Node.js $NODE_VER, started at login)$DESKTOP_NOTE"
              [[ -z "$DEPS_PLAN" ]] || echo "  indicator: $DEPS_PLAN" ;;
     windows) echo "  desktop:   Windows', through PRE's host bridge — started by you on the Windows side (the steps are printed at the end)" ;;
-    blocked) echo "  desktop:   not shared — $DESKTOP_WHY. The helper needs Node.js 18 or newer:  $(node_hint)" ;;
+    blocked) echo "  desktop:   not shared — $DESKTOP_WHY. The helper needs Node.js 18.15 or newer:  $(node_hint)" ;;
     *)       if [[ $DESKTOP_REMOVE -eq 1 ]]; then echo "  desktop:   not shared — the helper and its token will be removed"
              else echo "  desktop:   not shared (--desktop lets the agent see and operate this computer)"; fi ;;
   esac
@@ -991,6 +1004,25 @@ HOLON_REV=$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unkno
 if [[ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null | head -1)" ]]; then HOLON_REV="$HOLON_REV+dirty"; fi
 say "PRE: $PRE_FROM @ $PRE_REV"
 
+# Validate the complete integration before stopping a working helper or
+# replacing its files. Only a custom PRE source can opt into plain chat.
+stage=$(mktemp -d "$BUILD/pre-stage.XXXXXX")
+cleanup_stage() {
+  rm -rf -- "$stage"
+  if [[ -n "${PRE_TMP:-}" ]]; then rm -rf -- "$PRE_TMP"; fi
+}
+trap cleanup_stage EXIT
+mkdir "$stage/web"
+tar -C "$PRE_DIR/web" --exclude node_modules --exclude .git -cf - . | tar -C "$stage/web" -xf -
+if [[ -n "${PRE_SRC:-}" || "$PRE_REPO" != "$DEFAULT_PRE" || "$PRE_REF" != "$(cat "$HERE/PRE_REVISION")" ]]; then
+  python3 "$HERE/integrate.py" "$stage/web" --allow-plain
+else
+  python3 "$HERE/integrate.py" "$stage/web"
+fi
+if [[ $WITH_WEB -eq 1 ]]; then
+  "$REPO_ROOT/holon" companion --install || die "Could not prepare Holon Web. Check desktop Node.js 22.12+ and npm, or retry without --with-web."
+fi
+
 # A desktop helper from an earlier install runs out of the staged copy that
 # is about to be replaced. Ask it to leave first; it is started again, on the
 # new code, once the harness is up.
@@ -1000,19 +1032,9 @@ elif [[ "$DESKTOP_WAS" == "yes" && -n "$NODE_BIN" && -f "$HELPER" ]]; then
   "$NODE_BIN" "$HELPER" --stop >/dev/null 2>&1 || true
 fi
 rm -rf "$BUILD/web" "$BUILD/ambient"
-mkdir -p "$BUILD/web"
-# The host's node_modules must never enter the image: they were built for
-# this OS, not the container's. The image installs its own from the lockfile.
-tar -C "$PRE_DIR/web" --exclude node_modules --exclude .git -cf - . | tar -C "$BUILD/web" -xf -
-if [[ -n "${PRE_TMP:-}" ]]; then
-  rm -rf -- "$PRE_TMP"
-  trap - EXIT
-fi
-if command -v python3 >/dev/null; then
-  python3 "$HERE/integrate.py" "$BUILD/web"
-else
-  warn "Install Python 3 to enable Holon scoped jobs. Using PRE's original chat protocol."
-fi
+mv "$stage/web" "$BUILD/web"
+cleanup_stage
+trap - EXIT
 cp -R "$HERE/ambient" "$BUILD/ambient"
 rm -rf "$BUILD/mouth"; cp -R "$HERE/mouth" "$BUILD/mouth"
 cp "$REPO_ROOT/deck/holon_deck.py" "$BUILD/holon_deck.py"
@@ -1153,7 +1175,7 @@ if [[ "$DESKTOP" == windows ]] && command -v node.exe >/dev/null && command -v w
 fi
 deps_said=""
 if [[ "$DESKTOP" == "on" && "$BODY_OS" == "linux" && -f "$DEPS" ]] && ! bash "$DEPS" >/dev/null 2>&1; then
-  say "the desktop: installing what the working indicator and the return to Holon need ..."
+  say "installing missing Linux desktop tools for control, mail handoff and the working indicator ..."
   if deps_cmd=$(bash "$DEPS" --command 2>/dev/null); then say "  $deps_cmd"; fi
   # sudo asks for its password on the terminal itself; the rest goes to a log.
   if ! bash "$DEPS" --install > "$BUILD/desktop-deps.log" 2>&1; then
@@ -1315,6 +1337,13 @@ case "$app_state" in
 esac
 echo "│ talk:     $REPO_ROOT/holon talk     (in this terminal)"
 echo "│ check:    $REPO_ROOT/holon doctor"
+if [[ "$DESKTOP" == on || "$DESKTOP" == windows ]]; then
+  echo "│ host:     Home → Mail & Body · opt in to Native Mail and Wrench after the helper connects"
+  echo "│ Wrench:   Holon interprets readings with your Chat model. No separate model or key."
+else
+  echo "│ host:     Native Mail and Wrench need the optional host helper (install --desktop)"
+fi
+echo "│ Web:      $REPO_ROOT/holon web · companion setup needs desktop Node.js 22.12+ and npm"
 [[ "$DESKTOP" != "on" ]] || echo "│ desktop:  $REPO_ROOT/holon desktop  (what it can do here, and what is missing)"
 echo "└──────────────────────────────────────────────────"
 
@@ -1341,8 +1370,7 @@ if [[ "$DESKTOP" == "on" && ( -z "$desktop_attached" || -z "$desktop_ready" ) ]]
   warn "  Check again any time:  $REPO_ROOT/holon desktop"
 fi
 if [[ -n "$deps_said" ]]; then
-  warn "the desktop: the agent can work this screen, and two courtesies are not complete —"
-  warn "the indicator that shows while it does, and the return to Holon when it is done."
+  warn "Some Linux desktop features are unavailable. Install the missing packages below."
   printf '%s\n' "$deps_said" | sed 's/^/    /' >&2
   warn "  What was tried:  $BUILD/desktop-deps.log"
   warn "  Afterwards:  $REPO_ROOT/holon doctor"
@@ -1360,7 +1388,7 @@ elif [[ "$DESKTOP" == "windows" && -z "$desktop_attached" ]]; then
   say "(This path is new and has not been tried on a real Windows machine yet.)"
 elif [[ "$DESKTOP" == "blocked" ]]; then
   warn "the desktop was not shared: $DESKTOP_WHY."
-  warn "  The helper needs Node.js 18 or newer here:  $(node_hint)"
+  warn "  The helper needs Node.js 18.15 or newer here:  $(node_hint)"
   warn "  Then:  $REPO_ROOT/holon install --desktop"
 fi
 

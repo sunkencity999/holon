@@ -132,6 +132,17 @@ func sameSite(_ a: URL, _ b: URL) -> Bool {
 // window of this app. Any other web or mail address belongs to the person's
 // browser; anything else goes nowhere.
 enum Way { case here, beside, outside, nowhere }
+// Only the dashboard may open PRE and other app handlers. A new window
+// from the embedded player is a web link, never a navigation in Holon.
+func allowedLink(_ action: WKNavigationAction) -> Bool {
+    if action.sourceFrame.isMainFrame { return true }
+    let origin = action.sourceFrame.securityOrigin
+    guard origin.protocol == "https", origin.host == "www.youtube-nocookie.com",
+          action.targetFrame == nil, let u = action.request.url, u.scheme == "https",
+          u.user == nil, u.password == nil, port(of: u) == 443 else { return false }
+    return ["www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be"].contains(u.host ?? "")
+}
+
 // Subframes are limited to the deck's isolated views and embedded player.
 func playerNavigation(_ action: WKNavigationAction) -> WKNavigationActionPolicy? {
     guard action.targetFrame?.isMainFrame == false else { return nil }
@@ -307,6 +318,7 @@ func deckWebView(frame: NSRect, probing: Bool = false) -> WKWebView {
     config.defaultWebpagePreferences.allowsContentJavaScript = true
     config.mediaTypesRequiringUserActionForPlayback = []
     let prefs = config.preferences
+    prefs.javaScriptCanOpenWindowsAutomatically = false
     // Right-click > Inspect Element, for whoever works on the page.
     if prefs.responds(to: Selector(("_setDeveloperExtrasEnabled:"))) { prefs.setValue(true, forKey: "developerExtrasEnabled") }
     if probing && prefs.responds(to: Selector(("_setMockCaptureDevicesEnabled:"))) {
@@ -1055,6 +1067,7 @@ final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
         if let policy = playerNavigation(action) { decisionHandler(policy); return }
+        guard allowedLink(action) else { decisionHandler(.cancel); return }
         if way(for: url) == .here { decisionHandler(.allow); return }
         if action.targetFrame?.isMainFrame ?? true { go(url) }
         decisionHandler(.cancel)
@@ -1065,7 +1078,7 @@ final class HolonApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     // A window the page opens itself (window.open) arrives here without passing the policy above.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let url = action.request.url { go(url) }
+        if allowedLink(action), let url = action.request.url { go(url) }
         return nil
     }
 
@@ -1313,6 +1326,7 @@ final class Probe: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
         if let policy = playerNavigation(action) { decisionHandler(policy); return }
+        guard allowedLink(action) else { decisionHandler(.cancel); return }
         if way(for: url) == .here { decisionHandler(.allow); return }
         if action.targetFrame?.isMainFrame ?? true { note(url) }
         decisionHandler(.cancel)
@@ -1320,7 +1334,7 @@ final class Probe: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let url = action.request.url { note(url) }
+        if allowedLink(action), let url = action.request.url { note(url) }
         return nil
     }
 

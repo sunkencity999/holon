@@ -11,6 +11,10 @@ HERE = Path(__file__).resolve().parent
 def package(output, revision):
     output.mkdir(parents=True, exist_ok=True)
     bash = (HERE / "start.sh").read_bytes().replace(b"@HOLON_COMMIT@", revision.encode("ascii"))
+    runtime = b'source "$(dirname "${BASH_SOURCE[0]}")/runtime.sh"'
+    if bash.count(runtime) != 1:
+        raise ValueError("Cannot embed the desktop runtime check")
+    bash = bash.replace(runtime, (HERE / "runtime.sh").read_bytes())
     cmd = (HERE / "Install-Holon.cmd").read_text(encoding="ascii").replace("\n", "\r\n").encode("ascii")
     downloads = {
         "Holon-macOS.zip": [("Install Holon.command", bash)],

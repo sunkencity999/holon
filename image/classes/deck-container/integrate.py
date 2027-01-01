@@ -31,7 +31,7 @@ HOLON = {
     "mac": ["app/macos/holon-window.swift", "app/install-app.sh"],
     "control": [CLASS + name for name in (*ADDED, "holon-vision/index.cjs")],
     "companion": ["app/companion/" + name for name in ("main.cjs", "web-host.cjs", "web-bar.html", "web-bar.cjs", "web-preload.cjs", "web-policy.cjs", "pilot-dom.js", "scope.cjs", "scope.py", "scope.swift", "scope.ps1")],
-    "update": ["deck/update.py", "update.sh", "update.ps1", "install/start.sh"],
+    "update": ["deck/update.py", "update.sh", "update.ps1", "install/start.sh", "install/runtime.sh"],
 }
 PRE = {
     "engine": ["server.js", "src/context.js", "src/tools.js", "src/tools-defs.js", "src/tool-tiers.js"],
@@ -605,4 +605,6 @@ def integrate(web):
 
 if __name__ == "__main__":
     if not integrate(Path(sys.argv[1])):
+        if sys.argv[2:] != ["--allow-plain"]:
+            sys.exit("Incompatible PRE revision. Holon's integration could not be staged. Check PRE_REVISION and retry with the pinned PRE commit.")
         print("Holon scoped jobs unavailable on this PRE revision. Original PRE chat only.", file=sys.stderr)

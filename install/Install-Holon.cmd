@@ -11,7 +11,7 @@ if not exist "%SystemRoot%\System32\wsl.exe" (
   pause
   exit /b 1
 )
-"%SystemRoot%\System32\wsl.exe" --cd "%~dp0." --exec /bin/bash ./install.sh
+"%SystemRoot%\System32\wsl.exe" --cd "%~dp0." --exec /bin/bash ./install.sh %*
 set "result=%ERRORLEVEL%"
 if not "%result%"=="0" echo Setup stopped. Check the output above and your default WSL distribution.
 pause

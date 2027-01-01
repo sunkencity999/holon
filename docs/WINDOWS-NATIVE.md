@@ -1,13 +1,13 @@
 # Holon on Windows without WSL or Docker
 
-Holon's installer builds the deck in Docker, which on Windows means WSL 2. This is the other way to run it there: the dashboard runs on Windows itself, beside a PRE that is already installed on the machine. Nothing is built into a container, and nothing needs WSL.
+This preview runs the dashboard and PRE directly on Windows. The standard [Windows download](DESKTOP.md) uses Docker Desktop with WSL 2.
 
 It has run on one machine so far (Windows 11, Windows PowerShell 5.1, Node 26, Python 3.12, a mind reached over an OpenAI-compatible endpoint). The [WSL install](DESKTOP.md) remains the supported one. CI checks only that these scripts parse, explain themselves, and that the installer writes and removes its files (`tests/windows/native.ps1`).
 
 ## What it needs
 
-- Git, Node.js with npm, Python 3 and `tar` (Windows ships it), all for Windows.
-- A [PRE](https://github.com/sunkencity999/pre) checkout at `%USERPROFILE%\pre`, already wired to a mind. `PRE_SRC` names another place.
+- Git, a current Node.js LTS with npm, Python 3.8+ and `tar` (Windows ships it), all for Windows. Use Node.js 22.13+ on the 22.x line or 24+ for PRE and Holon Web.
+- Setup fetches [PRE](https://github.com/sunkencity999/pre) if `%USERPROFILE%\pre` is absent. An existing checkout is reused. Set `PRE_SRC` to point at another checkout. If the folder contains unrelated files, setup stops. Configure your model in Connections.
 - This repository, checked out anywhere.
 
 ## Install

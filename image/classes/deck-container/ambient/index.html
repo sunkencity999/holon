@@ -1555,6 +1555,15 @@ if (TOUCH) {
   // Where the harness is part of the deck itself (the Android app carries its own),
   // its connections are a page of the deck's: the link stays in this window.
   const here = pre.here === true;
+  // On scoped Android WebViews, reserve native popups for the isolated
+  // YouTube frame. Normal dashboard links keep the single-window route
+  // through MainActivity, which opens external URLs in the user's app.
+  if (here && HOLON.youtube && window.holonWindow) {
+    document.addEventListener("click", e => {
+      const link = e.target.closest?.('a[target="_blank"]');
+      if (link) link.removeAttribute("target");
+    }, true);
+  }
   for (const [id, url] of [["door", pre.connections], ["doorconn", pre.connections], ["doorpre", pre.page]]) {
     if (!web(url)) continue;
     $(id).href = url; $(id).hidden = false;

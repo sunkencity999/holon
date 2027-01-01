@@ -33,7 +33,7 @@ Use **Home → More → Review changes** for eligible file edits and **Spaces** 
 
 ## Put it on a device
 
-Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.18.0/holon-deck-1.18.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.18.0/holon-deck-1.18.0-lite.apk) for other processors. The [Android 1.18.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.18.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
+Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.18.1/holon-deck-1.18.1.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.18.1/holon-deck-1.18.1-lite.apk) for other processors. The [Android 1.18.1 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.18.1) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
 
 To install the download or a build of your own, choose either method below.
 
@@ -55,14 +55,16 @@ conversations, the memory, the files in the deck's folder, a model fetched onto 
 device, the settings, and what Android was told to allow. `install-apk.sh` never
 removes the app. Android refuses a build signed with another key (a debug build, or
 one built on another machine) and an older build over a newer one; the script then
-says so and leaves the removing, which does lose all of that, to you.
+says so. Keep Holon installed and obtain an equal or newer version from the original signer.
+
+Run `android/install-apk.sh --check` to see the installed version and WebView status. Keep Android System WebView current for the embedded player. A YouTube app or browser can open suggested videos. Native Mail and Wrench ship in both APKs. Choose **Home → Mail & Body** to opt in. Sending uses a mail app already installed on the device.
 
 Two builds:
 
 | File | For | Size |
 |---|---|---|
-| `holon-deck-<version>.apk` | 64-bit ARM devices (nearly every phone and tablet since about 2017), Android 5.0 and later. Can run a model on the device itself (Android 9 and later). | about 8 MB |
-| `holon-deck-<version>-lite.apk` | any processor, Android 5.0 and later. Everything except a model on the device: the deck is wired to a model server you name. | about 1.8 MB |
+| `holon-deck-<version>.apk` | 64-bit ARM devices (nearly every phone and tablet since about 2017), Android 5.0 and later. Can run a model on the device itself (Android 9 and later). | about 9 MB |
+| `holon-deck-<version>-lite.apk` | any processor, Android 5.0 and later. Everything except a model on the device: the deck is wired to a model server you name. | about 3 MB |
 
 A phone that is not 64-bit ARM is sent the lite build by `install-apk.sh` without being
 asked.

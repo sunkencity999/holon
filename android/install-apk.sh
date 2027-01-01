@@ -54,14 +54,21 @@ done
 
 # ── the file ──
 # The build in android/dist to send when none is named. $1 = lite: only a build without the model runner will do.
-# The full build before the lite one, a release before a debug build; the newer of two alike.
+# Keep the full/Lite and signing preferences. Within a variant choose
+# the highest version even if an older APK was downloaded more recently.
 pick() {
-    local best=9 rank f chosen=""
+    local best=9 rank f chosen="" version newest=0
     for f in "$here"/dist/holon-deck-*.apk; do
         [ -f "$f" ] || continue
         case "$f" in *-lite-debug.apk) rank=4 ;; *-debug.apk) rank=3 ;; *-lite.apk) rank=2 ;; *) rank=1 ;; esac
         if [ "${1:-}" = lite ]; then case "$f" in *-lite.apk|*-lite-debug.apk) ;; *) continue ;; esac; fi
-        if [ "$rank" -lt "$best" ] || { [ "$rank" = "$best" ] && [ "$f" -nt "$chosen" ]; }; then best=$rank; chosen="$f"; fi
+        version=0
+        if [[ "${f##*/}" =~ ^holon-deck-([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})(-lite)?(-debug)?\.apk$ ]]; then
+            version=$((10#${BASH_REMATCH[1]} * 1000000000000 + 10#${BASH_REMATCH[2]} * 1000000 + 10#${BASH_REMATCH[3]}))
+        fi
+        if (( rank < best || (rank == best && version > newest) )); then
+            newest=$version; best=$rank; chosen="$f"
+        fi
     done
     printf '%s' "$chosen"
 }
@@ -177,10 +184,19 @@ if [ "$check" = 1 ]; then
         if [ "$webview" -ge 84 ]; then say "       web view $webview: it shows the whole deck"
         else say "       web view $webview (older than 84): it shows the deck's small page. Updating \"Android System WebView\""
              say "       on the phone (Play Store) brings the whole deck"; fi
+    else
+        say "       Android System WebView could not be verified. Enable or update it before opening Holon."
+    fi
+    if [ "$sdk" -ge 24 ]; then
+        say "       For embedded YouTube, use a current Android System WebView. Suggested links need YouTube or a browser."
+    else
+        say "       Use Source to open YouTube in a browser on this Android version."
     fi
     if [ "$sdk" -gt 0 ] && [ "$sdk" -lt 28 ] && [ "$abi" = arm64-v8a ]; then say "       older than Android 9: no model on the phone itself; the deck is wired to a model server"; fi
     if [ "$sdk" -gt 0 ] && [ "$sdk" -lt 24 ]; then say "       older than Android 7: the deck's hands press things by name, but cannot put a finger on a point or swipe"; fi
     if [ -n "$(on_phone pm path "$pkg")" ]; then
+        installed="$(on_phone dumpsys package "$pkg" | sed -n 's/^ *versionName=\([^ ]*\).*/\1/p' | head -1)"
+        [ -z "$installed" ] || say "       Installed version: $installed. Updates keep the existing app data."
         say "       Holon is installed. Its hands: $(onoff enabled_accessibility_services "$hands"); the notifications: $(onoff enabled_notification_listeners "$notices")"
     else
         say "       Holon is not installed yet"
@@ -266,13 +282,16 @@ if [ "$named" = 0 ]; then
 fi
 
 # ── the install ──
+if [ "$sdk" -gt 0 ] && [ "$sdk" -lt 21 ]; then fail "$model runs an Android older than 5. Nothing was installed."; fi
+say "selected: ${file##*/} · in-place install, no data reset"
 say "installing on $model (if the phone asks whether to allow it, say yes there)"
 out="$(mktemp "${TMPDIR:-/tmp}/holon-install.XXXXXX")"
 trap 'rm -f "$out"' EXIT
 if "$adb_bin" -s "$serial" install -r "$file" > "$out" 2>&1; then
     say "installed. It is called Holon: open it on the phone."
-    say "To let it see and operate the other apps and read the notifications:   $0 --powers"
-    say "(or switch those on by hand, from the deck's connections page)"
+    say "Choose optional permissions in Connections. Use --powers only if you want broad device access."
+    say "Native Mail and Wrench are built in. Open Home > Mail & Body to opt in. Sending uses a mail app on this phone."
+    say "Holon explains Wrench readings with your Chat model. No separate model or key."
     exit 0
 fi
 why="$(tr -d '\r' < "$out" | awk '/INSTALL_|Failure|failed|rror/ { line = $0 } END { print line }')"
@@ -280,12 +299,11 @@ why="$(tr -d '\r' < "$out" | awk '/INSTALL_|Failure|failed|rror/ { line = $0 } E
 case "$why" in
     *INSTALL_FAILED_UPDATE_INCOMPATIBLE*|*"signatures do not match"*)
         stuck "a Holon signed with another key is already on $model, and Android will not replace it." \
-              "That is a debug build, or one built on another machine. Remove it first; its conversations" \
-              "and settings go with it:   $adb_bin -s $serial uninstall org.holon.deck" \
-              "Then run this again." ;;
+              "Keep the existing app installed to preserve conversations, settings, memory and Learned Skills." \
+              "Obtain an update signed with the same key as the installed version." ;;
     *INSTALL_FAILED_VERSION_DOWNGRADE*)
         stuck "a newer Holon is already on $model, and Android does not go back." \
-              "Remove it first (its conversations and settings go with it):   $adb_bin -s $serial uninstall org.holon.deck" ;;
+              "Keep the existing app installed. Choose an equal or newer version signed with the same key." ;;
     *INSTALL_FAILED_NO_MATCHING_ABIS*)
         stuck "$model is not a 64-bit ARM device, and this build carries a model runner made for one." \
               "Build the lite app, which runs on any processor:   $here/build-apk.sh --lite --install" ;;

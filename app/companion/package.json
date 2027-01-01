@@ -11,5 +11,8 @@
     "electron": "41.10.7",
     "fflate": "0.8.4",
     "saxes": "6.0.0"
+  },
+  "allowScripts": {
+    "electron@41.10.7": true
   }
 }

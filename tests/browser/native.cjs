@@ -18,7 +18,7 @@ module.exports=async function native(browser,base,mobile,temp){
     await p.goto(base+'/?theme=hadal');
     await p.waitForFunction(()=>window.holon.state().link&&!document.querySelector('#studioToggle').disabled);
     if(!mobile){
-      const deck=create({dir:temp,connection:()=> 'host',host:async q=>{
+      const deck=create({dir:temp,model:()=> 'workshop-model',connection:()=> 'host',host:async q=>{
         log.push(q.op);
         switch(q.op){
           case 'sample':return {system:'Windows',volumes:[{label:'System',free:53687091200,total:107374182400}]};
@@ -62,6 +62,7 @@ module.exports=async function native(browser,base,mobile,temp){
     await click('Measure now');
     await p.waitForSelector('.native-values');
     await wait('No baseline yet');
+    await wait(mobile?'Holon · Chat model':'workshop-model');
     await click('Review pausing page refresh');
     await click('Cancel');
     await wait('Review pausing page refresh');
@@ -81,6 +82,14 @@ module.exports=async function native(browser,base,mobile,temp){
       assert.equal(log.includes('send'),false);
     }
     assert(await p.$eval('#studio .studio-pad',e=>e.scrollWidth<=e.clientWidth+1));
+    await p.$eval('#box',e=>{e.value='Keep my draft';});
+    await click('Ask Holon about this device');
+    await wait('already has a draft');
+    assert.equal(await p.$eval('#box',e=>e.value),'Keep my draft');
+    await p.$eval('#box',e=>{e.value='';});
+    await click('Ask Holon about this device');
+    await p.waitForFunction(()=>document.querySelector('#studio').hidden);
+    assert.match(await p.$eval('#box',e=>e.value),/deck_health.*Wrench/);
     assert.deepEqual(errors,[]);
     console.log('Mail & Body trusted review, client grants and observation passed');
   }finally{await p.close();}

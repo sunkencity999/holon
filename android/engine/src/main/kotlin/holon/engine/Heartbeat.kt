@@ -40,7 +40,7 @@ class Heartbeat(
     private var active: Abort? = null
     private val enabled get() = state["version"].int()==1 && state["enabled"].bool()==true
 
-    val tool = object : Tool("deck_health","Check this device's OS, storage, memory, battery, heat, connectivity and Holon services. Read-only suggestions, no private brief or actions.",
+    val tool = object : Tool("deck_health","Read-only device health, OS, storage, memory, battery, heat, network, Holon services and opt-in Wrench trends. No private brief or actions.",
         params(),"core",core=true) {
         override val harmless = true
         override fun run(args: JsonObject, ctx: ToolContext): String = health().with("wrench" to (engine.native.observe(ctx.session)?:Skip)).compact()

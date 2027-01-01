@@ -159,11 +159,11 @@ EOF
       ;;
     web) echo "holon web    Start the local deck and open its isolated browser window." ;;
     companion) cat <<'EOF'
-holon companion
+holon companion [--install]
 
 Opens the companion: window controls, workbook previews and Stop. Its
 packages are installed on first use, and again when the checkout's lockfile
-changes.
+changes. Use --install to prepare Holon Web and the companion without starting either.
 Under WSL it runs on the Windows side.
 EOF
       ;;
@@ -194,7 +194,7 @@ EOF
 holon install […]
 
 Builds or rebuilds the deck (the class installer). `holon install --help`
-lists its options: the mind's endpoint, voice, --mouth, --desktop, --lan, --theme.
+lists its options. Run holon install --check for a local prerequisite check.
 EOF
       ;;
     *) die "no such command: $1 (holon help lists them)" ;;
@@ -528,7 +528,7 @@ desktop() {
     say "To share it:  $ROOT/holon install --desktop"
     return 0
   fi
-  [[ -n "$node" ]] || die "the desktop helper needs Node.js (18 or newer), and node is not on this machine's PATH."
+  [[ -n "$node" ]] || die "the desktop helper needs Node.js 18.15+ on this machine's PATH."
   # Anything after `holon desktop` goes to the helper as it is: --stop, --status --json, ...
   if [[ $# -gt 0 ]]; then exec "$node" "$helper" "$@"; fi
   local attached=0
@@ -540,14 +540,22 @@ desktop() {
 
 # ── the companion's packages ─────────────────────────────────────────
 COMPANION="${HOLON_COMPANION_DIR:-$ROOT/app/companion}"
+companion_binary() {
+  (cd "$COMPANION" && node -e 'require("fs").accessSync(require("electron"),require("fs").constants.X_OK)') >/dev/null 2>&1
+}
 # Installed, and from the lockfile this checkout carries now.
 companion_current() {
   [[ -x "$COMPANION/node_modules/.bin/electron" && -f "$COMPANION/node_modules/.holon-lock" ]] \
-    && cmp -s "$COMPANION/package-lock.json" "$COMPANION/node_modules/.holon-lock"
+    && cmp -s "$COMPANION/package-lock.json" "$COMPANION/node_modules/.holon-lock" && companion_binary
 }
-install_companion() {
-  (cd "$COMPANION" && npm ci --no-audit --no-fund && cp package-lock.json node_modules/.holon-lock)
-}
+install_companion() (
+  source "$ROOT/install/runtime.sh"
+  local selected
+  selected=$(holon_web_runtime "$(uname -s)") || die "Install Node.js 22.12+ with npm for Holon Web."
+  export PATH="$selected"
+  cd "$COMPANION" && npm ci --no-audit --no-fund && companion_binary &&
+    cp package-lock.json node_modules/.holon-lock
+)
 
 # ── the desktop's Stop latch ─────────────────────────────────────────
 # ~/.holon/desktop-gate.json in the account PRE's host helper runs in. It is
@@ -582,7 +590,7 @@ console.log(was);'
 gate() { "$NODE" -e "$GATE_JS" "${1:-read}" 2>/dev/null | tr -d '\r'; }
 
 resume() {
-  find_node || die "holon resume needs Node.js (18 or newer), and node is not on this machine's PATH."
+  find_node || die "holon resume needs Node.js (18.15 or newer), and node is not on this machine's PATH."
   local was
   was="$(gate resume || true)"
   case "$was" in
@@ -820,12 +828,15 @@ case "$CMD" in
              if [[ "$CMD" == web ]]; then
                exec powershell.exe -NoProfile -File "$(wslpath -w "$ROOT/app/windows/companion.ps1")" -Web -Port "$AMBIENT" -PrePort "$HOLON_PRE_PORT"
              fi
+             if [[ "${1:-}" == --install ]]; then
+               exec powershell.exe -NoProfile -File "$(wslpath -w "$ROOT/app/windows/companion.ps1")" -InstallOnly
+             fi
              exec powershell.exe -NoProfile -File "$(wslpath -w "$ROOT/app/windows/companion.ps1")"
            fi
            if ! companion_current; then
-             command -v npm >/dev/null || die "Install Node.js and npm for the optional companion."
              install_companion
            fi
+           if [[ "${1:-}" == --install ]]; then say "Holon Web and companion installed."; exit 0; fi
            cd "$COMPANION"
            if [[ "$CMD" == web ]]; then exec node_modules/.bin/electron web-host.cjs; fi
            exec node_modules/.bin/electron . "$@" ;;
@@ -847,5 +858,8 @@ case "$CMD" in
            say "the deck is stopped. (holon starts it again.)" ;;
   update) if [[ $DRY_RUN -eq 1 ]]; then set -- --dry-run "$@"; fi
           exec "$ROOT/update.sh" "$@" ;;
-  install) exec "$CLASS_DIR/install.sh" "$@" ;;
+  install) for option in "$@"; do
+             if [[ "$option" == --check ]]; then exec bash "$ROOT/install/start.sh" "$@"; fi
+           done
+           exec "$CLASS_DIR/install.sh" "$@" ;;
 esac

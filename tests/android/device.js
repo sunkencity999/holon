@@ -433,6 +433,8 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
           typeof window.holonWindow.postMessage === "function" && window.playerBridge === "undefined"));
         check("only the video ID and timestamp reach the player", requested.length === 1 &&
           requested[0] === "https://www.youtube-nocookie.com/embed/abcD123_4-z?playsinline=1&start=45");
+        check("suggestions can open a new window but cannot replace the deck", await p.$eval(".crt iframe", f =>
+          f.sandbox.contains("allow-popups") && ![...f.sandbox].some(s => s.startsWith("allow-top-navigation"))));
         await tap(".crt-close");
         await wait(() => !document.querySelector(".crt-screen"));
         await p.evaluate(() => { const card = document.querySelector(".crt"); card.previousElementSibling.remove(); card.remove(); });

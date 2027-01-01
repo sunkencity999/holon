@@ -335,6 +335,15 @@ class Installer(unittest.TestCase):
                 ran = f.read().splitlines()
         return r.returncode, r.stdout + r.stderr, ran
 
+    def test_desktops_packages_include_accessibility_mail_and_x11_tools(self):
+        for distro,expected in [('ubuntu','gir1.2-atspi-2.0 at-spi2-core python3-gi libnotify-bin'),
+                                ('fedora','at-spi2-core python3-gobject libnotify'),
+                                ('arch','at-spi2-core python-gobject libnotify')]:
+            code,out,ran=self.deps('--command',distro=distro,missing='atspi notify xdg xdotool scrot xclip')
+            self.assertEqual(code,0,out)
+            self.assertIn(expected+' xdg-utils xdotool scrot xclip',out)
+            self.assertEqual(ran,[])
+
     def test_the_desktops_packages_are_installed_through_sudo_and_then_looked_for_again(self):
         code, out, ran = self.deps()
         self.assertEqual(code, 1, out)
@@ -880,6 +889,18 @@ exit 0
         url = "https://github.com/sunkencity999/pre.git"
         options = dict(PRE_SRC="", GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=f"url.{remote.as_uri()}.insteadOf",
                        GIT_CONFIG_VALUE_0=url, GIT_TERMINAL_PROMPT="0")
+        build = Path(self.cls) / ".build"
+        (build / "web").mkdir(parents=True)
+        (build / "web/server.js").write_text("working engine")
+        code, out = self.install("--engine", "none", **options)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("Incompatible PRE revision", out)
+        self.assertEqual((build / "web/server.js").read_text(), "working engine")
+        self.assertFalse(list(build.glob("pre-stage.*")))
+        self.assertFalse(list(build.glob("pre-src.*")))
+        # The fixture above is deliberately too small for the real protocol.
+        # Stand in for successful integration to exercise fetch and pinning.
+        (Path(self.cls) / "integrate.py").write_text("import sys\nassert len(sys.argv) == 2\n")
         code, out = self.install("--engine", "none", **options)
         self.assertEqual(code, 0, out)
         build = Path(self.cls) / ".build"

@@ -2,7 +2,7 @@
 // can offer a review in conversation but cannot press its own approval.
 function nativeWorkspace(ui) {
   "use strict";
-  const {show,begin,page,btn,primary,row,field,choice,checked,panel,heading,noteLine,stamp,here,call,notice}=ui;
+  const {show,begin,page,btn,primary,row,field,choice,checked,panel,heading,noteLine,stamp,here,call,notice,fillDraft}=ui;
   const names={default:"System mail app",preview:"Local preview",apple:"Apple Mail",outlook:"Classic Outlook",
     graph:"Microsoft Graph · read only",thunderbird:"Thunderbird",mutt:"Mutt",neomutt:"NeoMutt",notmuch:"Local notmuch index"};
   const fmt=x=>Array.isArray(x)?x.join(", "):x||"";
@@ -135,6 +135,7 @@ function nativeWorkspace(ui) {
       const share=checked(group,"Allow reviewed excerpts to the configured model",prefs.share);
       const send=checked(group,"Allow individually reviewed sends via Thunderbird",prefs.send);
       const body=checked(group,"Enable Wrench observations",prefs.body);
+      group.append(noteLine("Wrench measures locally. Holon uses your Chat model to explain readings when you ask."));
       const monitor=checked(group,"Keep hourly device readings with Heartbeat · 7 days",prefs.monitor);
       function values(){
         return {mail:mail.checked,client:client.value,accounts:ids.checked,read:read.checked,
@@ -239,9 +240,13 @@ function nativeWorkspace(ui) {
       if(s.body||s.paused){
         page.append(heading("Body · Wrench"));
         if(s.body){
-          page.append(row(act("Measure now","observe",{},true),btn("Heartbeat",()=>show("Heartbeat"))));
+          page.append(noteLine(s.chatModel?"Holon · Chat model · "+s.chatModel:"Choose your Chat model in Connections."),
+            row(act("Measure now","observe",{},true),btn("Heartbeat",()=>show("Heartbeat")),btn("Mind",()=>show("Mind"))));
           if(!s.wrench)page.append(noteLine("Trend component unavailable. Current readings still work."));
           if(s.report)page.append(reading(s.report));
+          if(s.chatModel)page.append(human("Ask Holon about this device",()=>fillDraft(
+            "Use deck_health to check this device with Wrench. Explain any issues and trends, flag missing readings and suggest what to check next. Do not make changes.")),
+            noteLine("Prepares a draft. Sending it lets Holon share a fresh report with the active Chat model."));
           page.append(history(s.history),noteLine("Only Heartbeat adds trend samples. Turning off observations stops collection for this workspace."));
         }
         page.append(row(act(s.paused?"Review resuming page refresh":"Review pausing page refresh","repair"),s.body&&act("Review storage settings","storage")));

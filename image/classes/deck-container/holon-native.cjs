@@ -22,7 +22,8 @@ async function invoke(data,signal){
 }
 const base=()=>({rev:0,mail:false,client:'preview',accounts:false,read:false,share:false,send:false,body:false,monitor:false});
 const settings=['mail','accounts','read','share','send','body','monitor'];
-function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,host=invoke,connection=bridge,verify}={}){
+function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,host=invoke,connection=bridge,verify,
+  model=()=>require('./holon-mind.cjs').selectedModel()}={}){
   const file=path.join(dir,'holon-native-v1.json');
   let state={version:1,profiles:{},history:[],audit:[],paused:false};
   if(fs.existsSync(file)){
@@ -60,7 +61,7 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,host=invoke,con
     const scopes=accountClients.includes(p.client),canRead=available&&p.read&&!!chosen;
     const compose=p.client==='preview'||(available&&(!scopes||chosen)&&!['notmuch','graph'].includes(p.client));
     const blocked=Object.values(state.profiles).some(x=>x.unresolved);
-    return {version:1,...flags(p),available,where,checked:now(),scopes,chosen,
+    return {version:1,...flags(p),available,where,checked:now(),scopes,chosen,chatModel:p.body?model():'',
       operations:p.mail?['status',...(available?['setup']:[]),...(compose?['compose']:[]),...(canRead?['search']:[]),
         ...(p.send&&compose&&!blocked?['send']:[]),...(p.client==='thunderbird'&&compose?['save']:[])]:[],
       sendBlocked:blocked,wrench:wrench.intact(),history,paused:state.paused,audit:state.audit.filter(x=>x.scope===s).slice(-5).map(({at,outcome})=>({at,outcome}))};

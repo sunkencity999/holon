@@ -6,11 +6,24 @@ Open **Home → Style** to change the look of the deck. The [workspace guide](ST
 
 ## Install the desktop deck
 
-1. Install Docker with Compose, Git, Python 3, curl and tar. On Windows, [set up WSL 2](https://learn.microsoft.com/en-us/windows/wsl/install) and [enable Docker Desktop integration](https://docs.docker.com/desktop/features/wsl/) for your default Linux distribution. Use the Linux tools inside WSL. On Mac, the Xcode Command Line Tools allow the installer to build the native window.
+1. Install Docker with Compose, Git, Python 3.8+, curl and tar. On Windows, [set up WSL 2](https://learn.microsoft.com/en-us/windows/wsl/install) and [enable Docker Desktop integration](https://docs.docker.com/desktop/features/wsl/) for your default Linux distribution. Use the Linux tools inside WSL. On Mac, the Xcode Command Line Tools allow the installer to build the native window.
 2. Choose a [desktop download](../README.md#install-holon-and-pre). The browser saves a file. Open the launcher yourself, under your normal account. Review the [shell script](../install/start.sh) and [Windows wrapper](../install/Install-Holon.cmd) or compare the file with the release’s SHA256SUMS. OS security prompts may appear. If policy blocks downloaded scripts, use the checkout instructions instead.
 3. The launcher creates `~/holon` (inside WSL on Windows), checks out the release commit, and calls `./holon install`. It stops if the destination or an existing Holon Compose project is present. To preview the install, run the downloaded Bash file with `--dry-run`. This uses a temporary Git checkout, removed on exit. To finish an interrupted installation, check the checkout and run `./holon install` there.
-4. Enable desktop control only on a computer you want the agent to operate. It needs Node.js 18 or newer on the host, including Windows Node.js for WSL. Without it you can still use PRE inside the container. The installer can set up local voice recognition independently.
+4. Enable desktop control only on a computer you want the agent to operate. It needs Node.js 18.15 or newer on the host, including Windows Node.js for WSL. Without it you can still use PRE inside the container. The installer can set up local voice recognition independently.
 5. Open the Holon icon or visit [the local deck](http://127.0.0.1:7750). If you have no model running, open **Connections** to configure one.
+
+### Check before installing
+
+From this checkout, run `./holon install --check`. The check uses local tools and Docker, leaves the deck alone and works alongside an existing installation. Add `--desktop` or `--with-web` to require those prerequisites. A dry run serves a different purpose. It previews the configuration and can discover local model servers.
+
+| Capability | Setup |
+|---|---|
+| Dashboard, PRE and its web reader | Start Docker with Compose. Provide Git, Python 3.8+, curl and tar. The build installs PRE packages, Chromium, fonts, the image decoder and Wrench's forecast code. |
+| Microphone and speech | Speech input needs `sha256sum` or `shasum` to verify the model. Use `--no-voice` for a text-only install. Add `--mouth` for spoken replies. |
+| Host control, Native Mail and Wrench | Choose `--desktop` to install the login helper. Review OS permissions. Open **Home → Mail & Body** to enable features per workspace. [Client setup and limits](MAIL-AND-WRENCH.md) cover Thunderbird pairing, Outlook and optional Linux tools. |
+| Holon Web and companion | Choose `--with-web` for the extra download, or run `./holon companion --install` later without starting a window. Setup needs Node.js 22.12+ with npm. On macOS setup also checks Homebrew if a shell selects an older Node. |
+
+The release scripts built from this checkout accept the same check. Run `bash "Install Holon.command" --check` on macOS, `Install-Holon.cmd --check` from Command Prompt on Windows, or `bash Holon-Linux.sh --check` on Linux. The check does not contact a model, test mail accounts or grant host access.
 
 ### Check the deck on first launch
 
@@ -36,7 +49,7 @@ Open **Work** above the composer. Check which machine answers, which permissions
 | Show me | The provider receives a single text question with no tools or previous messages. PRE records the exchange. Select PRE again to use ordinary tools. |
 | Step | Each top-level PRE tool waits for a decision. Read the arguments. One command, agent or workflow can do several things. |
 
-A server without the Holon protocol can run only the original PRE chat. A restricted draft stays unsent. The protocol runs inside the staged PRE web server. [The integration script](../image/classes/deck-container/integrate.py) checks every required insertion point before writing. If PRE changes those interfaces, installation reports the fallback. The source checkout of PRE stays independent.
+The [integration script](../image/classes/deck-container/integrate.py) checks every required insertion point before writing. Standard setup and upgrades stop if the integration fails, before switching the running engine. A custom PRE source used for development can still fall back to plain PRE chat with a warning. A restricted draft stays unsent. The source checkout of PRE stays independent.
 
 **Stop** stays above the composer as you type. Press Escape twice to discard speech, close pending decisions and request cancellation. A job runs until it is finished or you stop it: no time limit ends it. It loses its grant when its window disconnects. A decision expires in 60 seconds. Reconnecting asks for the interrupted job's status when available. Receipts are bounded and in memory. A revoked job can have effects already in flight. Inspect those effects before retrying.
 
@@ -72,7 +85,7 @@ When a turn starts using this computer's desktop (the `computer` tool, a screens
 - On Windows 10 2004 and later it is left out of screen captures, so the model does not see it. macOS is asked for the same and recent versions do not always honour it. Linux has no such switch, so there the indicator is taken off the screen while each desktop call runs (the model's pictures are taken inside those calls) and put back while the model thinks.
 - Holon's window is found by what opened it: the Holon app on a Mac, otherwise the browser window `holon` opens with the deck's own profile. On Linux bringing it forward needs `wmctrl` or `xdotool` and an X session.
 - When Holon's window cannot be brought forward (a deck open as a tab in your usual browser, a Wayland session), a system notification says **Holon is done** instead.
-- Linux draws it with Python's GTK 3 bindings, on X or XWayland, and brings Holon forward with `wmctrl`. `holon install --desktop` installs both through the system's package manager, asking for your password with `sudo` if it has to: `python3-gi python3-gi-cairo gir1.2-gtk-3.0 wmctrl` on Debian and Ubuntu, `python3-gobject python3-cairo gtk3 wmctrl` on Fedora, `python-gobject python-cairo gtk3 wmctrl` on Arch. On another distribution, or when the install is refused, the installer says so and carries on: the agent works the screen either way, without the indicator or without the return. `holon doctor` has a line for it, and `image/classes/deck-container/desktop-deps.sh` prints the exact command.
+- Linux uses the GTK 3 and Cairo Python bindings on X or XWayland. On Debian, Ubuntu, Fedora and Arch, `holon install --desktop` offers to install missing packages through the system package manager. It also checks AT-SPI, notifications, mail handoff and window activation. On X11 it checks `xdotool`, `scrot` and `xclip`. Run `image/classes/deck-container/desktop-deps.sh` to see what’s missing and the proposed command. Declining installation leaves those features unavailable.
 - A turn that ends without saying so (a crash, a lost connection) is taken to be over after two minutes without a desktop call, and the indicator leaves by itself ten seconds after its file stops being rewritten.
 
 It runs where the desktop is: in PRE itself when PRE runs on this computer, in the host helper when PRE is in a container. Set `HOLON_PRESENCE=off` in that program's environment for neither the indicator nor the return, or `HOLON_PRESENCE=no-return` for the indicator alone. The state is one small file, `~/.holon/desktop-presence.json` (`working`, `paused`, `done` or `idle`, and when). [holon-presence.cjs](../image/classes/deck-container/holon-presence.cjs) writes it and starts the helper for this system, which is beside it.

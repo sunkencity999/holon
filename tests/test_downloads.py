@@ -25,6 +25,8 @@ class Downloads(unittest.TestCase):
     def test_packages(self):
         source = (self.out / "Holon-Linux.sh").read_bytes()
         self.assertIn(self.revision.encode("ascii"), source)
+        self.assertNotIn(b'/runtime.sh"', source)
+        self.assertIn(b'holon_web_runtime()', source)
         with ZipFile(self.out / "Holon-macOS.zip") as mac:
             self.assertEqual(mac.read("Install Holon.command"), source)
             self.assertTrue(mac.getinfo("Install Holon.command").external_attr >> 16 & 0o111)
@@ -70,6 +72,13 @@ class Downloads(unittest.TestCase):
         if os.geteuid() == 0:
             self.assertNotEqual(run().returncode, 0)
             return
+        (bindir / "node").write_text('#!/bin/sh\nexit 1\n')
+        (bindir / "node").chmod(0o755)
+        self.assertEqual(run("--check").returncode, 0)
+        self.assertNotEqual(run("--check", "--desktop").returncode, 0)
+        self.assertNotEqual(run("--with-web").returncode, 0)
+        self.assertFalse((home / "holon").exists())
+        (bindir / "node").write_text('#!/bin/sh\nexit 0\n')
         r = run("--desktop", "--no-voice")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual((home / "args").read_text(), "install\n--desktop\n--no-voice\n")
@@ -81,6 +90,30 @@ class Downloads(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("holon update", result.stderr)
         self.assertEqual(marker.read_text(), "existing settings")
+
+    @unittest.skipIf(os.name == "nt", "Windows invokes Bash inside WSL")
+    def test_windows_preflight_checks_the_windows_runtime_in_wsl(self):
+        with ZipFile(self.out / "Holon-Windows.zip") as package_zip:
+            package_zip.extractall(self.tmp)
+        tools = self.tmp / "bin"
+        tools.mkdir()
+        for tool in ("docker", "npm.cmd", "powershell.exe", "wslpath", "uname", "node", "node.exe"):
+            script = tools / tool
+            script.write_text("#!/bin/sh\n" + {
+                "uname": "echo Linux", "node": "echo v24.0.0",
+                "node.exe": 'echo "$TEST_NODE"',
+            }.get(tool, "exit 0") + "\n")
+            script.chmod(0o755)
+        def check(version):
+            return subprocess.run(["/bin/bash", self.tmp / "install.sh", "--check", "--desktop", "--with-web"],
+                                  cwd=self.tmp, env=dict(HOME=str(self.tmp), WSL_DISTRO_NAME="Ubuntu",
+                                      PATH=str(tools) + os.pathsep + os.environ["PATH"], TEST_NODE=version),
+                                  text=True, capture_output=True, timeout=15)
+        self.assertNotEqual(check("v20.20.2").returncode, 0)
+        result = check("v22.12.0")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("ready (WSL)", result.stdout)
+        self.assertFalse((self.tmp / "holon").exists())
 
     @unittest.skipUnless(os.name == "nt", "requires cmd.exe")
     def test_windows_wrapper_passes_the_extracted_directory_to_wsl(self):

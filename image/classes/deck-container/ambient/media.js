@@ -223,10 +223,12 @@
       if (youtube) {
         medium.title = item.label;
         medium.referrerPolicy = "strict-origin-when-cross-origin";
-        medium.setAttribute("sandbox","allow-scripts allow-same-origin allow-presentation");
+        // End-screen recommendations use target=_blank / window.open. Keep
+        // the deck out of reach and keep the sandbox on new browser tabs.
+        medium.setAttribute("sandbox","allow-scripts allow-same-origin allow-presentation allow-popups");
         medium.allow = "encrypted-media; fullscreen; picture-in-picture";
         medium.allowFullscreen = true;
-        medium.onload = () => { note.textContent = "If playback is blocked, open Source."; };
+        medium.onload = () => { note.textContent = "Suggested links open outside the deck. If playback is blocked, use Source."; };
       } else if (image) {
         medium.alt = item.label;
         medium.referrerPolicy = "no-referrer";

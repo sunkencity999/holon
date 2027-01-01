@@ -120,6 +120,11 @@ function active(){
   const p=require('./src/ollama').getActiveProvider();
   return p.type==='ollama'?{...p,model:require('./src/constants').MODEL}:p;
 }
+const modelName=p=>p.model||path.basename(p.model_path||'');
+// Use the same selection as Chat without probing or copying provider settings.
+function selectedModel(){
+  try{return modelName(active());}catch{return '';}
+}
 const current=p=>store(require('./src/constants').PRE_DIR,p);
 // Opening Mind can refresh local capabilities. Avoid repeated probes on
 // servers without a metadata API, and never delay a foreground inference.
@@ -167,7 +172,7 @@ async function handle(msg){
     s.rev++;db.save(s);
   }
   const now=support(p,s);
-  return {id:db.id,rev:s.rev,policy:s.policy,trial:s.trial,model:p.model||path.basename(p.model_path||''),
+  return {id:db.id,rev:s.rev,policy:s.policy,trial:s.trial,model:modelName(p),
     type:p.type,support:now,context:cw.info(),limit:p.max_tokens||null,caps:s.caps,checked:s.checked,
     rejected:!!s.rejected,rejectedReason:!!s.rejectedReason,ignored:!!s.ignored,...review(s,now)};
 }
@@ -269,4 +274,4 @@ async function stream(opts,dispatch){
     temperature:rejected==='sampling'?null:temp,reasoning:plan.reasoning},s.rev,rejected,ignored);
   return result;
 }
-module.exports={handle,summary,issues,stream,classify,policy,review,store,defaults};
+module.exports={handle,summary,selectedModel,issues,stream,classify,policy,review,store,defaults};

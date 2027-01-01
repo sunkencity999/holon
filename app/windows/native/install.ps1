@@ -2,7 +2,7 @@
 #
 # holon's own installer builds the deck in Docker, which on Windows means WSL.
 # This is the other way: the dashboard runs on Windows itself, against a PRE
-# that is already installed here. docs\WINDOWS-NATIVE.md says what that needs.
+# staged from an existing or newly fetched checkout. See docs\WINDOWS-NATIVE.md.
 #
 #   install.ps1                 the holon command, the Start menu icons, PRE at
 #                               login, and then `holon doctor --fix`, which
@@ -105,8 +105,10 @@ if ($python.Count -eq 0 -and -not (Get-Command py.exe -ErrorAction SilentlyConti
 $PreSrc = $env:PRE_SRC
 if (-not $PreSrc) { $PreSrc = Join-Path $env:USERPROFILE 'pre' }
 $havePre = Test-Path -LiteralPath (Join-Path $PreSrc '.git')
+$fetchPre = -not $env:PRE_SRC -and -not (Test-Path -LiteralPath $PreSrc)
 
 if ($Plan) {
+    if ($fetchPre) { Write-Host "PLAN fetch public PRE into $PreSrc" }
     Write-Host "PLAN command=$Cmd runs=$Launcher"
     foreach ($s in $Shortcuts) { Write-Host "PLAN shortcut=$(Join-Path $StartMenuDir ($s.Name + '.lnk')) icon=$Icon" }
     if ($NoLogin) { Write-Host 'PLAN login=none' }
@@ -121,7 +123,13 @@ if ($Plan) {
 }
 
 if ($missing.Count) { Stop-With ('not found on this machine: ' + ($missing -join ', ') + '. Install them (winget install Git.Git OpenJS.NodeJS Python.Python.3.12), open a new window, and run this again.') }
-if (-not $havePre) { Stop-With "there is no PRE checkout at $PreSrc. Install PRE first (https://github.com/sunkencity999/pre), or name its checkout in PRE_SRC." }
+if ($fetchPre) {
+    Say "fetching public PRE into $PreSrc (the running copy uses Holon's PRE_REVISION) ..."
+    & git clone --quiet -- https://github.com/sunkencity999/pre.git $PreSrc
+    if ($LASTEXITCODE -ne 0) { Stop-With "Could not clone PRE. Check network access or name an existing PRE checkout in PRE_SRC." }
+} elseif (-not $havePre) {
+    Stop-With "No PRE checkout at $PreSrc. Nothing was overwritten. Point PRE_SRC at a PRE checkout."
+}
 
 # ---- the command ----
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
@@ -195,6 +203,9 @@ if ($code -eq 0 -and $Companion) {
     & $PowerShellExe -NoProfile -ExecutionPolicy Bypass -File $Launcher companion --install
     if ($LASTEXITCODE -ne 0) { Say 'the companion could not be installed (above). The deck works without it; holon companion tries again.' }
 }
-if ($code -eq 0) { Say 'holon is installed. Open it from the Start menu, or type holon in a new window.' }
+if ($code -eq 0) {
+    Say 'holon is installed. Open it from the Start menu, or type holon in a new window.'
+    Say 'Opt in to Wrench under Home > Mail & Body. Holon uses your Chat model to explain readings. No separate model or key.'
+}
 else { Say 'holon is in place, and the doctor found something it could not repair (above).' }
 exit $code

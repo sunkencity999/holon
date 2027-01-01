@@ -159,6 +159,18 @@ test('addresses, headers, attachments and operator-controlled paths are refused'
   }
   await assert.rejects(host.execute({version:1,scope:host.hash('x'),op:'shell'},signal()));
 });
+test('Wrench follows the live Chat model without copying it to the helper or device store',async t=>{
+  let selected='fixture-first';
+  const {dir,requests,n,sid,grant,run}=fake(t,{model:()=>selected});
+  assert.equal(n.inspect(sid).chatModel,'');
+  assert.equal((await grant({monitor:true})).chatModel,selected);
+  await n.tick(signal());
+  selected='fixture-second';
+  assert.equal((await run('observe')).chatModel,selected);
+  assert.equal(n.inspect(sid).chatModel,selected);
+  assert.doesNotMatch(JSON.stringify(requests),/fixture-/);
+  assert.doesNotMatch(fs.readFileSync(path.join(dir,'holon-native-v1.json'),'utf8'),/fixture-|chatModel/);
+});
 test('Wrench is quiet until granted and deduplicates warnings through recovery',async t=>{
   const {grant,n,run,clock,sid,device,make}=fake(t);
   await grant();

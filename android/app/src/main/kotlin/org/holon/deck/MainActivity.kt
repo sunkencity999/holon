@@ -132,7 +132,7 @@ class MainActivity : Activity() {
             setSupportZoom(false)
             builtInZoomControls = false
             displayZoomControls = false
-            setSupportMultipleWindows(false)
+            javaScriptCanOpenWindowsAutomatically = false
             setGeolocationEnabled(false)
             textZoom = 100
             if (Build.VERSION.SDK_INT >= 26) safeBrowsingEnabled = true
@@ -147,6 +147,9 @@ class MainActivity : Activity() {
                     message.data?.let(bridge::postMessage)
             }
             Holon.platform.scopedWindow = true
+            // Without this, Android turns a player's _blank link into a
+            // forbidden attempt to replace the dashboard.
+            w.settings.setSupportMultipleWindows(true)
         } else {
             w.addJavascriptInterface(bridge, "holonWindow")
         }
@@ -223,7 +226,48 @@ class MainActivity : Activity() {
 
     private var fileChooser: android.webkit.ValueCallback<Array<Uri>>? = null
     private val textFile = 7314
+    private var playerPopup: WebView? = null
+
+    private fun discardPopup(popup: WebView) {
+        if (playerPopup !== popup) return
+        playerPopup = null
+        popup.destroy()
+    }
+
     private val chrome = object : WebChromeClient() {
+        // A popup has no reliable source frame. Accept a tap only, take
+        // its first YouTube URL and never load the page in this WebView.
+        override fun onCreateWindow(view: WebView, dialog: Boolean, gesture: Boolean, result: android.os.Message): Boolean {
+            if (!gesture || web !== view || !Holon.visible || !Holon.platform.scopedWindow ||
+                view.url?.let(Uri::parse)?.let { mine(it) && it.path == "/" } != true || playerPopup != null) return false
+            val transport = result.obj as? WebView.WebViewTransport ?: return false
+            val popup = WebView(this@MainActivity)
+            popup.settings.apply {
+                blockNetworkLoads = true
+                allowFileAccess = false
+                allowContentAccess = false
+            }
+            playerPopup = popup
+            popup.webViewClient = object : WebViewClient() {
+                private var handled = false
+                override fun shouldOverrideUrlLoading(child: WebView, request: WebResourceRequest): Boolean {
+                    if (!handled && request.isForMainFrame && playerPopup === child) {
+                        handled = true
+                        val to = request.url
+                        if (Build.VERSION.SDK_INT >= 24 && web === view && Holon.visible && to.scheme == "https" &&
+                            to.encodedAuthority in setOf("www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be") &&
+                            request.method == "GET" && !request.isRedirect) outside(to)
+                        root.post { discardPopup(child) }
+                    }
+                    return true
+                }
+            }
+            transport.webView = popup
+            result.sendToTarget()
+            root.postDelayed({ discardPopup(popup) }, 3000)
+            return true
+        }
+
         override fun onShowFileChooser(view: WebView, callback: android.webkit.ValueCallback<Array<Uri>>,
                                        params: FileChooserParams): Boolean {
             if (fileChooser != null || !Holon.visible || !Holon.platform.scopedWindow ||
@@ -739,6 +783,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         if (Holon.activity === this) Holon.activity = null
+        playerPopup?.let { discardPopup(it) }
         web?.let { root.removeView(it); it.destroy() }
         web = null
         super.onDestroy()

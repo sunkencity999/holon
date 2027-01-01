@@ -232,7 +232,7 @@
   api.strategy=learning.strategy;
   const skills=learnedSkills({learning,space,doc:()=>state,change,show,here,page,pane,begin,btn,primary,row,field,choice,
     heading,noteLine,panel,stamp,cut,uid,notice,call,api,fillDraft,toChat:()=>chat(),load,apiJSON});
-  const device=nativeWorkspace({show,begin,page,btn,primary,row,field,choice,checked,panel,heading,noteLine,stamp,here,call,notice});
+  const device=nativeWorkspace({show,begin,page,btn,primary,row,field,choice,checked,panel,heading,noteLine,stamp,here,call,notice,fillDraft});
   const social=socialWorkspace({space,change,call,show,here,begin,page,btn,primary,row,field,choice,heading,label,
     notice,panel,noteLine,stamp,cut,uid,lastReply,capture,requestTask});
   const web=webWorkspace({space,change,call,show,here,page,pane,btn,primary,row,field,choice,checked,heading,label,

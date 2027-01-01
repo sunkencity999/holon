@@ -656,6 +656,7 @@ class Launcher(unittest.TestCase):
         with open(os.path.join(companion, "node_modules", ".holon-lock"), "w") as f:
             f.write('{"old": true}\n')
         npm = os.path.join(self.tmp, "npm.asked")
+        script(os.path.join(self.tmp, "bin", "node"), '#!/bin/sh\nif [ "$1" = --version ]; then echo v22.12.0; fi\n')
         script(os.path.join(self.tmp, "bin", "npm"), f'#!/bin/sh\necho "$(pwd -P) :: $*" >> "{npm}"\nexit 0\n')
         env = self.doctor_env(env)
         r = self.run_it("doctor", "--quick", **env)

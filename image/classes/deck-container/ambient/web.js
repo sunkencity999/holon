@@ -122,7 +122,9 @@ function webWorkspace(ui){
   }
   if(phone)window.holonWebClip=value=>{try{receive(JSON.parse(value));}catch(e){}};
   function outside(url){
-    const a=el("a");a.href=address(url).href;a.rel="noreferrer noopener";a.target="_blank";a.click();
+    const a=el("a");a.href=address(url).href;a.rel="noreferrer noopener";
+    if(!phone)a.target="_blank";
+    a.click();
   }
   // Resolve the actual theme colors in this document. Only hex values
   // cross the native boundary, never CSS from a page.

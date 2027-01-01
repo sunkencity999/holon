@@ -341,8 +341,8 @@ class PuttingItOnAPhone(unittest.TestCase):
     def test_a_refusal_by_android_is_put_in_words(self):
         for reason, said in (
                 ("INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package org.holon.deck signatures do not match newer version; ignoring!",
-                 ("signed with another key", "uninstall org.holon.deck", "conversations")),
-                ("INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected", ("a newer Holon is already on", "uninstall org.holon.deck")),
+                 ("signed with another key", "Keep the existing app", "conversations")),
+                ("INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected", ("a newer Holon is already on", "Keep the existing app")),
                 ("INSTALL_FAILED_NO_MATCHING_ABIS: Failed to extract native libraries, res=-113", ("not a 64-bit ARM device", "--lite")),
                 ("INSTALL_FAILED_OLDER_SDK: Requires newer sdk version #21", ("older than 5",)),
                 ("INSTALL_FAILED_INSUFFICIENT_STORAGE", ("no room",)),
@@ -354,6 +354,7 @@ class PuttingItOnAPhone(unittest.TestCase):
             for words in said:
                 self.assertIn(words, r.stderr, reason)
             self.assertNotIn("installed. It is called", r.stdout)
+            self.assertNotIn("uninstall org.holon.deck", r.stderr)
 
     def test_a_check_installs_nothing(self):
         r = self.run_it("--check", devices="R5X\\tdevice\\n")
@@ -502,6 +503,19 @@ class PuttingItOnAPhone(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(self.installed(), ["R5X " + os.path.join(dist, expected)])
             os.remove(os.path.join(dist, expected))
+
+    def test_an_older_apk_copied_today_does_not_replace_the_latest_release(self):
+        from pathlib import Path
+        home = Path(self.tmp) / "android"
+        dist = home / "dist"
+        dist.mkdir(parents=True)
+        script = home / "install-apk.sh"
+        shutil.copy(self.SCRIPT, script)
+        for version in ("1.18.0", "1.18.0-lite", "1.9.1", "1.20.0-debug"):
+            (dist / ("holon-deck-" + version + ".apk")).touch()
+        r = self.run_it(devices="R5X\\tdevice\\n", script=str(script))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.installed(), ["R5X " + str(dist / "holon-deck-1.18.0.apk")])
 
     def test_what_it_is_asked_is_checked_first(self):
         r = self.run_it("--help", HOLON_ADB="/nowhere/adb")
