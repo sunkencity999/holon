@@ -54,6 +54,10 @@ function handle(msg, session, send, api) {
       if(msg.action==='undo'&&api.chatBusy?.())throw Error();
       reply(require('./holon-checkpoints.cjs').review(session,msg));return true;
     }
+    if(msg.action==='life'){
+      if(msg.op!=='badge'&&api.chatBusy?.())throw Error('Wait for the current turn to finish.');
+      reply({life:require('./holon-life.cjs').current().studio(session,msg)});return true;
+    }
     if(msg.action==='patterns'){
       // Only export the fixed operation vocabulary. No tool arguments,
       // instructions, provider data or result contents leave PRE here.

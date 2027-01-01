@@ -67,6 +67,19 @@ async function checkHostHealth() {
     assert(sample.now?.source && sample.now.freeGiB>=0,JSON.stringify(sample));
     assert(!JSON.stringify(sample).includes(root));
     assert.equal(native.inspect('test').latest,null);
+    const folder=path.join(root,'Holon','Incoming');
+    fs.mkdirSync(folder,{recursive:true});
+    let now=Date.UTC(2027,2,14,12);
+    const excerpts=[];
+    const life=load('holon-life.cjs').create({dir:root,now:()=>now,busy:()=>false,
+      beat:()=>({enabled:true,zone:'UTC'}),summarize:async text=>{excerpts.push(text);return 'Received';}});
+    life.studio('test',{op:'grant',rev:0,order:{trigger:'file',resource:'Incoming',ext:'md',
+      title:'Read notes',method:'summarize',days:1}});
+    await life.tick();
+    fs.writeFileSync(path.join(folder,'new.md'),'From the test host');
+    for(let n=0;n<2;n++){now+=60000;await life.tick();}
+    assert.deepEqual(excerpts,['From the test host']);
+    life.studio('test',{op:'forget',rev:1,confirm:'forget this profile'});
     assert.equal(actions,0);
     assert(!JSON.stringify(report).includes(root));
   }finally{
@@ -444,6 +457,23 @@ server.listen(0,'127.0.0.1',async () => {
       assert(!saved.some(m=>m.role==='tool'||m.tool_calls));
       assert.match(saved.at(-1).content,/Step limit reached/);
       assert(!saved.at(-1).content.includes('<tool_call>'));
+    }
+    // Standing Orders are proposals only, even with the native PRE dispatcher.
+    {
+      const sid='web:test-'+randomBytes(16).toString('hex');
+      const service=load('holon-life.cjs').current(),life=service.bind(sid);
+      const signal=new AbortController().signal;
+      signal.holon={life,mode:'pre'};
+      const {executeTool}=load('src/tools');
+      const draft=await executeTool('propose_order',{trigger:'daily',hour:8,title:'Daily review',days:1,method:'record'},root,{signal});
+      assert.match(draft,/Draft only/);
+      const view=service.studio(sid,{op:'status'});
+      assert.equal(view.orders.length,0);
+      assert.equal(view.proposal.title,'Daily review');
+      const inventory=JSON.parse(await executeTool('deck_inspect',{},root,{signal}));
+      assert(inventory.life.capabilities.some(c=>c.name==='Dreams'&&!c.configured));
+      assert(!JSON.stringify(inventory.life).includes('Daily review'));
+      assert(!service.studio('web:other',{op:'status'}).proposal);
     }
     // The first Mail & Body task. Stay local and never open a real mail app.
     {

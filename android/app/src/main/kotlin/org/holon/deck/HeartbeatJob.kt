@@ -15,7 +15,10 @@ class HeartbeatJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         current=params
         thread(name="holon-hourly") {
-            try { Holon.engine.heartbeat.due { current!==params } }
+            try {
+                Holon.engine.heartbeat.due { current!==params }
+                if(current===params)Holon.engine.life.due { current!==params }
+            }
             finally {
                 Holon.main.post {
                     if (current===params) {

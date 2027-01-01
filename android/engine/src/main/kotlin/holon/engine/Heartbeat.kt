@@ -166,7 +166,7 @@ class Heartbeat(
         if (!enabled || timer!=null) return
         platform.scheduleHeartbeat(true)
         timer=Timer("holon-heartbeat",true).apply {
-            schedule(60000L,60000L) { runCatching { request("auto") } }
+            schedule(60000L,60000L) { runCatching { request("auto"); engine.life.poll() } }
         }
     }
     @Synchronized fun close() {
@@ -198,6 +198,7 @@ class Heartbeat(
                 if(op=="watch")request("watch")
             }
             "pause" -> if (enabled) {
+                engine.life.close()
                 save(state.with("enabled" to false, "paused" to true))
                 close()
                 platform.scheduleHeartbeat(false)
@@ -340,7 +341,7 @@ class Heartbeat(
                 val watchChanged=scan(due,at,abort)
                 val changed=reviewWorkflows(work,date,at,abort) || watchChanged
                 if(!watchOnly) run(at,date,morning,explore,retry,abort,changed)
-                else if(changed) synchronized(this) { if(active===abort && enabled) platform.heartbeatReady() }
+                else if(changed) synchronized(this) { if(active===abort && enabled && !engine.life.quiet()) platform.heartbeatReady() }
             }
             catch (_:Exception) { /* keep the prior report on transient failure */ }
             finally { synchronized(this) { if (active===abort) active=null } }
@@ -434,7 +435,7 @@ class Heartbeat(
                 save(state.with("curiosity" to reading,"unread" to (alert || state["unread"].bool()==true)))
             }
         }
-        synchronized(this) { if (alert && active===abort && enabled) platform.heartbeatReady() }
+        synchronized(this) { if (alert && active===abort && enabled && !engine.life.quiet()) platform.heartbeatReady() }
     }
 
     companion object {

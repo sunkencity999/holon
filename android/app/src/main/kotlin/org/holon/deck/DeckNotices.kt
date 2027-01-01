@@ -31,7 +31,10 @@ class DeckNotices : NotificationListenerService() {
     override fun onListenerDisconnected() { if (live === this) live = null; clearRecent() }
     override fun onDestroy() { if (live === this) live = null; super.onDestroy() }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification?) { }
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        val n=sbn ?: return
+        if(n.packageName!=packageName&&Holon.watchesApp(n.packageName)&&eligible(n,this))Holon.posted(n.packageName)
+    }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         val n = sbn ?: return

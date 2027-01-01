@@ -48,6 +48,7 @@ services:
       PRE_BIND: "0.0.0.0"
       # Ambient contacts this service over Compose's internal network.
       HOLON_INTERNAL_HOST: "harness"
+      HOLON_EVENT_PORT: "${PRE_WEB_PORT:-7749}"
       # The mind to wire at boot. Empty means "leave the harness's provider
       # alone" — never a guess at a service that may not exist.
       MIND_URL: "${ENGINE_URL:-}"

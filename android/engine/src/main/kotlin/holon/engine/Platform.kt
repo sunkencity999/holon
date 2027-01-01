@@ -56,6 +56,12 @@ interface Platform {
     fun unlocked(): Boolean = true
     fun scheduleHeartbeat(enabled: Boolean) {}
     fun heartbeatReady() {}
+    fun lifeReady() {}
+    fun pdfTextAvailable():Boolean = false
+    fun pdfExcerpt(file:File):String = throw Refused("PDF text unavailable")
+    fun roomVisible():Boolean = false
+    fun roomSensors():List<String> = emptyList()
+    fun readRoom():JsonObject = json()
     fun researchReady() {}
     fun systemHealth(): JsonObject = json()
     fun mailAvailable(): Boolean = false

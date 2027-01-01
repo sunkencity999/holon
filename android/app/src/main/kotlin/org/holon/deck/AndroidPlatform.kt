@@ -134,6 +134,59 @@ class AndroidPlatform(private val app: Application) : Platform {
     override fun researchReady() {
         DeckService.tell(app, 7722, "Holon Web", "Research complete. Open Tasks to review the result.")
     }
+    override fun lifeReady() {
+        DeckService.tell(app,7723,"Holon · Living Deck","A sustained change needs your attention. Open Home → Living Deck.")
+    }
+    private val sensors get() = app.getSystemService(Context.SENSOR_SERVICE) as android.hardware.SensorManager
+    private val roomTypes=mapOf(android.hardware.Sensor.TYPE_AMBIENT_TEMPERATURE to "temperature",
+        android.hardware.Sensor.TYPE_RELATIVE_HUMIDITY to "humidity",android.hardware.Sensor.TYPE_LIGHT to "light",
+        android.hardware.Sensor.TYPE_PRESSURE to "pressure")
+    override fun pdfTextAvailable()=Build.VERSION.SDK_INT>=35
+    override fun pdfExcerpt(file:java.io.File):String {
+        if(Build.VERSION.SDK_INT<35)throw holon.engine.Refused("PDF text unavailable")
+        require(file.length() in 1..1048576L)
+        return pdfText(file)
+    }
+    @android.annotation.TargetApi(35)
+    private fun pdfText(file:java.io.File):String {
+        val descriptor=android.os.ParcelFileDescriptor.open(file,android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+        val pdf=try{android.graphics.pdf.PdfRenderer(descriptor)}catch(e:Exception){descriptor.close();throw e}
+        return pdf.use {
+            val text=StringBuilder()
+            for(i in 0 until minOf(pdf.pageCount,5)){
+                pdf.openPage(i).use { page ->
+                    for(part in page.textContents){
+                        text.append(part.text.take(6000-text.length))
+                        if(text.length>=6000)break
+                        text.append(' ')
+                    }
+                }
+                if(text.length>=6000)break
+            }
+            text.toString()
+        }
+    }
+    override fun roomVisible()=Holon.visible&&unlocked()
+    override fun roomSensors()=roomTypes.filterKeys{sensors.getDefaultSensor(it)!=null}.values.toList()
+    override fun readRoom():kotlinx.serialization.json.JsonObject {
+        if(!roomVisible())return json()
+        val values=java.util.concurrent.ConcurrentHashMap<String,Double>()
+        val available=roomTypes.keys.mapNotNull{sensors.getDefaultSensor(it)}
+        val ready=java.util.concurrent.CountDownLatch(available.size)
+        val listener=object:android.hardware.SensorEventListener{
+            override fun onAccuracyChanged(sensor:android.hardware.Sensor?,accuracy:Int){}
+            override fun onSensorChanged(event:android.hardware.SensorEvent){
+                val key=roomTypes[event.sensor.type]?:return
+                val v=event.values.firstOrNull()?.toDouble()?.takeIf{it.isFinite()}?:return
+                if(roomVisible()&&values.putIfAbsent(key,v)==null)ready.countDown()
+            }
+        }
+        try{
+            for(sensor in available)if(!sensors.registerListener(listener,sensor,android.hardware.SensorManager.SENSOR_DELAY_NORMAL))ready.countDown()
+            ready.await(1400,java.util.concurrent.TimeUnit.MILLISECONDS)
+        }finally{sensors.unregisterListener(listener)}
+        return if(roomVisible())json(*values.map{it.key to it.value}.toTypedArray())else json()
+    }
     override fun heartbeatReady() {
         DeckService.tell(app, 7721, "Holon · Heartbeat", "Open Home → Heartbeat to review your deck.")
     }

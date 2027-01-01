@@ -22,6 +22,8 @@ on:
       - "tests/browser/phone.js"
       - "tests/browser/studio.cjs"
       - "tests/browser/native.cjs"
+      - "tests/browser/life.cjs"
+      - "image/classes/deck-container/holon-cycle.cjs"
       - "tests/browser/mind.cjs"
       - "tests/browser/performance.cjs"
       - "tests/browser/front.cjs"

@@ -109,8 +109,22 @@ object Holon {
         thread(name = "holon-answer") { made?.harness?.answer(id, yes) }
     }
 
-    /** Stop the turn under way (and only that: a model on this device, or a download, goes on). */
+    // Forward app identity only, never the notification text.
+    private val notices=java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val queued=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    fun watchesApp(pkg:String)=made?.life?.watchesApp(pkg)==true
+    fun posted(pkg:String){
+        val life=made?.life ?: return
+        if(!queued.add(pkg))return
+        notices.execute {
+            try { life.incoming(pkg) }
+            catch (_:Exception) { /* A revoked grant must not interrupt the system listener. */ }
+            finally { queued.remove(pkg) }
+        }
+    }
+
     fun controlling(): Boolean = made?.harness?.hasControl() == true
+    /** Stop the turn under way. */
     fun stopTurns() {
         VoiceService.stop()
         thread(name = "holon-stop") { made?.harness?.stopAll() }

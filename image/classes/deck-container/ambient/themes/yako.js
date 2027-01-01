@@ -269,11 +269,12 @@
     const cell = Math.floor(glyph / 24);                              // a 24-dot character, as kanji ROMs had
     return [Math.round(glyph / cell), cell];
   }
+  const dreamPulse=()=>K.st.presence==="listening"&&body.classList.contains("life-dreaming");
   function paintWord(force) {
-    const p = K.st.presence, [px, cell] = wordSize(), key = [p, px, cell, window.devicePixelRatio].join();
+    const p = K.st.presence, [px, cell] = wordSize(), key = [p, dreamPulse(), px, cell, window.devicePixelRatio].join();
     if (!force && key === K.drawn) return;
     K.drawn = key;
-    const word = fallback ? (p === "listening" ? "READY" : p.toUpperCase()) : WORD[p] || p;
+    const word = dreamPulse() ? (fallback?"DREAM":"夢見") : fallback ? (p === "listening" ? "READY" : p.toUpperCase()) : WORD[p] || p;
     if (cell) dots(kanji, word, px, cell, flat(HUE[p] || HUE.offline));
     else plain(kanji, word, px, HUE[p] || HUE.offline);
   }
@@ -301,7 +302,7 @@
     document.body.style.setProperty("--yk-p", HUE[p] || HUE.offline);
     paintWord(false);
     const cognitive={reflex:"reflex",focus:"focused",plan:"planning",deep:"deep thought",reconsider:"rechecking",verify:"verifying",reflect:"reflecting"};
-    const label = p==="thinking" && cognitive[st.cognition] ? cognitive[st.cognition] : (HOLON.desktop || HOLON.android) && p === "listening"
+    const label = dreamPulse()?"Dreams · reviewed":p==="thinking" && cognitive[st.cognition] ? cognitive[st.cognition] : (HOLON.desktop || HOLON.android) && p === "listening"
       ? (HOLON.android && document.body.hasAttribute("data-unwired") ? "set up" : fallback ? "mic closed" : "ready · mic closed") : p;
     if (label !== caption) { caption = label; fitCaption(); }
     for (const name in lamps) lamps[name].classList.toggle("on", name === p);
@@ -667,7 +668,7 @@
   function draw(now) {
     const t = now / 1000, dt = then ? Math.min(0.1, t - then) : 0; then = t;
     const p = K.st.presence, hue = HUE[p] || HUE.offline, moving = animate(p);
-    const spin = moving ? SPIN[p] || SPIN.offline : SPIN.offline;
+    const spin = moving ? dreamPulse() ? [.28,.33,-.32] : SPIN[p] || SPIN.offline : SPIN.offline;
     const stage=p==="thinking"?K.st.cognition:"";
     const direction=stage==="reconsider"?-1:1;
     rotA += dt * spin[0]*direction;

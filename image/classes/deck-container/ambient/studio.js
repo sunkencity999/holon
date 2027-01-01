@@ -232,6 +232,7 @@
   api.strategy=learning.strategy;
   const skills=learnedSkills({learning,space,doc:()=>state,change,show,here,page,pane,begin,btn,primary,row,field,choice,
     heading,noteLine,panel,stamp,cut,uid,notice,call,api,fillDraft,toChat:()=>chat(),load,apiJSON});
+  const life=livingDeck({page,call,begin,show,here,space,btn,row,heading,noteLine,panel,label,stamp,field,choice,checked,notice,api});
   const device=nativeWorkspace({show,begin,page,btn,primary,row,field,choice,checked,panel,heading,noteLine,stamp,here,call,notice,fillDraft});
   const social=socialWorkspace({space,change,call,show,here,begin,page,btn,primary,row,field,choice,heading,label,
     notice,panel,noteLine,stamp,cut,uid,lastReply,capture,requestTask});
@@ -303,6 +304,7 @@
     if(next==="Living"&&!S.self)live.render(token);
     if(next==="Continuity"&&!S.self)live.sync(token);
     if(next==="Mind")mindPanel(token);
+    if(next==="Life"&&!S.self)life.render(token,item);
     if(next==="Native"&&!S.self)device.render(token,item);
     if(next==="Heartbeat")heartbeat(token);
     if(next==="Watches")watches(token,item);
@@ -369,6 +371,12 @@
     const continueWith=checkpoint ? primary("Resume →",goTo("Mark")) :
       recent?primary("Open "+recent.kind.toLowerCase()+" →",()=>show("Focus",recent)):primary("Catch a thought",()=>capture(box.value,"Composer"));
     copy.append(row(continueWith,btn("Hold my place",goTo("Mark")),pulseButton(),!S.self&&btn("Mail & Body",goTo("Native")),btn("Mind",goTo("Mind")),btn("Learned skills",goTo("Skills")),btn("Social",goTo("Social"))));
+    if(!S.self){
+      const b=btn("Living Deck",goTo("Life")),orders=btn("Standing Orders",()=>show("Life","Standing Orders"));
+      b.id="lifeButton";orders.id="ordersButton";
+      b.classList.toggle("studio-unread",lifeUnread);orders.classList.toggle("studio-unread",proposal);
+      copy.append(row(b,orders));
+    }
     if(cockpit && look!=="ghost")hero.append(art);
     else hero.classList.add("text-only");
     hero.append(copy);land.append(hero);
@@ -1015,17 +1023,34 @@
   }
   // Reports live with the engine. Chat only receives a draft the person has
   // explicitly chosen to discuss. Background polling asks for a boolean.
-  let unread=false, lastPing=0;
+  let unread=false,lastPing=0,lifeUnread=false,proposal=false,lastDream=0,lastInterrupt=0;
+  function lifeBadge(m){
+    lifeUnread=!!m.unread;proposal=!!m.proposal;
+    if($("lifeButton"))$("lifeButton").classList.toggle("studio-unread",lifeUnread);
+    if($("ordersButton"))$("ordersButton").classList.toggle("studio-unread",proposal);
+    badge(unread);
+    if(m.alertAt&&m.alertAt!==lastInterrupt&&Date.now()-m.alertAt<120000&&!S.busy&&!document.hidden){
+      lastInterrupt=m.alertAt;
+      const message="Sustained room warning · open Home → Living Deck";
+      if(ui.hidden)meta(message,"warn");else notice(message,true);
+    }
+    if(m.dreamAt&&m.dreamAt!==lastDream&&Date.now()-m.dreamAt<65000){
+      lastDream=m.dreamAt;
+      body.classList.add("life-dreaming");paint();
+      setTimeout(()=>{body.classList.remove("life-dreaming");paint();},8000);
+    }
+  }
   function badge(on){
     unread=!!on;
-    toggle.classList.toggle("studio-unread",unread);
-    toggle.title=unread?"New Heartbeat report in Home":"";
+    toggle.classList.toggle("studio-unread",unread||lifeUnread||proposal);
+    toggle.title=proposal?"Review a Standing Order":lifeUnread?"Living Deck brief in Home":unread?"New Heartbeat report in Home":"";
     const b=$("studioHeartbeat");
     if(b)b.classList.toggle("studio-unread",unread);
   }
   function ping(){
     if(document.hidden || !S.link || privateMode() || Date.now()-lastPing<55000)return;
     lastPing=Date.now();
+    call("life",{op:"badge"}).then(m=>lifeBadge(m.life)).catch(()=>{});
     call("heartbeat",{op:"badge"}).then(m=>{badge(m.heartbeat.unread);skills.sync(m.heartbeat.enabled);learning.refresh();}).catch(()=>{});
   }
   function pulseButton(){
@@ -1644,6 +1669,7 @@
     requests.forEach(done=>done({error:"Link lost. Check the result after reconnecting."}));
   });
   document.addEventListener("holon:session",()=>{
+    lifeUnread=proposal=false;lastPing=lastDream=lastInterrupt=0;body.classList.remove("life-dreaming");
     web.reset();staged=null;history=[];artifacts.clear();chat();if(state){applyPolicy();applyStyle();}
   });
   document.addEventListener("holon:turn",()=>{

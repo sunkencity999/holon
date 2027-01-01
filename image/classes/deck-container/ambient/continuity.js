@@ -73,6 +73,10 @@ function continuity(ui,token){
   const kinds=["Note","Decision","Checklist","Document","Code","Journal","Link"];
   function clean(item){
     if(!item||typeof item!=="object")throw Error("Invalid copy.");
+    if(item.type==="Reviewed"){
+      if(!Array.isArray(item.keys)||!item.keys.length||item.keys.length>60||item.keys.some(k=>typeof k!=="string"||!/^(feed|health)\/[a-f0-9]{24}$/.test(k)))throw Error("Invalid review markers.");
+      return {type:"Reviewed",keys:item.keys,title:"Living Deck · already reviewed",text:"Silence these "+item.keys.length+" matching findings here for seven days. No grants or private observations."};
+    }
     if(item.type==="Skill")return {type:"Skill",data:definition(item.data)};
     if(item.type==="Identity"){
       if(typeof item.name!=="string"||item.name.length>70||/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/.test(item.name)||
@@ -126,7 +130,13 @@ function continuity(ui,token){
     if(!safe())return;
     notice(r.notes.length+" local matches");
     for(const m of r.notes)offer({type:"Memory",title:m.name.slice(0,100),text:m.body});
-  }),findings));
+  }),findings,btn("Include reviewed findings",async()=>{
+    const data=(await call("life",{op:"status"})).life;
+    if(!safe())return;
+    const keys=data.events.filter(x=>x.reviewed&&/^(feed|health)\//.test(x.key)).map(x=>x.key);
+    if(!keys.length)throw Error("Mark a Living Deck brief reviewed first.");
+    offer(clean({type:"Reviewed",keys}));
+  })));
   const raw=field(page,"Encrypted copy · transfer this text only", "",4,86000);
   raw.spellcheck=false;raw.autocomplete="off";
   let sealed="";
@@ -153,8 +163,16 @@ function continuity(ui,token){
       const selected=incomingItems.filter(o=>o.select.checked);
       if(!selected.length)throw Error("Select an item to keep.");
       let added=0;
-      await change(s=>{
+      const acknowledgments=selected.filter(o=>o.item.type==="Reviewed");
+      if(acknowledgments.length){
+        const data=(await call("life",{op:"status"})).life;
+        if(!safe())return;
+        await call("life",{op:"ack",keys:acknowledgments[0].item.keys,rev:data.rev});
+        added++;
+      }
+      if(acknowledgments.length!==selected.length)await change(s=>{
         for(const {item,apply} of selected){
+          if(item.type==="Reviewed")continue;
           if(apply&&apply.checked&&item.type==="Identity"){
             if(!s.name&&item.name)s.name=item.name;
             if(!s.theme&&item.theme)s.theme=item.theme;

@@ -10,6 +10,10 @@ on:
       - "app/macos/**"
       - "app/thunderbird/**"
       - "tests/browser/native.cjs"
+      - "tests/browser/life.cjs"
+      - "tests/life.cjs"
+      - "tests/test_sensor.py"
+      - "deck/holon_sensor.py"
       - "app/install-app.sh"
       - "tests/test_app.py"
       - "image/classes/deck-container/**"
@@ -185,11 +189,12 @@ jobs:
           grep -q "holon-presence.cjs').blocked" "$web/src/host-bridge-agent.js"
           grep -q "if (!usedComputerUse) { try { desktop.turnDone(); }" "$web/src/tools.js"
           for f in server.js src/context.js src/ollama.js src/tools.js src/host-bridge-agent.js src/tools/computer.js src/tools/desktop-local.js \
-                   src/inference.js holon-mind.cjs holon-cognition.cjs holon-jobs.cjs holon-studio.cjs holon-senses.cjs holon-self.cjs holon-gate.cjs holon-presence.cjs; do node --check "$web/$f"; done
+                   src/inference.js src/recollection.js holon-cycle.cjs holon-life.cjs holon-inbox.cjs holon-mind.cjs holon-cognition.cjs holon-jobs.cjs holon-studio.cjs holon-senses.cjs holon-self.cjs holon-gate.cjs holon-presence.cjs; do node --check "$web/$f"; done
           npm ci --prefix "$web" --ignore-scripts --no-audit --no-fund
           npm ci --prefix "$web/holon-vision" --ignore-scripts --no-audit --no-fund
           HOLON_WEB="$web" node --test tests/remote-images.cjs
-          node --test tests/cognition.cjs tests/desktop-jobs.cjs tests/desktop-native.cjs tests/smart-pull.cjs tests/reflection.cjs
+          python -m unittest tests.test_sensor
+          node --test tests/cognition.cjs tests/desktop-jobs.cjs tests/desktop-native.cjs tests/life.cjs tests/smart-pull.cjs tests/reflection.cjs
           node tests/desktop-vision.cjs "$web"
           if [ "$RUNNER_OS" = Linux ]; then
             python -m unittest tests.test_container.Dashboard.test_service_name_only_exposes_boolean_voice_status_in_compose tests.test_container.SourceCatalog

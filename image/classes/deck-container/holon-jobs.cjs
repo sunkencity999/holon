@@ -221,6 +221,7 @@ function attach(ws, session, api) {
         signal.holon.observe=()=>native.once(sid,signal);
         signal.holon.nativeStatus=()=>native.inspect(sid);
       } catch { /* incompatible local preferences cannot block ordinary chat */ }
+      try{signal.holon.life=require('./holon-life.cjs').current().bind(sid);}catch{}
       signal.holon.pilot=({url,goal})=>{
         try{
           const start=require('./holon-public.cjs').pageURL(url);
@@ -303,7 +304,7 @@ function attach(ws, session, api) {
     return true;
   };
 }
-module.exports = {attach,cameraTool,mediaTool,pilotTool};
+module.exports = {busy:()=>running.size>0,attach,cameraTool,mediaTool,pilotTool};
 
 // The ambient dashboard displays at most 40 chat or media rows. Don't
 // serialize raw provider blocks, tool payloads or older turns to this client.

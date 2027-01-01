@@ -285,4 +285,4 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,host=invoke,con
   return {studio,bind,inspect,tick,once,paused:()=>state.paused,monitoring};
 }
 let singleton;
-module.exports={create,current:()=>singleton||=create(),deviceQuestion,deviceCheck};
+module.exports={create,invoke,current:()=>singleton||=create(),deviceQuestion,deviceCheck};

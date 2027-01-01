@@ -148,6 +148,7 @@ async function execute(q,signal,call=adapter){
   const {op,scope,client}=q;
   if(op==='discover')return {clients:await discover(signal)};
   if(op==='sample')return sample(signal);
+  if(op==='inbox')return require('./holon-inbox.cjs').inbox(q);
   if(op==='settings'){
     if(platform==='darwin')await run('/usr/bin/open',['x-apple.systempreferences:com.apple.settings.Storage'],signal);
     else if(platform==='win32')await run(path.join(system,'explorer.exe'),['ms-settings:storagesense'],signal);

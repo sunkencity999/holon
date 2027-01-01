@@ -425,3 +425,33 @@ body.living #studio .studio-info .studio-row button {padding-inline:.45rem;heigh
 #studio .native-values strong { font-size:1.12rem; color:var(--accent); }
 #studio .native-bars { display:flex; align-items:flex-end; gap:3px; height:4rem; margin:.8rem 0; border-bottom:1px solid var(--line); }
 #studio .native-bars i { flex:1; min-width:0; max-width:1.2rem; background:var(--accent); }
+
+/* Living Deck · inherits every Yako palette, including Ghost. */
+#studio .life-tabs button[aria-pressed=true]{box-shadow:inset 0 -3px var(--accent)}
+#studio .life-banner{display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto;gap:.8rem 1.2rem;
+  padding:1rem;margin:1rem 0;border:1px solid var(--line);background:var(--panel);
+  background-image:radial-gradient(ellipse at 8% 90%,color-mix(in srgb,var(--accent) 12%,transparent),transparent 50%)}
+#studio .life-banner .studio-row{margin:0;justify-content:flex-end}
+#studio .life-banner .studio-row button{max-width:10rem}
+@media(max-width:1000px){
+  #studio .life-banner{grid-template-columns:auto minmax(0,1fr);gap:.5rem 1rem;padding:.85rem;margin:.75rem 0}
+  #studio .life-banner .studio-row{grid-column:1/-1;justify-content:flex-start}
+  #studio .life-banner .life-orbit{width:2.8rem;height:2.8rem;font-size:1.3rem}
+}
+.life-orbit{position:relative;display:grid;place-items:center;flex:none;width:4.2rem;height:4.2rem;border:1px dotted currentColor;
+  border-radius:50%;color:var(--accent);font:500 1.65rem/1 system-ui;text-shadow:0 0 .75rem currentColor}
+.life-orbit:before,.life-orbit:after{content:"";position:absolute;inset:.31rem;border:1px solid currentColor;
+  border-radius:50%;border-top-color:transparent;transform:rotate(-42deg)}
+.life-orbit:after{inset:-.29rem;border:2px solid transparent;border-top-color:currentColor;border-bottom-color:currentColor}
+@keyframes lifeOrbit{to{transform:rotate(318deg)}}
+@keyframes dreamGlow{50%{filter:drop-shadow(0 0 9px var(--accent))}}
+@media (prefers-reduced-motion:no-preference){
+  .life-on:before{animation:lifeOrbit 9s linear infinite reverse}
+  .life-on:after{animation:lifeOrbit 17s linear infinite}
+  body.life-dreaming[data-presence="listening"] #yk canvas{animation:dreamGlow 3s ease-in-out infinite}
+}
+.life-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:.75rem}
+#studio .life-grid .studio-card{margin:0;min-width:0}
+#studio .life-number{display:block;font:500 1.7rem/1.6 ui-monospace,monospace;color:var(--accent)}
+.life-curve{width:100%;height:auto;display:block;margin:.6rem 0}
+#studio .life-grid .studio-label{margin-top:.5rem}

@@ -122,6 +122,10 @@ Opt into **Home → Heartbeat** for hourly system checks, suggested repairs and 
 
 Moving from laptop to phone? [Device sync](docs/STUDIO.md#device-sync) lets you choose notes, memory excerpts, conversations or skills, transfer an encrypted copy and review it on arrival. It’s a manual exchange. Each deck keeps its original history, credentials and approvals.
 
+### Let the deck notice changes
+
+In the 1.19 source build, open **Home → Living Deck**. Plot changes in the room and the machine, review what Holon learned overnight, or grant a Standing Order to watch an inbox. For example, drop a new Markdown file into a watched folder and have a summary ready when you return. Choose what can run, what reaches your model and when the deck should stay quiet. [Set up Living Deck](docs/LIVING-DECK.md).
+
 ## What you control
 
 - **Show me** offers guidance without tools. Speaking to Holon never approves a pending action. **Step** asks before each top-level tool call. Read the arguments because a single command can do several things. Normal **PRE** (desktop) and **Ask** (Android) use their own permission rules. Sharing a window limits that observation feed only. Other tools have separate access. Use **Stop** in Holon or tap the working strip on Android to take over.

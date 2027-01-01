@@ -343,6 +343,10 @@ The full dashboard recognizes HTTPS YouTube watch, short, live and share links w
 
 The waveform is drawn locally. Preparing the first requested item or choosing to load connects your device to the media host or YouTube’s privacy-enhanced player. The site can see your IP address and may receive cookies according to your browser settings. The YouTube frame receives the deck’s origin and the requested video ID and start time. Holon does not attach your conversation or deck token. Media links themselves can include private access codes. Keep those out of chat.
 
+## Living Deck
+
+Open **Home → Living Deck** in a workspace to see available sensors and permissions, opt into **Senses** or **Dreams**, and set **Judgment** preferences. **Standing Orders** lets you approve an expiring folder watch, daily check, temperature rule, local event or Android app notification. Read [Living Deck](LIVING-DECK.md) for setup, review, model access and how to pause or remove these records. The original Heartbeat and Reflection controls remain separate.
+
 ## Heartbeat
 
 Open **Home → Heartbeat** on the full dashboard. **Enable heartbeat** opts in for this deck, across its workspaces. The **deck_health** tool is available on demand even when scheduling is off. Ask “Check the health of this deck.” The tool reports live checks and suggested fixes. It cannot turn on a schedule, read a morning brief or perform repairs.

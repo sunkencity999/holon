@@ -83,6 +83,15 @@ class Deck(private val engine: Engine) : Site {
     }
 
     override fun answer(req: Request): Response {
+        // One write-only observation endpoint. A scoped single-purpose bearer
+        // cannot authenticate any dashboard, model, settings or socket route.
+        if(req.method=="POST"&&req.path=="/holon-event")return try{
+            require(hostName(req.header("host")) in HOSTS && req.header("origin")==null && req.body.size<=1024)
+            val auth=requireNotNull(req.header("authorization"))
+            require(auth.startsWith("Bearer "))
+            engine.life.ingress(auth.removePrefix("Bearer "),body(req,1024))
+            plain(202,"accepted")
+        }catch(_:Exception){plain(403,"refused")}
         refusal(req)?.let { return it }
         val host = req.header("host") ?: "127.0.0.1"
         return when (req.method) {
@@ -136,7 +145,7 @@ class Deck(private val engine: Engine) : Site {
     private val dashboardAssets by lazy {
         fun mobile(name: String) = requireNotNull(Deck::class.java.classLoader?.getResourceAsStream("holon/mobile.$name")).bufferedReader().use { it.readText() }
         mapOf(
-            "/*HOLON_STUDIO_JS*/" to listOf("instruments.js","native.js","social.js","front.js","pilot.js","web.js","evolution.js","skills.js","living.js","continuity.js","studio.js","media.js").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
+            "/*HOLON_STUDIO_JS*/" to listOf("instruments.js","life.js","native.js","social.js","front.js","pilot.js","web.js","evolution.js","skills.js","living.js","continuity.js","studio.js","media.js").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
             "/*HOLON_STUDIO_CSS*/" to listOf("palettes.css","living.css","studio.css","media.css","web.css").joinToString("\n") { requireNotNull(PageFiles.text(it)) },
             "/*HOLON_DESKTOP_JS*/" to mobile("js"), "/*HOLON_DESKTOP_CSS*/" to mobile("css")
         )

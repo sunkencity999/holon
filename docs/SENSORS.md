@@ -2,6 +2,8 @@
 
 *Design doc, 2026-12-16. Companion to NEXT-STEPS.md §Active sensor input.*
 
+For the implemented 1.19 sensors, limits and permissions, see [Living Deck](LIVING-DECK.md#1-senses). The rest of this document describes the original design exploration.
+
 ## The principle: two channels, never mixed
 
 The deck perceives through **two deliberately separate channels**, and the separation *is* the governance:

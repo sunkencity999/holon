@@ -101,6 +101,7 @@ class Self(private val engine: Engine) {
         if (OwnSource.files.isNotEmpty())
             append("Your source code is carried inside the app: ").append(OwnSource.files.size).append(" files (deck source_list). The whole project: ").append(OwnSource.REPO).append('\n')
 
+        append("Living Deck · ").append(engine.life.inspect(session)).append('\n')
         append("Mail & Body capabilities · ").append(engine.native.inspect(session).compact()).append('\n')
         append("\nTHIS DEVICE\n- ")
         append(listOfNotNull(body["class"].str(), body["os"].str(), body["arch"].str(), body["cores"].int()?.let { "$it cores" },

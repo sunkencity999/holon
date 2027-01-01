@@ -384,6 +384,8 @@ let instance;
 function current(){return instance || (instance=create());}
 function start(){
   const poll=()=>{try{current().tick().catch(()=>{});}catch{/* damaged state stays untouched */}};
+  const life=()=>{try{require('./holon-life.cjs').current().tick().catch(()=>{});}catch{/* keep damaged state */}};
+  setTimeout(life,24000).unref();setInterval(life,60000).unref();
   setTimeout(poll,20000).unref();setInterval(poll,60000).unref();
 }
 module.exports={tool,health,create,clock,excerpts,fallback,research,sense,start,handle:m=>current().handle(m)};
