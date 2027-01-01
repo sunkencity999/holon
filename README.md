@@ -32,28 +32,28 @@ The desktop installer brings in the [Personal Reasoning Engine (PRE)](https://gi
 
 Start Docker with Compose and have Git, Python 3.8+, curl and tar available. On Windows, install those tools in your default WSL 2 distribution and enable Docker Desktop integration for it. The installer brings in PRE, the browser used for web reading, remote image decoding and Wrench. Mail uses the accounts already in your mail client.
 
-| Download 1.18.1 | First install |
+| Download 1.18.2 | First install |
 |---|---|
-| [macOS](https://github.com/sunkencity999/holon/releases/download/desktop-v1.18.1/Holon-macOS.zip) | Extract the ZIP and open **Install Holon.command**. Xcode Command Line Tools enable the native window. |
-| [Windows](https://github.com/sunkencity999/holon/releases/download/desktop-v1.18.1/Holon-Windows.zip) | Extract both files together and open **Install-Holon.cmd**. |
-| [Linux](https://github.com/sunkencity999/holon/releases/download/desktop-v1.18.1/Holon-Linux.sh) | In the download folder, run `bash Holon-Linux.sh` as your regular user. |
+| [macOS](https://github.com/sunkencity999/holon/releases/download/desktop-v1.18.2/Holon-macOS.zip) | Extract the ZIP and open **Install Holon.command**. Xcode Command Line Tools enable the native window. |
+| [Windows](https://github.com/sunkencity999/holon/releases/download/desktop-v1.18.2/Holon-Windows.zip) | Extract both files together and open **Install-Holon.cmd**. |
+| [Linux](https://github.com/sunkencity999/holon/releases/download/desktop-v1.18.2/Holon-Linux.sh) | In the download folder, run `bash Holon-Linux.sh` as your regular user. |
 
 The launcher creates `~/holon`. Open Holon from your apps or visit [the local dashboard](http://127.0.0.1:7750).
 
-In 1.18.1, **Home → Mail & Body** shows which Chat model Holon uses to explain [Wrench readings](docs/MAIL-AND-WRENCH.md). Suggested YouTube videos can open in your browser or YouTube app. [Interactive tables and HTML](docs/DESKTOP.md#interactive-tables-and-html) stay available in Chat.
+In 1.18.2, open **Home → Mail & Body** and send the unchanged **Ask Holon about this device** draft. Holon takes a [fresh Wrench reading](docs/MAIL-AND-WRENCH.md) before the model answers, even in a long conversation. Edit the question to include earlier context. Large local prompts also get more startup time on desktop.
 
-[Desktop guide](docs/DESKTOP.md#install-the-desktop-deck) · [Native Windows preview](docs/WINDOWS-NATIVE.md) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/desktop-v1.18.1) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/desktop-v1.18.1/SHA256SUMS)
+[Desktop guide](docs/DESKTOP.md#install-the-desktop-deck) · [Native Windows preview](docs/WINDOWS-NATIVE.md) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/desktop-v1.18.2) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/desktop-v1.18.2/SHA256SUMS)
 
 ### Android
 
 Open the APK on your phone or tablet. Android carries the same dashboard and its own Kotlin engine. It works independently of a desktop or PRE.
 
-- **[Full APK 1.18.1](https://github.com/sunkencity999/holon/releases/download/android-v1.18.1/holon-deck-1.18.1.apk)** for ARM64. The included local model runner needs Android 9 or newer and enough free memory.
-- **[Lite APK 1.18.1](https://github.com/sunkencity999/holon/releases/download/android-v1.18.1/holon-deck-1.18.1-lite.apk)** for any processor. Connect to a model server for answers.
+- **[Full APK 1.18.2](https://github.com/sunkencity999/holon/releases/download/android-v1.18.2/holon-deck-1.18.2.apk)** for ARM64. The included local model runner needs Android 9 or newer and enough free memory.
+- **[Lite APK 1.18.2](https://github.com/sunkencity999/holon/releases/download/android-v1.18.2/holon-deck-1.18.2-lite.apk)** for any processor. Connect to a model server for answers.
 
 Both install on Android 5.0 or newer. Older WebViews get a simpler chat interface.
 
-[Android setup](android/README.md#first-start) · [Features and recovery](android/V1.md) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/android-v1.18.1) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/android-v1.18.1/SHA256SUMS-1.18.1)
+[Android setup](android/README.md#first-start) · [Features and recovery](android/V1.md) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/android-v1.18.2) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/android-v1.18.2/SHA256SUMS-1.18.2)
 
 ## Choose where the model runs
 
@@ -157,7 +157,7 @@ Use a fresh checkout on macOS, Linux or inside WSL. The desktop prerequisites ab
 ```sh
 git clone https://github.com/sunkencity999/holon.git
 cd holon
-git checkout -b release-1.18.1 desktop-v1.18.1
+git checkout -b release-1.18.2 desktop-v1.18.2
 ./holon install --check
 ./holon install --dry-run
 ./holon install
