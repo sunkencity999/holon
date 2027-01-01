@@ -7,9 +7,9 @@
 Android can't be a `deck-container`: there is no Docker to stand the containers on.
 There are two ways for it to be a deck anyway.
 
-[Download Holon for Android 1.18.2](https://github.com/sunkencity999/holon/releases/tag/android-v1.18.2) · [Themes and workspaces](STUDIO.md) · [Upgrade and recovery guide](../android/V1.md)
+[Download Holon for Android 1.19.0](https://github.com/sunkencity999/holon/releases/tag/android-v1.19.0) · [Themes and workspaces](STUDIO.md) · [Upgrade and recovery guide](../android/V1.md)
 
-In the 1.19 source build, [Living Deck](LIVING-DECK.md) adds local sensing, Dreams, Judgment and Standing Orders to Home.
+In 1.19, [Living Deck](LIVING-DECK.md) adds local sensing, Dreams, Judgment and Standing Orders to Home.
 
 **The app.** `android/` builds one file you put on the device: the deck's own page, in
 its look, with a harness written for Android inside it. It is wired to a model on a
