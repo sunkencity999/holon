@@ -1560,7 +1560,7 @@ if (TOUCH) {
   // through MainActivity, which opens external URLs in the user's app.
   if (here && HOLON.youtube && window.holonWindow) {
     document.addEventListener("click", e => {
-      const link = e.target.closest?.('a[target="_blank"]');
+      const link = e.target instanceof Element && e.target.closest('a[target="_blank"]');
       if (link) link.removeAttribute("target");
     }, true);
   }

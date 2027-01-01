@@ -244,6 +244,9 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
     // One step with a tool, as the stand-in mind is told to take it; what the tool really answered comes back.
     const step = async (name, args, opts) => {
       const o = opts || {}, had = mind.results.length;
+      // After an app handoff, Android can report Holon in front before
+      // the renderer sees the resume or completes the previous turn.
+      await wait(() => !document.hidden && window.holon.state().link && !window.holon.state().busy, 20000);
       await say("!tool " + name + " " + JSON.stringify(args || {}));
       if (o.approve) {
         await p.waitForSelector(".ask:not(.closed) button.yes", { timeout: 15000 });

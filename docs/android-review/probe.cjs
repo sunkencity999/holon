@@ -186,11 +186,38 @@ async function measure(browser, theme) {
     report.voiceRequests = requests.slice();
     await reset();
 
-    // Keep the first response streaming long enough to send a correction and Stop.
+    // Steering now interrupts inference immediately. Test both orderings
+    // explicitly instead of racing two keyboard round trips against the JVM.
+    // A correction accepted before Stop should replan and wait for approval.
+    await send("original " + "word ".repeat(150));
+    await p.waitForFunction(() => window.events.includes("token"));
+    await send("!confirm applied correction");
+    await p.waitForFunction(() => window.events.includes("steer_applied"));
+    await p.waitForSelector(".ask:not(.closed) .yes");
+    await stop();
+    await wait(900);
+    if (requests.length !== 2 || requests[1] !== "!confirm applied correction")
+      throw Error("Expected the correction before Stop and no further requests");
+    await reset();
+
+    // A correction still in flight when Stop wins must not start a new
+    // turn. Hold only that frame, then deliver it to the real engine.
+    await p.evaluate(() => {
+      const original = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (data) {
+        if (typeof data === "string" && JSON.parse(data).type === "steer") {
+          WebSocket.prototype.send = original;
+          window.deliverSteer = () => original.call(this, data);
+          return;
+        }
+        return original.call(this, data);
+      };
+    });
     await send("original " + "word ".repeat(150));
     await p.waitForFunction(() => window.events.includes("token"));
     await send("queued correction");
     await stop();
+    await p.evaluate(() => window.deliverSteer());
     await wait(900);
     report.steeringRequests = requests.map(s => s.slice(0, 18));
     report.pass = [report.before,report.resized].every(a => a.length === 2 && a.every(b => b.reachable))

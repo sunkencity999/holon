@@ -79,7 +79,8 @@ const firstLine = (stream) => new Promise((res, rej) => {
   const done = () => { for (const k of kids) k.kill(); if (mind) mind.close(); if (scratch) fs.rmSync(scratch, { recursive: true, force: true }); };
 
   const more = (process.env.HOLON_CHROME_ARGS || "").split(" ").filter(Boolean);
-  const browser = await puppeteer.launch({ executablePath: process.env.HOLON_CHROME, headless: true,
+  // Use the child process pipe so startup does not depend on Chrome printing a WebSocket URL.
+  const browser = await puppeteer.launch({ executablePath: process.env.HOLON_CHROME, headless: true, pipe: true,
     args: ["--no-first-run", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", ...more] })
     .catch((e) => {
       done();
