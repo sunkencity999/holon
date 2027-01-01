@@ -277,10 +277,31 @@ module.exports = {attach,cameraTool,mediaTool,pilotTool};
 // serialize raw provider blocks, tool payloads or older turns to this client.
 module.exports.displayHistory = function displayHistory(messages) {
   const out = [];
+  const views = new Map();
+  function view(path, title, size) {
+    if (typeof path !== 'string' || !/^\/artifacts\/[a-z0-9_-]{1,120}\.html$/.test(path)) return;
+    let card = views.get(path);
+    if (!card) {
+      if (out.length >= 40) return;
+      card = {role:'display',display:'artifact',artifactType:'html',path};
+      views.set(path,card);
+      out.push(card);
+    }
+    if (typeof title === 'string') card.title = title.slice(0,160);
+    if (size) card.size = size;
+  }
   for (let i=messages.length-1; i>=0 && out.length<40; --i) {
     const m = messages[i];
     if (!m) continue;
-    if (m.role === 'display' && m.display === 'media' && Array.isArray(m.urls))
+    // Before PRE saved display records a table survived only as a tool
+    // receipt. Project the filename and dimensions, never the tool payload.
+    if (m.role === 'tool' && typeof m.content === 'string' && m.content.includes('name="data_view"')) {
+      const pattern = /<tool_response name="data_view">\s*Interactive table created \((\d+) rows × (\d+) cols\): (\/artifacts\/[a-z0-9_-]+\.html)\s+View at: \3\s*<\/tool_response>/g;
+      const tables = Array.from(m.content.matchAll(pattern));
+      for (const [,rows,cols,path] of tables.reverse()) view(path,null,rows+' rows · '+cols+' columns');
+    } else if (m.role === 'display' && m.display === 'artifact' && m.artifactType === 'html')
+      view(m.path,m.title);
+    else if (m.role === 'display' && m.display === 'media' && Array.isArray(m.urls))
       out.push({role:'display',display:'media',urls:m.urls});
     else if (m.role==='display' && ['pilot','file'].includes(m.display) && m.item)
       out.push({role:'display',display:m.display,item:m.item});

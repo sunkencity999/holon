@@ -103,7 +103,7 @@ for (const o of ALLOWED_WS_ORIGINS) {"""),
     ],
     "src/context.js": [
         ("Call the artifact tool directly with title, content, and type.",
-         "Use artifact for requested HTML documents only. Deliver media directly in Chat."),
+         "For interactive lists or tables use data_view. For interactive HTML use artifact with type html, title and the complete self-contained document. Holon displays it in Chat. Use inline CSS and JavaScript only. No remote assets, network, storage, forms, popups or external libraries. Do not direct users to PRE or a file path. Deliver requested media directly in Chat."),
         ("Do NOT describe or plan what you will build — call the artifact tool IMMEDIATELY with the full HTML content.",
          "For requested images or videos use present_media if available or give direct Markdown links."),
         ("ALWAYS call it when images are requested. NEVER use Unsplash or external URLs instead.",

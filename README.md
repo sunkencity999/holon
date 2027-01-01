@@ -32,15 +32,17 @@ The desktop installer brings in the [Personal Reasoning Engine (PRE)](https://gi
 
 Start Docker with Compose and have Git, Python 3, curl and tar available. On Windows, install those tools in your default WSL 2 distribution and enable Docker Desktop integration for it.
 
-| Download 1.17.0 | First install |
+| Download 1.17.1 | First install |
 |---|---|
-| [macOS](https://github.com/sunkencity999/holon/releases/download/desktop-v1.17.0/Holon-macOS.zip) | Extract the ZIP and open **Install Holon.command**. Xcode Command Line Tools enable the native window. |
-| [Windows](https://github.com/sunkencity999/holon/releases/download/desktop-v1.17.0/Holon-Windows.zip) | Extract both files together and open **Install-Holon.cmd**. |
-| [Linux](https://github.com/sunkencity999/holon/releases/download/desktop-v1.17.0/Holon-Linux.sh) | In the download folder, run `bash Holon-Linux.sh` as your regular user. |
+| [macOS](https://github.com/sunkencity999/holon/releases/download/desktop-v1.17.1/Holon-macOS.zip) | Extract the ZIP and open **Install Holon.command**. Xcode Command Line Tools enable the native window. |
+| [Windows](https://github.com/sunkencity999/holon/releases/download/desktop-v1.17.1/Holon-Windows.zip) | Extract both files together and open **Install-Holon.cmd**. |
+| [Linux](https://github.com/sunkencity999/holon/releases/download/desktop-v1.17.1/Holon-Linux.sh) | In the download folder, run `bash Holon-Linux.sh` as your regular user. |
 
 The launcher creates `~/holon`. Open Holon from your apps or visit [the local dashboard](http://127.0.0.1:7750).
 
-[Desktop guide](docs/DESKTOP.md#install-the-desktop-deck) · [Native Windows preview](docs/WINDOWS-NATIVE.md) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/desktop-v1.17.0) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/desktop-v1.17.0/SHA256SUMS)
+Desktop 1.17.1 brings [interactive tables and HTML](docs/DESKTOP.md#interactive-tables-and-html) into Chat. Sort, filter and expand a table in place, or choose **Run here** to use a generated calculator or chart.
+
+[Desktop guide](docs/DESKTOP.md#install-the-desktop-deck) · [Native Windows preview](docs/WINDOWS-NATIVE.md) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/desktop-v1.17.1) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/desktop-v1.17.1/SHA256SUMS)
 
 ### Android
 
@@ -147,7 +149,7 @@ Use a fresh checkout on macOS, Linux or inside WSL. The desktop prerequisites ab
 ```sh
 git clone https://github.com/sunkencity999/holon.git
 cd holon
-git checkout -b release-1.17.0 desktop-v1.17.0
+git checkout -b release-1.17.1 desktop-v1.17.1
 ./holon install --dry-run
 ./holon install
 ./holon

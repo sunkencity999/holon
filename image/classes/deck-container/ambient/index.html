@@ -87,6 +87,21 @@
                  text-decoration: underline; text-underline-offset: .22em; }
   .meta button:hover { color: var(--accent); }
   .meta.warn { color: var(--ask); }
+  .deck-view { position: relative; inset: auto; flex: none; box-sizing: border-box; width: 100%; min-width: 0;
+    padding: 0; background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+    border-top: 2px solid var(--accent); border-radius: .55rem; overflow: hidden;
+    font: 500 .91rem/1.4 system-ui, sans-serif; }
+  .deck-view .view-bar { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; padding: .65rem .8rem; }
+  .deck-view .view-label { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+  .deck-view small { display: block; margin-top: .1rem; color: var(--dim); font: .74rem/1.45 ui-monospace, monospace; }
+  .deck-view button { padding: .48rem .68rem; background: transparent; border: 1px solid var(--line);
+    border-radius: .36rem; color: var(--accent); font: 600 .82rem/1.3 system-ui,sans-serif; cursor: pointer; }
+  .deck-view button:hover, .deck-view button:focus-visible { color: var(--bg); background: var(--accent); }
+  .deck-view button[hidden] { display: none; }
+  .deck-view iframe { display: block; width: 100%; height: clamp(14rem, 39vh, 28rem); border: 0; background: white; }
+  .deck-view[data-expanded] { position: fixed; inset: 0; margin: auto; width: 96vw; height: 92vh; display: flex; flex-direction: column; }
+  .deck-view[data-expanded] iframe { flex: 1; min-height: 0; }
+  .deck-view::backdrop { background: rgba(0,0,0,.7); }
 
   .ask { border: 1px solid var(--ask); border-radius: .6rem; padding: .9rem 1rem .8rem;
          background: var(--panel); font-family: ui-sans-serif, system-ui, sans-serif; }
@@ -405,6 +420,8 @@ const STEP_MARK = /Android [1-6]\b/.test(navigator.userAgent) ? "»" : "⚙";
 // the person has told to work so, and only where someone can see the step.
 function ask(m) {
   settle();
+  const view = log.querySelector(".deck-view[data-expanded]");
+  if (view) view.querySelector(".view-bar button").click();
   const pause = m.pause > 0 ? Number(m.pause) : 0;
   const card = el("div", "ask" + (pause ? " pause" : ""));
   const head = card.appendChild(el("h2", "", pause ? "going ahead in " + pause + " s" : "approval requested"));
@@ -598,10 +615,96 @@ function identify() {
     paint();
   }).catch(() => {}).then(() => { identityRead = null; });
 }
+// One card per generated file. Keep the frame in place while expanding it
+// so a table's filter or an interactive document's working state survives.
+function deckView(path, title, size) {
+  if (!HOLON.desktop || typeof path !== "string" || !/^\/artifacts\/[a-z0-9_-]{1,120}\.html$/.test(path)) return false;
+  let card = Array.from(log.querySelectorAll(".deck-view")).find(n => n.dataset.path === path);
+  if (card) { card.updateView(title, size); return true; }
+
+  card = el("dialog", "deck-view");
+  card.dataset.path = path;
+  card.open = true;
+  const bar = card.appendChild(el("div", "view-bar"));
+  const label = bar.appendChild(el("div", "view-label"));
+  const heading = label.appendChild(el("strong"));
+  const detail = label.appendChild(el("small"));
+  const expand = bar.appendChild(el("button", "", "Expand"));
+  const toggle = bar.appendChild(el("button"));
+  expand.type = toggle.type = "button";
+  let frame, loading = false, dimensions, attempted = false;
+  function resize(large) {
+    if (large === card.hasAttribute("data-expanded")) return;
+    if (large && (S.asks.size || !card.showModal)) return;
+    card.close();
+    if (large) { card.setAttribute("data-expanded", ""); card.showModal(); }
+    else { card.removeAttribute("data-expanded"); card.open = true; }
+    expand.textContent = large ? "Restore" : "Expand";
+  }
+  function draw() {
+    detail.textContent = dimensions || "Interactive HTML · isolated view";
+    toggle.textContent = loading ? "Loading…" : frame ? "Close" : dimensions ? "View table" : "Run here";
+    toggle.disabled = loading;
+    expand.hidden = !frame || !card.showModal;
+  }
+  async function openView() {
+    if (loading || frame || !card.isConnected || S.asks.size) return;
+    attempted = loading = true;
+    draw();
+    try {
+      const answer = await fetch("/interactive", {method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(path)});
+      if (!answer.ok) throw Error();
+      const src = (await answer.json()).src;
+      if (typeof src !== "string" || !/^\/interactive\/[0-9a-f]{64}\/[a-z0-9_-]+\.html$/.test(src)) throw Error();
+      if (!card.isConnected || S.asks.size) { loading = false; draw(); return; }
+      frame = el("iframe");
+      frame.title = heading.textContent;
+      frame.setAttribute("sandbox", "allow-scripts");
+      frame.referrerPolicy = "no-referrer";
+      frame.src = src;
+      const stick = nearBottom();
+      card.appendChild(frame);
+      loading = false;
+      draw();
+      if (stick) log.scrollTop = log.scrollHeight;
+    } catch (_) {
+      loading = false;
+      draw();
+      detail.textContent = "View unavailable · check that the file exists and is at most 2 MiB.";
+      toggle.textContent = "Retry";
+    }
+  }
+  toggle.onclick = () => {
+    if (!frame) return openView();
+    resize(false);
+    frame.remove(); frame = null;
+    draw();
+  };
+  card.oncancel = e => { e.preventDefault(); resize(false); };
+  expand.onclick = () => resize(!card.hasAttribute("data-expanded"));
+  card.updateView = (name, count) => {
+    if (typeof name === "string" && name) heading.textContent = clip(name,160);
+    if (!heading.textContent) heading.textContent = count ? "Interactive table" : "Interactive HTML";
+    card.setAttribute("aria-label", heading.textContent);
+    if (count) dimensions = count;
+    draw();
+    // Only PRE's fixed table renderer opens automatically on a live result.
+    // Reading history and receiving arbitrary HTML never start scripts.
+    if (count && !restoringHistory && !attempted) openView();
+  };
+  add(card);
+  card.updateView(title, size);
+  return true;
+}
+function tableReceipt(output) {
+  const match = output.match(/^Interactive table created \((\d+) rows × (\d+) cols\): (\/artifacts\/[a-z0-9_-]+\.html)\s*$/m);
+  return match && deckView(match[3], "", match[1] + " rows · " + match[2] + " columns");
+}
 function showHistory(messages) {
   // A startup warning can arrive before history. It must not suppress the
   // conversation. Never append a replay on top of an active or existing turn.
-  if (S.busy || log.querySelector(".turn, .crt, .ask, .new-conversation")) return;
+  if (S.busy || log.querySelector(".turn, .crt, .ask, .new-conversation, .deck-view")) return;
   restoringHistory = true;
   try {
     let displays = [];
@@ -613,8 +716,18 @@ function showHistory(messages) {
     for (const m of (messages || []).slice(-40)) {
       if (m.role === "user") flushDisplays();
       if (m.role === "display" && m.item && window.holon.webCard) { window.holon.webCard(m); continue; }
-      if (m.role === "display") { displays.push(m); continue; }
+      if (m.role === "display") {
+        if (m.display === "artifact" && m.artifactType === "html") deckView(m.path, m.title, m.size);
+        displays.push(m);
+        continue;
+      }
       if (typeof m.content !== "string" || !m.content.trim()) continue;
+      // Older PRE sessions contain only tool receipts. A turn may hold several.
+      if (HOLON.desktop && m.role === "tool") {
+        const tables = /<tool_response name="data_view">([\s\S]*?)<\/tool_response>/g;
+        let receipt;
+        while ((receipt = tables.exec(m.content))) tableReceipt(receipt[1]);
+      }
       if (m.role === "user") add(el("div", "turn you old", m.content));
       else if (m.role === "assistant") {
         const reply = add(el("div", "turn old"));
@@ -652,6 +765,12 @@ function onEvent(m) {
       settle(); S.activity = "acting"; S.cognition="act";
       const stepMark = Number.isInteger(m.step) && Number.isInteger(m.limit) && m.step > 0 && m.step <= m.limit
         ? STEP_MARK + " " + m.step + "/" + m.limit : STEP_MARK;
+      if (HOLON.desktop && (m.name === "data_view" || m.name === "artifact")) {
+        const what = m.name === "data_view" ? "Preparing table" : "Preparing document";
+        const name = m.args && typeof m.args.title === "string" ? clip(m.args.title, 120) : "";
+        meta(stepMark + " " + what + (name ? " · " + name : ""), "tool").dataset.call = m.id || "";
+        break;
+      }
       if (m.name === "inspect_image") {
         let host = "";
         try { host = " · " + new URL(m.args.url).hostname; } catch (_) {}
@@ -671,17 +790,24 @@ function onEvent(m) {
       if (a) closeAsk(m.id, m.approved ? (a.pause ? "went ahead" : "approved") : (a.pause ? "stopped" : "denied"));
       break;
     }
+    case "artifact":
+      if (m.artifactType === "html") deckView(m.path, m.title);
+      break;
     case "tool_result": {
       closeAsk(m.id, m.status === "skipped" ? "denied" : "resolved elsewhere");
       if (presentationCalls.delete(m.id) && !m.failed && m.status === "done") break;
       const body = String(m.output || "");
       const first = body.split("\n").find((l) => l.trim()) || "";
-      // "done" only says the step finished; a harness that also says how it
-      // went (failed: true) is believed. An artifact the harness names becomes a
-      // link into PRE's page — this page holds none of its content, so the table
-      // or report opens in PRE's own window, never in the deck's.
+      // A failed tool may still finish. Only successful HTML results get
+      // isolated views. Keep a plain file link for other artifact formats.
       const link = body.match(/View at: (\/artifacts\/[^\s]+)/);
-      if (link && m.failed !== true) {
+      if (m.name === "data_view" && !m.failed && m.status === "done" && tableReceipt(body)) break;
+      if (link && m.failed !== true && (!m.status || m.status === "done")) {
+        if (m.name === "artifact" && deckView(link[1], "")) break;
+        if (HOLON.desktop && !/^\/artifacts\/[a-z0-9_-]+\.(svg|md)$/i.test(link[1])) {
+          meta("Saved file · " + clip(link[1], 160));
+          break;
+        }
         const pre = (HOLON && HOLON.pre && typeof HOLON.pre === "object") ? HOLON.pre : {};
         const origin = (typeof pre.page === "string" && /^https?:\/\//.test(pre.page))
           ? pre.page.replace(/[#?].*$/, "").replace(/\/$/, "")

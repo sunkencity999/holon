@@ -755,6 +755,25 @@ def media_manifest(names):
     return items
 
 
+# Generated HTML runs only in a separate opaque document. A ticket names one
+# exact snapshot. A changed file needs a new request from the deck.
+_VIEW_NAME = re.compile(r"/artifacts/([a-z0-9_-]{1,120}\.html)")
+_VIEW_LIMIT = 2 * 1024 * 1024
+_VIEW_KEY = secrets.token_bytes(32)
+
+
+def interactive_view(name):
+    match = _VIEW_NAME.fullmatch(name) if isinstance(name, str) else None
+    if not match:
+        raise ValueError()
+    with _art_open(name) as f:
+        data = f.read(_VIEW_LIMIT + 1)
+    if not data or len(data) > _VIEW_LIMIT:
+        raise ValueError()
+    ticket = hmac.digest(_VIEW_KEY, name.encode("ascii") + b"\0" + data, "sha256").hex()
+    return "/interactive/" + ticket + "/" + match[1], data
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "holon-ambient"
 
@@ -852,6 +871,20 @@ class Handler(BaseHTTPRequestHandler):
         path, _, query = self.path.partition("?")
         if path in ("/", "/index.html"):
             self._page(host, urllib.parse.parse_qs(query).get("theme", [""])[0])
+        elif path.startswith("/interactive/"):
+            try:
+                if query or self.headers.get("Sec-Fetch-Dest", "iframe") != "iframe":
+                    raise ValueError()
+                ticket, data = interactive_view("/artifacts/" + path.rsplit("/", 1)[-1])
+                if not hmac.compare_digest(path, ticket):
+                    raise ValueError()
+            except (OSError, ValueError, RuntimeError, TypeError):
+                return self._json(404, {"error": "View unavailable"})
+            policy = ("sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; "
+                      "style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; "
+                      "connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; "
+                      "object-src 'none'; frame-ancestors 'self'")
+            self._send(200, "text/html; charset=utf-8", data, policy, isolated=True)
         elif path.startswith("/media/"):
             self._media(path)
         elif path == "/identity":
@@ -943,6 +976,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self._host() is None:
             return
+        if self.path == "/interactive":
+            if not self._from_this_page() or self.headers.get_content_type() != "application/json":
+                return self._json(403, {"error": "Use the dashboard"})
+            raw = self._body(1024)
+            if raw is None:
+                return
+            try:
+                ticket, _ = interactive_view(json.loads(raw))
+            except (OSError, ValueError, RecursionError, RuntimeError):
+                return self._json(404, {"error": "View unavailable"})
+            return self._json(200, {"src": ticket})
         if self.path == "/media":
             if not self._from_this_page() or self.headers.get_content_type() != "application/json":
                 return self._json(403, {"error": "Use the dashboard"})
@@ -1054,10 +1098,14 @@ class Handler(BaseHTTPRequestHandler):
         # One pass over the template: what is written in is never read again
         # for further marks.
         page = re.sub("|".join(re.escape(mark) for mark in fill), lambda m: fill[m.group(0)], page)
-        # Only the viewer may embed YouTube. Saved gallery HTML is never served.
+        # Allow only the dedicated, sandboxed view path on this deck (the
+        # published port can differ from the container's listening port).
+        authority = self.headers.get("Host", "").lower()
+        if not re.fullmatch(re.escape(host) + r"(?::[0-9]{1,5})?", authority):
+            return self._json(403, {"error": "Invalid dashboard address"})
         csp = ("default-src 'none'; "
                f"script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src 'self' https: blob:; "
-               "media-src 'self' https: blob:; frame-src https://www.youtube-nocookie.com/embed/; "
+               f"media-src 'self' https: blob:; frame-src https://www.youtube-nocookie.com/embed/ http://{authority}/interactive/; "
                f"connect-src 'self' ws://{host}:{PRE_PORT}; "
                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         self._send(200, "text/html; charset=utf-8", page.encode("utf-8"), csp)
@@ -1065,13 +1113,18 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, status, obj):
         self._send(status, "application/json", json.dumps(obj).encode())
 
-    def _send(self, status, ctype, body, csp="default-src 'none'; frame-ancestors 'none'", cache="no-store"):
+    def _send(self, status, ctype, body, csp="default-src 'none'; frame-ancestors 'none'", cache="no-store", isolated=False):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Content-Security-Policy", csp)
         # The microphone is for this page alone, and only this page asks.
-        self.send_header("Permissions-Policy", "microphone=(self), camera=(self), geolocation=()")
+        if isolated:
+            self.send_header("Permissions-Policy", "microphone=(), camera=(), geolocation=(), display-capture=(), "
+                             "clipboard-read=(), clipboard-write=(), payment=(), fullscreen=()")
+            self.send_header("X-DNS-Prefetch-Control", "off")
+        else:
+            self.send_header("Permissions-Policy", "microphone=(self), camera=(self), geolocation=()")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cache-Control", cache)

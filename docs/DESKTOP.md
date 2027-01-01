@@ -42,6 +42,16 @@ A server without the Holon protocol can run only the original PRE chat. A restri
 
 For a one-minute practice run, open **Practice**, choose **Show me**, change Line to Column, preview, apply once and restore. The simulated chart stays in the page. **Last observation** opts in to displaying PRE images during a turn. A marker shows a reported element or click. Images are transient on this surface. PRE may store explicit screenshots and chat artifacts. **Response times** shows measured browser intervals.
 
+## Interactive tables and HTML
+
+In **PRE** or **Step**, ask a tool-capable model to “Use `data_view` to make a sortable equipment checklist. Give the radio 88% battery, the camera 35% and the lamp 24%. Mark anything below 40% for charging.”
+
+Sort by selecting a column heading or type **Charge** to filter. **Expand** and **Restore** keep your current view. **Close** unloads the document. Reopening starts it from the original file.
+
+For a custom interface, try “Build a self-contained interactive HTML calculator that estimates how long my battery will last as I change its capacity and power draw.” Choose **Run here** to start the HTML inside Chat. The deck puts generated content in a sandboxed frame. Its controls belong to the document, not to the deck. Keep secrets out of generated interfaces. External libraries, API requests, account access, popups and form submissions are unavailable there.
+
+New tables open automatically during a live turn. Other HTML waits for a click. Reopening recent history restores cards without running the files, including tables from earlier versions. The viewer accepts local HTML artifacts up to 2 MiB. It requires the saved file.
+
 ## Reading pages built with JavaScript
 
 Ask Holon which web reader is available. The `deck_inspect` tool reports the active engine and whether it can render JavaScript. PRE includes [StealthSiphon](https://github.com/sunkencity999/stealthsiphon) as a library. No second server or MCP registration is needed.

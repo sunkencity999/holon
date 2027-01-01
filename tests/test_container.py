@@ -1303,6 +1303,36 @@ class Dashboard(unittest.TestCase):
             with e:
                 return e.code, dict(e.headers), e.read().decode()
 
+    def test_interactive_view_is_bound_to_one_html_snapshot_and_isolated(self):
+        import server
+        base = f"http://127.0.0.1:{self.port}"
+        def ticket(name, origin=base):
+            req = urllib.request.Request(base + "/interactive", data=json.dumps(name).encode(),
+                                         headers={"Origin": origin, "Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return json.load(resp)["src"]
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(server, "ARTIFACTS", Path(tmp).resolve()):
+            page = Path(tmp) / "kit.html"
+            page.write_text("<button>Sort</button>")
+            src = ticket("/artifacts/kit.html")
+            status, headers, body = self.get(src)
+            self.assertEqual((status,body), (200,page.read_text()))
+            self.assertIn("sandbox allow-scripts", headers["Content-Security-Policy"])
+            self.assertNotIn("allow-same-origin", headers["Content-Security-Policy"])
+            self.assertIn("connect-src 'none'", headers["Content-Security-Policy"])
+            self.assertIn("microphone=()", headers["Permissions-Policy"])
+            self.assertEqual(self.get(src.replace("kit.html","else.html"))[0],404)
+            with self.assertRaises(urllib.error.HTTPError) as exc:
+                ticket("/artifacts/kit.html","https://foreign.example")
+            self.assertEqual(exc.exception.code,403)
+            page.write_text("changed")
+            self.assertEqual(self.get(src)[0],404)
+            page.write_bytes(b"x" * (server._VIEW_LIMIT+1))
+            for bad in ["/artifacts/kit.html","/artifacts/../kit.html","/artifacts/token","/artifacts/a.svg",{}]:
+                with self.assertRaises(urllib.error.HTTPError) as exc:
+                    ticket(bad)
+                self.assertEqual(exc.exception.code,404)
+
     def test_gallery_is_data_and_only_verified_media_can_be_loaded(self):
         import server
         base = f"http://127.0.0.1:{self.port}"
@@ -1999,7 +2029,7 @@ class Dashboard(unittest.TestCase):
         self.assertIn("box.value = decodeURIComponent", prefill)
         self.assertNotIn("submit", prefill)
         self.assertNotIn("ws.send", prefill)
-        # An artifact the harness names is a link into PRE's page, never page content.
+        # HTML stays inside a sandbox. Other file formats may link out.
         self.assertIn("View at: (\\/artifacts\\/", page)
         self.assertIn("open in PRE's page", page)
 

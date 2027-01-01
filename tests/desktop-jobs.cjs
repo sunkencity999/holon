@@ -835,6 +835,23 @@ test('Heartbeat watches are quiet on baseline, deduplicated, topic-local and kee
   assert.deepEqual(heartbeat.create(options).handle({}).watches,[]);
 });
 
+test('dashboard restores named and legacy tables once without shipping raw tool output',()=>{
+  const {displayHistory}=require('../image/classes/deck-container/holon-jobs.cjs');
+  const receipt=name=>`<tool_response name="data_view">\nInteractive table created (3 rows × 2 cols): /artifacts/${name}.html\nView at: /artifacts/${name}.html</tool_response>`;
+  const card={role:'display',display:'artifact',artifactType:'html',path:'/artifacts/new.html',title:'Kit'};
+  const result=displayHistory([
+    {role:'tool',content:receipt('first')+'\n'+receipt('second')},
+    {...card,private:'private'},
+    {role:'tool',content:receipt('new')+'\n<tool_response name="read_file">private</tool_response>'},
+    {...card,path:'/artifacts/../file.html'},
+    {...card,path:'/artifacts/calculator.html',title:'Hours'},
+  ]);
+  const size='3 rows · 2 columns';
+  assert.deepEqual(result,[
+    ...['first','second'].map(name=>({role:'display',display:'artifact',artifactType:'html',path:'/artifacts/'+name+'.html',size})),
+    {...card,size},{...card,path:'/artifacts/calculator.html',title:'Hours'}
+  ]);
+});
 test('dashboard history bounds visible rows without trimming the PRE session',()=>{
   const {displayHistory}=require('../image/classes/deck-container/holon-jobs.cjs');
   const full=Array.from({length:80},(_,i)=>({role:'assistant',content:String(i),raw:'private'}));

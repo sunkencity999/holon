@@ -132,11 +132,15 @@ func sameSite(_ a: URL, _ b: URL) -> Bool {
 // window of this app. Any other web or mail address belongs to the person's
 // browser; anything else goes nowhere.
 enum Way { case here, beside, outside, nowhere }
-// Only an embedded player may load here. Links in chat still open externally.
+// Subframes are limited to the deck's isolated views and embedded player.
 func playerNavigation(_ action: WKNavigationAction) -> WKNavigationActionPolicy? {
     guard action.targetFrame?.isMainFrame == false else { return nil }
     guard let u = action.request.url else { return .cancel }
     if u.absoluteString == "about:blank" { return .allow }
+    if sameSite(u, pageURL), u.user == nil, u.password == nil, u.query == nil,
+       u.path.range(of: #"^/interactive/[a-f0-9]{64}/[a-z0-9_-]{1,120}\.html$"#, options: .regularExpression) != nil {
+        return .allow
+    }
     guard u.scheme == "https", u.host == "www.youtube-nocookie.com", port(of: u) == 443,
           u.user == nil, u.password == nil,
           u.path.range(of: "^/embed/[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil else { return .cancel }

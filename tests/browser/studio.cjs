@@ -9,7 +9,7 @@ const mobile=process.env.HOLON_ENGINE;
   const errors=[];
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'holon-studio-'));
   const system=mobile ? spawn(mobile,['--data',temp]) :
-    spawn(process.env.HOLON_PYTHON||'python3',[path.join(__dirname,'dashboard_env.py')]);
+    spawn(process.env.HOLON_PYTHON||'python3',[path.join(__dirname,'dashboard_env.py')],{env:{...process.env,HOME:fs.realpathSync(temp),USERPROFILE:fs.realpathSync(temp)}});
   const boot=await new Promise((resolve,reject)=>{
     system.stdout.once('data',data=>resolve(JSON.parse(String(data))));
     system.once('error',reject);system.once('exit',()=>reject(Error('Startup failed')));
@@ -67,6 +67,7 @@ const mobile=process.env.HOLON_ENGINE;
       await bootPage.evaluate(()=>{box.value='';box.dispatchEvent(new Event('input'));});
       await bootPage.close();
     }
+    if(!mobile)await require('./interactive.cjs')(browser,base,temp);
     await require('./media.cjs')(browser,base,mobile);
     const p=await browser.newPage();
     await p.setViewport({width:390,height:830,isMobile:!!mobile,hasTouch:!!mobile});
