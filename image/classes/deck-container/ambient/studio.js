@@ -435,7 +435,7 @@
     if(m.type==="tool_call"&&running.size<60){
       const name=m.name,route=method(name);
       if(route==="Tool")return;
-      const action=name==="native_action"&&/^(?:set_volume|get_volume|set_display_sleep|get_display_sleep|service_status|run_recipe|device_status|disk_space|capabilities)$/.test((m.args||{}).action)?m.args.action:name;
+      const action=name==="native_action"&&/^(?:(?:get|set)_(?:volume|mute|brightness|adaptive_brightness|auto_rotate|touch_sounds|display_sleep)|service_status|run_recipe|device_status|disk_space|capabilities)$/.test((m.args||{}).action)?m.args.action:name;
       const node=log.lastElementChild;
       const badge=el("span","action-route",route);
       if(node&&node.dataset.call===m.id)node.prepend(badge);
@@ -504,7 +504,24 @@
       }
       if(m.unavailable&&m.unavailable.length)capabilities.append(noteLine("Off or unavailable · "+names(m.unavailable)));
       if(m.sleepSources&&available.includes("get_display_sleep"))capabilities.append(noteLine("Power sources · "+m.sleepSources.join(" · ")));
-      page.append(host,capabilities,row(btn("Refresh",goTo("Machine")),
+      page.append(host);
+      if(!MOBILE && available.includes("get_brightness")){
+        const display=panel("Display brightness","Prepare a request for Chat. Your current brightness and automatic settings stay as they are until you approve a change.");
+        const actions=row(btn("Check brightness",()=>fillDraft("Read the current screen brightness directly. Do not change anything.")));
+        if(available.includes("set_brightness")){
+          const level=field(display,"Brightness (%)","",0,3);
+          level.type="number";level.min="1";level.max="100";level.step="1";level.placeholder="1–100";
+          actions.append(primary("Draft change",()=>{
+            const percent=Number(level.value);
+            if(!Number.isInteger(percent)||percent<1||percent>100)throw Error("Enter a whole percentage from 1 to 100.");
+            fillDraft("Set the screen brightness to "+percent+"% using the native control. Keep automatic settings unchanged and verify the result.");
+          }));
+        }else display.append(noteLine("This display reported read-only access."));
+        display.append(actions);
+        page.append(display);
+      }
+      if(!MOBILE&&available.includes("get_mute"))host.append(row(btn("Check sound",()=>fillDraft("Check speaker mute and output volume directly. Do not change anything."))));
+      page.append(capabilities,row(btn("Refresh",goTo("Machine")),
         available.includes("display_status")&&btn("Check display",()=>fillDraft("Check brightness, screen timeout, rotation and touch feedback with display_status. Do not change anything.")),
         available.includes("device_status")&&btn("Ask about this device",()=>fillDraft("Check the device status directly. Report what you can verify. Do not change anything."))));
     }catch(e){if(!here(token))return;loading.textContent=e.message;}

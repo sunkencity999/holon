@@ -30,8 +30,8 @@ function evolution(ui){
   function operation(name,args){
     const a=args&&args.action;
     if(name==="native_action"){
-      if(["set_volume","set_display_sleep"].includes(a))return "tune";
-      return ["device_status","disk_space","get_volume","get_display_sleep","service_status"].includes(a)?"inspect":"";
+      if(["set_volume","set_mute","set_brightness","set_adaptive_brightness","set_auto_rotate","set_touch_sounds","set_display_sleep"].includes(a))return "tune";
+      return ["device_status","disk_space","get_volume","get_mute","get_brightness","get_adaptive_brightness","get_auto_rotate","get_touch_sounds","get_display_sleep","service_status"].includes(a)?"inspect":"";
     }
     if(name==="buddy_control")return !args||!Object.keys(args).length?"sense":args.gesture?"pose":"tune";
     if(name==="screen"||name==="computer")

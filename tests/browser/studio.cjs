@@ -100,7 +100,7 @@ const mobile=process.env.HOLON_ENGINE;
         ws.send=raw=>{
           const q=JSON.parse(raw);
           if(q.action!=="machine")return old(raw);
-          const machine={host:"darwin",where:"host",engine:"linux",screen:"elements",actions:["get_volume","set_volume"]};
+          const machine={host:"darwin",where:"host",engine:"linux",screen:"elements",actions:["get_volume","set_volume","get_brightness","set_brightness","get_mute"]};
           setTimeout(()=>ws.onmessage({data:JSON.stringify({type:"studio_result",request:q.request,machine})}),5);
         };
       }
@@ -137,6 +137,16 @@ const mobile=process.env.HOLON_ENGINE;
       await text("Modify system settings");
       await waitFor("Allow Holon in Android");
       assert.deepEqual(await p.evaluate(()=>window.__requests),[{name:"write_settings"}]);
+    }else{
+      await waitFor("Display brightness");
+      await text("Draft change");
+      await waitFor("whole percentage");
+      await p.type('#studio input[type="number"][max="100"]',"46");
+      await text("Draft change");
+      assert.match(await p.$eval("#box",input=>input.value),/screen brightness to 46%/);
+      assert.equal(await p.evaluate(()=>S.busy),false);
+      await p.$eval("#box",input=>{input.value="";input.dispatchEvent(new Event("input"));});
+      await p.click("#studioToggle");
     }
     console.log("Native actions · inventory and verified receipt passed");
     const colors=new Set();

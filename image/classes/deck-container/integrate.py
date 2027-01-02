@@ -38,7 +38,7 @@ PRE = {
     "web": ["src/tools/web.js", "src/tools/web-reader.js", "src/tools/google.js"],
     "model": ["src/ollama.js", "src/inference.js", "src/router.js", "src/context-window.js"],
     "memory": ["src/recollection.js", "src/knowledge-graph.js", "src/chronos.js", "src/sessions.js", "src/memory.js", "src/experience.js", "src/custom-tools.js", "src/skills.js"],
-    "bridge": ["src/native-actions.js","src/native-routing.js","src/volume.ps1","src/desktop.js", "src/host-bridge.js", "src/host-bridge-agent.js",
+    "bridge": ["src/native-actions.js","src/native-routing.js","src/native-display.js","src/brightness.jxa","src/brightness.ps1","src/volume.ps1","src/desktop.js", "src/host-bridge.js", "src/host-bridge-agent.js",
                "src/tools/desktop-local.js", "src/tools/computer.js", "src/tools/computer-spec.js",
                "src/tools/computer-linux.js", "src/tools/computer-win32.js", "src/tools/ui-automation.js"],
 }

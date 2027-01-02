@@ -7,7 +7,7 @@ const scope=session=>createHash('sha256').update('device:'+session).digest('hex'
 async function device(q,signal,adapter=require('./src/native-actions').local,gate=require('./holon-gate.cjs')){
   const epoch=gate.read(), now=Date.now();
   if(!epoch||signal.aborted)throw Error('Device paused');
-  if(q.op==='inventory')return adapter.inventory();
+  if(q.op==='inventory')return adapter.inventory({probe:q.args?.probe!==false,signal});
   for(const [id,a] of intents)if(now>=a.until)intents.delete(id);
   const key=JSON.stringify([q.scope,q.args,epoch]);
   if(q.ticket!==undefined){
@@ -26,13 +26,13 @@ async function device(q,signal,adapter=require('./src/native-actions').local,gat
 function request(session,op,signal,args,ticket){
   return require('./holon-native.cjs').invoke({version:1,op,scope:scope(session),args,ticket},signal);
 }
-function inventory(session,signal){
+function inventory(session,signal,{probe=true}={}){
   const child=new AbortController();
   const cancel=()=>child.abort();
   if(signal.aborted)cancel();
   signal.addEventListener('abort',cancel,{once:true});
-  const timer=setTimeout(cancel,1000);
-  return request(session,'inventory',child.signal).finally(()=>{
+  const timer=setTimeout(cancel,probe?4000:1000);
+  return request(session,'inventory',child.signal,{probe}).finally(()=>{
     clearTimeout(timer);signal.removeEventListener('abort',cancel);
   });
 }
@@ -46,10 +46,10 @@ async function status(session,signal){
 }
 function bind(session,signal,emit,prefer=true){
   return require('./src/native-routing').create({
-    prefer,inventory:()=>inventory(session,signal),
+    prefer,inventory:options=>inventory(session,signal,options),
     invoke:(args,s,ticket)=>request(session,'operate',s,args,ticket),
     notify:result=>emit({type:'holon_verified',action:result.action,state:result.state,previous:result.previous,
-      value:typeof result.value==='number'?result.value:undefined})
+      value:['number','boolean'].includes(typeof result.value)?result.value:undefined})
   });
 }
 module.exports={device,bind,status};

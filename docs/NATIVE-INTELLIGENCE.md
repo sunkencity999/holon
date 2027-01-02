@@ -39,12 +39,24 @@ The service should accept a JSON POST with `text`, `rate` (percent), `pause` (mi
 
 | System | Direct paths | Limits |
 | --- | --- | --- |
-| macOS | Volume via AppleScript, display sleep via pmset, per-user launch services | Changing sleep may require privileges |
-| Windows | Core Audio via PowerShell, powercfg, service status | Policy may restrict scripts or power plans |
-| Linux | pactl volume, GNOME session idle delay, systemctl user services | Depends on installed commands and session. GNOME delay applies across power sources |
+| macOS | Built-in display brightness, output volume and mute, display sleep via pmset, per-user launch services | Requires an active built-in panel for brightness. Changing sleep may require privileges |
+| Windows | WMI panel brightness, Core Audio volume and mute, display sleep and adaptive brightness preferences via powercfg, service status | Needs driver support. Policy may restrict scripts or power plans |
+| Linux | Backlight level, pactl volume and mute, GNOME idle delay, automatic brightness, auto-rotate and input feedback, systemctl user services | Depends on the session, device and installed commands. GNOME preferences may exist without a sensor |
 | Android | Device and display readings, brightness, screen timeout, rotation, touch feedback, volume, Clock intents, media keys, flashlight, supported apps and communication tools | Uses Android permissions. No desktop shell, ADB or root requirement |
 
 The desktop helper also exposes host uptime, hardware and free space on the home volume. Commands run with its existing rights. No automatic elevation. PRE's ordinary shell and file tools retain their own scope. Holon asks before applying a new desktop write, checks the previous value again and reads the result back. A review is short-lived and single use. Android volume is checked against the actual hardware step.
+
+### Desktop system controls
+
+On **Home → Native actions** choose **Check brightness** or enter a percentage and choose **Draft change**. Review the draft and send it in Chat. You can also ask **“Mute my speakers”** or **“Check display sleep on battery.”** The controls use the physical desktop even when PRE runs in Docker. The helper does not request administrator rights.
+
+The agent can refresh the host inventory with `native_action` and `action: "capabilities"`. Only listed operations are offered. Read a setting with its `get_` action. Give `set_brightness` a whole-number `value` from 1 to 100. Give `set_mute`, `set_adaptive_brightness`, `set_auto_rotate` and `set_touch_sounds` an explicit boolean `enabled`. Mute applies to audio output only. Desktop brightness leaves automatic preferences unchanged, so an ambient sensor may adjust it later.
+
+- **macOS** uses the private DisplayServices framework via the built-in JavaScript automation runtime. Holon checks availability at runtime and targets a single active built-in display, even if a different monitor is primary. A macOS update can change support. Adjust automatic brightness in System Settings.
+- **Windows** uses a single active [WMI brightness controller](https://learn.microsoft.com/en-us/windows/win32/wmicoreprov/wmimonitorbrightness). The review shows the nearest supported nonzero step. For adaptive brightness and display sleep choose `source` of `ac` or `battery`. A power-plan preference verifies the saved plan value. Actual adaptation depends on a light sensor and driver.
+- **Linux** uses a single [backlight](https://docs.kernel.org/gpu/backlight.html) in `/sys/class/backlight` with existing user write access, the optional `brightnessctl` utility, or the GNOME Power service. GNOME switches require the corresponding GSettings schemas and a writable preference. Auto-rotate changes the inverse orientation lock. The GNOME display delay applies to the session and uses `source: "all"`.
+
+A new display or a different reading during approval invalidates the review. A mismatch on readback stops further actions for that request. Brightness reports a setting rather than a measurement of emitted light. External DDC/CI monitors, microphone mute, touch vibration and dial-pad tones are outside these desktop controls.
 
 ### Android system controls
 
