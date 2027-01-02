@@ -66,6 +66,8 @@ class AndroidPlatform(private val app: Application) : Platform {
 
     override val secrets: Secrets = SealedKeys(app)
 
+    val stack by lazy { StackChan(app,this) }
+    override fun robot() = stack
     private val apps = Apps(app)
     private val device: List<Tool> by lazy { deviceTools(app, this, apps) }
     override fun tools(): List<Tool> = device
@@ -80,6 +82,7 @@ class AndroidPlatform(private val app: Application) : Platform {
 
     private val turns = AtomicInteger()
     override fun turn(session: String, on: Boolean, cancelled: Boolean) {
+        stack.cue(if(on)"thinking" else if(cancelled)"revoked" else "done")
         if (on) { if (turns.incrementAndGet() == 1) { DeckHands.turnBegan(); DeckService.heard(app) } }
         else if (turns.decrementAndGet() <= 0) { turns.set(0); DeckHands.turnEnded(cancelled) }
     }

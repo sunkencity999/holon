@@ -1196,6 +1196,14 @@ if [[ "$DESKTOP" == "on" ]]; then
   if desktop_said=$("$NODE_BIN" "$HELPER" --check 2>&1); then desktop_ready=1; fi
 fi
 
+# The listener is dormant until USB hardware appears or a paired robot is known.
+if [[ "$DESKTOP" =~ ^(on|windows)$ && -f "$REPO_ROOT/install/body.sh" && -s "$DATA_DIR/auth-token" && -f "$BUILD/web/holon-buddy.cjs" ]]; then
+  if [[ "${HOLON_STACKCHAN:-auto}" != off ]]; then
+    bash "$REPO_ROOT/install/body.sh" --auto >"$BUILD/stackchan.log" 2>&1 ||
+      warn "StackChan listener skipped. Check native Python 3.10+ and run holon body."
+  fi
+fi
+
 # ── The icon: the deck among this machine's apps ──────────────────────
 # An icon that is already there keeps the way it opens the deck (holon app
 # --window, say); a failure here is reported and is not the deck's.

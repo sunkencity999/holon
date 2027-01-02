@@ -12,6 +12,9 @@ on:
       - "tests/browser/native.cjs"
       - "tests/browser/life.cjs"
       - "tests/life.cjs"
+      - "tests/stackchan.cjs"
+      - "tests/test_stackchan.py"
+      - "tests/browser/stackchan.cjs"
       - "tests/test_sensor.py"
       - "deck/holon_sensor.py"
       - "app/install-app.sh"
@@ -193,8 +196,8 @@ jobs:
           npm ci --prefix "$web" --ignore-scripts --no-audit --no-fund
           npm ci --prefix "$web/holon-vision" --ignore-scripts --no-audit --no-fund
           HOLON_WEB="$web" node --test tests/remote-images.cjs
-          python -m unittest tests.test_sensor
-          node --test tests/cognition.cjs tests/desktop-jobs.cjs tests/desktop-native.cjs tests/life.cjs tests/smart-pull.cjs tests/reflection.cjs
+          python -m unittest tests.test_sensor tests.test_stackchan
+          node --test tests/cognition.cjs tests/desktop-jobs.cjs tests/desktop-native.cjs tests/life.cjs tests/smart-pull.cjs tests/reflection.cjs tests/stackchan.cjs
           node tests/desktop-vision.cjs "$web"
           if [ "$RUNNER_OS" = Linux ]; then
             python -m unittest tests.test_container.Dashboard.test_service_name_only_exposes_boolean_voice_status_in_compose tests.test_container.SourceCatalog

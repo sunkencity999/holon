@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+import java.util.zip.ZipFile
 import java.util.Properties
 
 plugins {
@@ -24,8 +26,8 @@ android {
         // apart from the system, and a keystore. (The model runner inside the app needs Android 9; the rest does not.)
         minSdk = 21
         targetSdk = 36
-        versionCode = 40
-        versionName = "1.19.0"
+        versionCode = 41
+        versionName = "1.20.0"
     }
     signingConfigs {
         if (keys.getProperty("storeFile") != null) {
@@ -68,6 +70,29 @@ android {
 
 dependencies {
     implementation(project(":engine"))
+    implementation("com.alphacephei:vosk-android:0.3.47@aar")
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
     implementation("androidx.webkit:webkit:1.14.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
+
+// Android accepts an APK-pinned application for an existing inactive OTA slot.
+// Never include or write the bootloader, partition map or wake model on a phone.
+val bodyAssets = layout.buildDirectory.dir("generated/body")
+val bodyKit = rootProject.file("../install/stackchan-kit")
+val prepareBody by tasks.registering {
+    inputs.files(bodyKit.resolve("firmware.zip"),bodyKit.resolve("manifest.json"))
+    outputs.dir(bodyAssets)
+    doLast {
+        val archive=bodyKit.resolve("firmware.zip")
+        val hash=MessageDigest.getInstance("SHA-256").digest(archive.readBytes()).joinToString(""){"%02x".format(it)}
+        check(bodyKit.resolve("manifest.json").readText().contains("\"firmware.zip\": \"$hash\""))
+        val file=bodyAssets.get().file("body.bin").asFile
+        file.parentFile.mkdirs()
+        ZipFile(archive).use { zip ->
+            zip.getInputStream(zip.getEntry("pre_buddy_device.bin")).use { file.writeBytes(it.readBytes()) }
+        }
+    }
+}
+android.sourceSets.getByName("main").assets.srcDir(bodyAssets.get().asFile)
+tasks.named("preBuild").configure { dependsOn(prepareBody) }

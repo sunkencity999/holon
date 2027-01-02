@@ -16,7 +16,7 @@ function pilotRequest(text) {
 }
 
 function selfRequest(text) {
-  return /\b(?:use learned skill|yourself|your (?:ears|eyes|hands|voice|mouth|tools|memory|skills)|speech recognition|self[- ]inspection|your (?:own )?(?:architecture|design|source|code(?:base)?|implementation|components|internals|wiring|harness|capabilities|identity)|how (?:are you (?:built|wired)|do you work)|(?:who|what) are you|holon(?:[ -]?deck)?|deck_inspect|deck_health|mail|email|wrench|heartbeat|standing orders?|dreams|sensors?|ambient|system health|health check)\b/i.test(text || '');
+  return /\b(?:stack[ -]?chan|pre buddy|buddy_control|your robot|use learned skill|yourself|your (?:ears|eyes|hands|voice|mouth|tools|memory|skills)|speech recognition|self[- ]inspection|your (?:own )?(?:architecture|design|source|code(?:base)?|implementation|components|internals|wiring|harness|capabilities|identity)|how (?:are you (?:built|wired)|do you work)|(?:who|what) are you|holon(?:[ -]?deck)?|deck_inspect|deck_health|mail|email|wrench|heartbeat|standing orders?|dreams|sensors?|ambient|system health|health check)\b/i.test(text || '');
 }
 
 const groups = {
@@ -152,7 +152,7 @@ async function inspect(args, desktop, mode, native, life) {
   const live = await senses.status(desktop,true,2000);
   const host = desktop.describe();
   return JSON.stringify({
-    identity,native,life,version:catalog.version,build:installed(),mode:mode || 'PRE',
+    identity,native,life,stackchan:require('./holon-buddy.cjs').forModel(),version:catalog.version,build:installed(),mode:mode || 'PRE',
     desktopOS:host.where !== 'none' && ['macos','linux','windows'].includes(host.os) ? host.os : 'unknown',
     live,adaptive:require('./holon-mind.cjs').summary(),webReader:webReader(),flow,components:groups,scope:'Selected source snapshots from this build, including optional platforms. No personal files, settings values, transcripts, memory contents or keys.',
     files:Object.keys(catalog.files).length

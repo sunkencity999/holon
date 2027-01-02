@@ -726,6 +726,7 @@ class MainActivity : Activity() {
     /** Shared words fill the box and stop there: they are sent only by a hand, as the page's own rule has it. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if(intent.action==android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED)Holon.platform.stack.visible()
         setIntent(intent)
         entry(intent)
         val said = wordsIn(intent) ?: return
@@ -764,6 +765,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        Holon.platform.stack.visible()
         Holon.activity = this
         (getSystemService(INPUT_SERVICE) as InputManager).registerInputDeviceListener(inputListener,Holon.main)
         Holon.shown(true)

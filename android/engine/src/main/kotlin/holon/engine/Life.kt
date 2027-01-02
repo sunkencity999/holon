@@ -97,7 +97,7 @@ class Life(private val engine:Engine,private val now:()->Long=System::currentTim
             val update=root.with("spaces" to next)
             Files.writeText(file,update.compact())
             root=update
-            if(result["alert"].bool()==true)try { platform.lifeReady() } catch (_:Exception) { /* still in Home */ }
+            if(result["alert"].bool()==true)try { platform.robot()?.cue("asking");platform.lifeReady() } catch (_:Exception) { /* still in Home */ }
         }
         return result
     }
@@ -234,6 +234,15 @@ class Life(private val engine:Engine,private val now:()->Long=System::currentTim
         val review=if(r?.get("learning").bool()==true)dream?.with("practice" to r?.get("skills"),"suspended" to r?.get("suspended"))else dream
         step(s,"tick",json("dream" to review,"findings" to findings),json(
             "health" to (b["at"].long()?.let{"Latest Heartbeat "+Clock.stamp(it)+" · "+issues.size+" issues"}?:"No recent health reading")))
+        if(p["ambient"].bool()==true&&ready()){
+            val robot=platform.robot()?.status()
+            if(robot["options"]["sensors"].bool()==true&&robot["quiet"].bool()!=true){
+                val values=json("illumination" to robot["light"].int()?.takeIf{it in 0..65535},
+                    "proximity" to robot["proximity"].int()?.takeIf{it in 0..2047},
+                    "movement" to robot["moved"].int()?.takeIf{it in 0..1})
+                step(s,"sample",json("source" to "robot","values" to values))
+            }
+        }
         if(p["ambient"].bool()==true&&platform.roomVisible()&&ready()){
             val values=platform.readRoom()
             if(values.isNotEmpty()&&ready()&&platform.roomVisible())step(s,"sample",json("source" to "device","values" to values))

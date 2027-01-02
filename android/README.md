@@ -21,6 +21,12 @@ another machine, is still there: [`docs/ANDROID.md`](../docs/ANDROID.md).
 
 On the full dashboard, open **Home → Style** for Yako, Yako II and nine more palettes. All use the same working voice dial. Swipe through a reply or tap **Expand** for more reading space. [Workspaces and sharing](../docs/STUDIO.md) explains where your work lives.
 
+## StackChan in 1.20
+
+Wake voice uses your configured model. When you turn it on, it can check the web for current public facts by default. **Voice & movement** offers a separate, read-only option to bring the current chat, other conversations and saved memory into spoken answers. Anyone nearby can ask a question and hear the answer. [Voice settings and boundaries](../docs/STACKCHAN.md#voice-senses-and-agency).
+
+Open **Home → StackChan** on the full dashboard. Connect a prepared PRE Buddy by USB host cable, grant Android USB access and check its identity. You can then enroll a private Wi-Fi link, tune the face and use the original joystick. A connected-device notification lets you release the robot. The optional offline English speech model is downloaded separately. New factory units need desktop provisioning. See the [setup, privacy and recovery guide](../docs/STACKCHAN.md).
+
 ## Living Presence in 1.17
 
 Open **Home → More → Living Presence**. In Ask, **Follow app changes** uses an authorized screen read to track changing controls in one app window. In Step or Show me, **Start hands-free** listens between turns while the deck is in front. The existing screen-off voice service keeps its own separate permissions. See [the shared guide](../docs/STUDIO.md#living-presence) for scope, device transfers and benchmarks.
@@ -33,7 +39,7 @@ Use **Home → More → Review changes** for eligible file edits and **Spaces** 
 
 ## Put it on a device
 
-Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.19.0/holon-deck-1.19.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.19.0/holon-deck-1.19.0-lite.apk) for other processors. The [Android 1.19.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.19.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
+Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.20.0/holon-deck-1.20.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.20.0/holon-deck-1.20.0-lite.apk) for other processors. The [Android 1.20.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.20.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
 
 To install the download or a build of your own, choose either method below.
 

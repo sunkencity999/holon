@@ -2,8 +2,8 @@
 // Keep this reducer in sync with Reflection.kt. Only a fixed vocabulary crosses
 // the scheduler boundary. A procedure is guidance, never executable tool input.
 const vocabulary = new Set(('inspect health find read create edit verify search fetch browse download '+
-  'calendar schedule alarm see tap type scroll open memory media mail check wait').split(' '));
-const topics = new Set('system research document reminder schedule media message app recall'.split(' '));
+  'calendar schedule alarm see tap type scroll open memory media mail check wait sense pose express tune').split(' '));
+const topics = new Set('system research document reminder schedule media message app recall embodiment'.split(' '));
 const DAY = 86400000;
 const key = /^[a-f0-9]{32}$/;
 

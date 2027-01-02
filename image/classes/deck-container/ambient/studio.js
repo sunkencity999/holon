@@ -305,6 +305,7 @@
     if(next==="Continuity"&&!S.self)live.sync(token);
     if(next==="Mind")mindPanel(token);
     if(next==="Life"&&!S.self)life.render(token,item);
+    if(next==="Buddy"&&!S.self)stackChan({mobile:MOBILE,field,page,call,begin,here,btn,primary,row,checked,choice,notice,label,noteLine,heading},token);
     if(next==="Native"&&!S.self)device.render(token,item);
     if(next==="Heartbeat")heartbeat(token);
     if(next==="Watches")watches(token,item);
@@ -375,7 +376,7 @@
       const b=btn("Living Deck",goTo("Life")),orders=btn("Standing Orders",()=>show("Life","Standing Orders"));
       b.id="lifeButton";orders.id="ordersButton";
       b.classList.toggle("studio-unread",lifeUnread);orders.classList.toggle("studio-unread",proposal);
-      copy.append(row(b,orders));
+      copy.append(row(b,orders,btn("StackChan",goTo("Buddy"))));
     }
     if(cockpit && look!=="ghost")hero.append(art);
     else hero.classList.add("text-only");
@@ -1560,7 +1561,7 @@
 
   function more(){
     begin("Workspace tools","Local to this deck. The PRE or Android engine owns conversation history and memory.");
-    if(!S.self)page.append(row(primary("Living Presence",goTo("Living")),btn("Device sync",goTo("Continuity"))));
+    if(!S.self)page.append(row(primary("Living Presence",goTo("Living")),btn("Device sync",goTo("Continuity")),btn("StackChan",goTo("Buddy"))));
     page.append(row(primary("Spaces",goTo("Spaces")),pulseButton(),!S.self&&btn("Mail & Body",goTo("Native")),btn("Mind",goTo("Mind")),btn("Learned skills",goTo("Skills")),btn("Social",goTo("Social")),btn("Hold my place",goTo("Mark")),btn("Catch this",()=>capture(box.value,"Composer")),
       btn("What changed?",goTo("Briefing")),btn("Hand off",goTo("Transfer")),btn("Talk and theme settings",()=>{chat();$("talkset").click();}),btn("Smart Pull",openPicker)));
     const mind=(api.identity||{}).live || (api.identity||{}).mind || {};

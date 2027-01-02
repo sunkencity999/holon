@@ -54,6 +54,13 @@ function handle(msg, session, send, api) {
       if(msg.action==='undo'&&api.chatBusy?.())throw Error();
       reply(require('./holon-checkpoints.cjs').review(session,msg));return true;
     }
+    if(msg.action==='buddy'){
+      const mute=msg.op==='save'&&msg.settings?.voice===false&&Object.keys(msg.settings).length===1;
+      if(api.chatBusy?.() && !['status','rest'].includes(msg.op) && !mute)throw Error();
+      Promise.resolve().then(()=>require('./holon-buddy.cjs').command(msg.op,msg.settings))
+        .then(buddy=>reply({buddy:msg.op==='status'?require('./holon-buddy.cjs').dashboard():buddy}),err=>reply({error:err.message}));
+      return true;
+    }
     if(msg.action==='life'){
       if(msg.op!=='badge'&&api.chatBusy?.())throw Error('Wait for the current turn to finish.');
       reply({life:require('./holon-life.cjs').current().studio(session,msg)});return true;

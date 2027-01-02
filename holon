@@ -15,6 +15,7 @@
 #   holon companion        summon window controls, workbook previews and Stop
 #   holon desktop          can the deck see and operate this computer's desktop,
 #                          and what this machine still needs for that
+#   holon body [--remove]  set up or stop automatic StackChan discovery
 #   holon start            bring the deck up and open nothing
 #   holon stop             stop its containers (holon starts them again)
 #   holon app […]          put the deck's icon among this machine's apps, or take it
@@ -215,7 +216,7 @@ while [[ $# -gt 0 ]]; do
     help)      help_for "${2:-}"; exit 0 ;;
     open)      [[ -z "$CMD" ]] || die "unknown argument: $1 (try --help)"; CMD="open"; shift ;;
     --doctor)  [[ -z "$CMD" ]] || die "unknown argument: $1 (try --help)"; CMD="doctor"; shift; set -- --fix "$@"; break ;;
-    talk|doctor|look|status|start|stop|resume|install|update|companion|web|desktop|app)
+    talk|doctor|look|status|start|stop|resume|install|update|companion|web|desktop|body|app)
                [[ -z "$CMD" ]] || die "unknown argument: $1 (try --help)"; CMD="$1"; shift; break ;;
     *) die "unknown argument: $1 (try --help)" ;;
   esac
@@ -816,6 +817,7 @@ doctor() {
 case "$CMD" in
   open)    open_deck ;;
   talk)    exec python3 "$ROOT/deck/holon_deck.py" "$@" ;;
+  body)    exec bash "$ROOT/install/body.sh" "$@" ;;
   web|companion)
            if [[ "$CMD" == web ]]; then
              [[ $# -eq 0 ]] || die "holon web takes no arguments"

@@ -4,10 +4,11 @@ function evolution(ui){
   "use strict";
   const {space,doc,change,show,here,page,begin,btn,primary,row,field,choice,panel,
     heading,noteLine,stamp,uid,notice,call,api,fillDraft}=ui;
-  const titles={system:"Inspect the deck",research:"Research a question",document:"Work with a document",
+  const titles={embodiment:"Work with StackChan",system:"Inspect the deck",research:"Research a question",document:"Work with a document",
     reminder:"Manage reminders",schedule:"Check a schedule",media:"Find media",message:"Review messages",
     app:"Navigate an app",recall:"Recall previous work"};
   const cue={
+    embodiment:/\b(stack[ -]?chan|pre buddy|your robot|body_\w+)\b/i,
     system:/\b(heartbeat|system health|your (?:own |)(?:harness|tools|eyes|ears|capabilities)|yourself|deck status)\b/i,
     reminder:/\b(remind|reminder|alarm|timer)s?\b/i, schedule:/\b(calendar|schedule|meeting|appointment)s?\b/i,
     message:/\b(inbox|e-?mail|messages?)\b/i, media:/\b(video|youtube|media|picture|image|photo)s?\b/i,
@@ -16,24 +17,30 @@ function evolution(ui){
     app:/\b(app|screen|phone|desktop|tap|window)\b/i
   };
   const intent=text=>Object.keys(cue).find(k=>cue[k].test(text));
-  const actions={deck_inspect:"inspect",deck_status:"inspect",deck_health:"health",deck:"inspect",
+  const actions={body_status:"sense",body_sense:"sense",body_look:"pose",body_gesture:"pose",
+    body_expression:"express",body_settings:"tune",deck_inspect:"inspect",deck_status:"inspect",deck_health:"health",deck:"inspect",
     web_search:"search",web_fetch:"fetch",web_pilot:"browse",browser:"browse",file_list:"find",
     list_dir:"find",glob:"find",grep:"find",list_files:"find",file_search:"find",search_files:"find",file_read:"read",read_file:"read",
     file_write:"create",write_file:"create",file_edit:"edit",calendar_events:"calendar",
     calendar_create:"schedule",calendar_add:"schedule",set_alarm:"alarm",set_timer:"alarm",
     memory_search:"memory",present_media:"media",google_mail:"mail",apple_mail:"mail",gdrive:"find"};
-  const families={system:/inspect|health/,research:/search|fetch|browse/,document:/find|read|edit|create|download/,
+  const families={embodiment:/sense|pose|express|tune/,system:/inspect|health/,research:/search|fetch|browse/,document:/find|read|edit|create|download/,
     reminder:/alarm|schedule/,schedule:/schedule|calendar/,message:/mail/,media:/media/,recall:/memory/,app:/see|tap|scroll|open/};
   const own=(obj,k)=>Object.prototype.hasOwnProperty.call(obj,k);
   function operation(name,args){
     const a=args&&args.action;
+    if(name==="buddy_control")return !args||!Object.keys(args).length?"sense":args.gesture?"pose":"tune";
     if(name==="screen"||name==="computer")
       return ["see","tap","type","scroll","open","wait","read"].includes(a)?a:a==="click"?"tap":"";
     if(name==="gdrive" && ["download","export"].includes(a))return "download";
     return own(actions,name)?actions[name]:"";
   }
   const names={tools:"Deck tools",web:"Browser",app:"Signed-in app",connected:"Connected service"};
-  const steps={inspect:"Inspect current capabilities before relying on memory.",health:"Check live system health.",
+  const steps={sense:"Check the connected body, user permissions and live readings.",
+    pose:"Check clearance and manual control before a requested movement. Stop on refusal.",
+    express:"Respect quiet hours and the current activity before signaling.",
+    tune:"Change only the requested setting and confirm the robot readback.",
+    inspect:"Inspect current capabilities before relying on memory.",health:"Check live system health.",
     find:"Locate candidates and compare names, dates and revisions.",read:"Read the selected source.",
     create:"Create only the requested item. Keep the original intact.",edit:"Preview the exact change before editing.",
     verify:"Verify the requested result independently.",search:"Find relevant primary sources.",

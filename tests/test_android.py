@@ -555,6 +555,9 @@ class WhatTheAppAsksOfADevice(unittest.TestCase):
         self.assertEqual(asked, sorted([
             "android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE", "android.permission.RECEIVE_BOOT_COMPLETED",
             "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+            "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE", "android.permission.CHANGE_NETWORK_STATE",
+            "android.permission.BLUETOOTH", "android.permission.BLUETOOTH_ADMIN",
+            "android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT",
             "android.permission.POST_NOTIFICATIONS", "android.permission.WAKE_LOCK",
             "android.permission.FOREGROUND_SERVICE_MICROPHONE", "android.permission.CAMERA", "android.permission.RECORD_AUDIO", "android.permission.MODIFY_AUDIO_SETTINGS",
             "android.permission.READ_CALENDAR", "android.permission.READ_CONTACTS",
@@ -605,7 +608,7 @@ class WhatTheAppAsksOfADevice(unittest.TestCase):
                 if n.get(NS + "name") not in (".DeckHands", ".DeckNotices", ".DeckTile"):
                     self.assertEqual(n.get(NS + "exported"), "false", n.get(NS + "name"))
         # A yes or no pressed on the deck's notification reaches the deck and nobody else can send one.
-        self.assertEqual([n.get(NS + "name") for n in self.app.findall("receiver")], [".DeckAnswers"])
+        self.assertEqual([n.get(NS + "name") for n in self.app.findall("receiver")], [".BodyPermission", ".DeckAnswers"])
 
     def test_its_hands_say_what_they_are_in_androids_settings(self):
         res = os.path.join(ANDROID, "app", "src", "main", "res")
@@ -701,7 +704,7 @@ class WhatAnOldPhoneIsGiven(unittest.TestCase):
         # Nothing newer in the page, its look, or the app's own connections page: an old web view stops at
         # the first thing it cannot read and shows nothing at all.
         files = [os.path.join(AMBIENT, "index.html"), os.path.join(AMBIENT, "themes", "yako.js"),
-                 os.path.join(AMBIENT, "life.js"), os.path.join(AMBIENT, "native.js"),
+                 os.path.join(AMBIENT, "life.js"), os.path.join(AMBIENT, "buddy.js"), os.path.join(AMBIENT, "native.js"),
                  os.path.join(AMBIENT, "living.js"), os.path.join(AMBIENT, "continuity.js"), os.path.join(AMBIENT, "studio.js"), os.path.join(AMBIENT, "evolution.js"), os.path.join(AMBIENT, "skills.js"), os.path.join(AMBIENT, "social.js"), os.path.join(AMBIENT, "front.js"), os.path.join(AMBIENT, "pilot.js"), os.path.join(AMBIENT, "web.js"), os.path.join(AMBIENT, "instruments.js"), os.path.join(AMBIENT, "media.js"),
                  os.path.join(ANDROID, "engine", "src", "main", "resources", "holon", "connections.html"),
                  os.path.join(ANDROID, "engine", "src", "main", "resources", "holon", "mobile.js"),

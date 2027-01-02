@@ -49,13 +49,13 @@ function learnedSkills(ui){
   // Explicit, short-lived demonstrations. Retain only known operation names.
   // Never serialize arguments, tool output, page text, typed values or screenshots.
   const verbs=new Set("open see read find list search get inspect tap click type scroll wait press point set write save create download export screenshot settings heartbeat about today".split(" "));
-  const tools=new Set("deck deck_health deck_inspect screen computer web_search web_fetch web_pilot browser file_list file_read file_write file_edit file_delete file_search read_file write_file list_files search_files get_time gdrive calendar_events calendar_add calendar_create set_alarm set_timer memory_search present_media".split(" "));
+  const tools=new Set("body_sense body_status body_gesture body_look body_settings body_expression buddy_control deck deck_health deck_inspect screen computer web_search web_fetch web_pilot browser file_list file_read file_write file_edit file_delete file_search read_file write_file list_files search_files get_time gdrive calendar_events calendar_add calendar_create set_alarm set_timer memory_search present_media".split(" "));
   function operation(m){
     const tool=tools.has(m.name)?m.name:"tool", action=m.args&&m.args.action;
     const verb=verbs.has(action)?action:"";
-    const read=["file_list","file_read","read_file","list_files","search_files","calendar_events","deck_health","deck_inspect","web_fetch"].includes(tool)||
+    const read=["body_sense","body_status","file_list","file_read","read_file","list_files","search_files","calendar_events","deck_health","deck_inspect","web_fetch"].includes(tool)||
       ["screen","computer","deck","browser","gdrive"].includes(tool)&&["see","read","list","inspect","get","screenshot","settings","heartbeat","about"].includes(verb);
-    const family=/^(file_|read_file|write_file|list_files|search_files)/.test(tool)?"file":/^calendar_/.test(tool)?"calendar":tool;
+    const family=tool.startsWith("body_")||tool==="buddy_control"?"StackChan":/^(file_|read_file|write_file|list_files|search_files)/.test(tool)?"file":/^calendar_/.test(tool)?"calendar":tool;
     return {name:tool+(verb?" · "+verb:""),read,family,op:learning.operation(tool,m.args)};
   }
   let pending=null,active=null,sample=null,retry=null;
@@ -63,7 +63,7 @@ function learnedSkills(ui){
   // controller's fixed view names, never DOM contents or input events.
   const banner=el("div","skill-teach");
   pane.before(banner);
-  const screens=new Set("Home Desk Tasks Recall Style More Heartbeat Watches Social Briefing Mark Spaces Shelf Focus Compare".split(" "));
+  const screens=new Set("Home Buddy Desk Tasks Recall Style More Heartbeat Watches Social Briefing Mark Spaces Shelf Focus Compare".split(" "));
   let path=null;
   function stopPath(){
     if(path&&path.length)sample={steps:path.join("\n")};

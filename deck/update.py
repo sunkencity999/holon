@@ -220,6 +220,20 @@ def activate(root, build, folder, target):
         raise
 
 
+def refresh_stackchan(root, build):
+    """Refresh the per-user bridge with the same opt-out as first install."""
+    script = root / "install/body.sh"
+    env = dict(line.split("=", 1) for line in (build / ".env").read_text().splitlines() if "=" in line)
+    if (env.get("HOLON_DESKTOP") not in ("on", "windows")
+            or os.getenv("HOLON_STACKCHAN", env.get("HOLON_STACKCHAN")) == "off"
+            or not script.is_file() or not (build / "web/holon-buddy.cjs").is_file()):
+        return
+    try:
+        run("bash", str(script), "--auto", cwd=root)
+    except (OSError, subprocess.CalledProcessError):
+        print("Deck updated. StackChan bridge unavailable. Run ./holon body to reconnect.", file=sys.stderr)
+
+
 def refresh_mac_app(root, folder):
     """Stage and verify this checkout's existing native window before replacing it."""
     if sys.platform != "darwin" or os.getenv("HOLON_APP_NATIVE") == "0":
@@ -293,6 +307,7 @@ def main():
         finally:
             for name in ("release", "pre", "candidate"):
                 shutil.rmtree(folder / name, ignore_errors=True)
+        refresh_stackchan(ROOT, build)
         print("Updated Holon and PRE. Existing settings and data mounts retained.")
         try:
             refresh_mac_app(ROOT, folder)

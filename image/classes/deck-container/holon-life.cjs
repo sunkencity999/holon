@@ -57,6 +57,7 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,beat=heartbeat.
     ensure(typeof session==='string'&&/^[a-zA-Z0-9_.:-]{1,150}$/.test(session));
     const result=step({op,state:structuredClone(get(session)),message,env:{...env(session),...extra}});
     if(result.dirty)save(session,result.forget?null:result.state);
+    if(result.alert)require('./holon-buddy.cjs').cue('asking');
     return result;
   }
   function view(session,mode){
@@ -113,6 +114,16 @@ function create({dir=path.join(os.homedir(),'.pre'),now=Date.now,beat=heartbeat.
     for(const issue of b.report?.issues||[])findings.push({key:'health/'+digest(issue).slice(0,24),text:issue,
       weight:3,reason:'Latest Heartbeat issue. Verify before acting.'});
     apply(session,'tick',{dream,findings},{health:b.at?'Latest Heartbeat '+new Date(b.at).toISOString()+' · '+(b.report?.issues?.length||0)+' issues':'No recent health reading'});
+    if(s.prefs.ambient&&eligible()){
+      const robot=require('./holon-buddy.cjs').status();
+      if(robot.options?.sensors && !robot.quiet){
+        const values={};
+        for(const [key,metric,max] of [['light','illumination',65535],['proximity','proximity',2047],['moved','movement',1]]){
+          if(robot[key]>=0&&robot[key]<=max)values[metric]=robot[key];
+        }
+        if(Object.keys(values).length)apply(session,'sample',{source:'robot',values});
+      }
+    }
     if(s.prefs.body&&eligible()&&now()-(s.bodyAt||0)>=300000){
       try{
         const sample=require('./holon-wrench.cjs').sample(await request({op:'sample'}),now());

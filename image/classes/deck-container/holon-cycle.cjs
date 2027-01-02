@@ -7,7 +7,7 @@ function livingStep(input) {
       threshold:26,quiet:22,wake:8,interests:[]},series:[],events:[],orders:[],notes:[],inferred:[],seen:[],hooks:[],processed:[]};
   var e=input.env, m=input.message || {}, now=e.now, p=s.prefs, day=86400000, minute=60000;
   var dirty=false, alert=false, secret=false, claim=null;
-  var bounds={temperature:[-55,85,1.5,"°C"],humidity:[0,100,10,"%"],light:[0,200000,250,"lx"],
+  var bounds={illumination:[0,65535,1200,"raw"],proximity:[0,2047,300,"raw"],movement:[0,1,1,"change"],temperature:[-55,85,1.5,"°C"],humidity:[0,100,10,"%"],light:[0,200000,250,"lx"],
     pressure:[300,1150,6,"hPa"],presence:[0,1,1,"occupied"],battery:[0,100,15,"%"],
     cpu:[0,100,35,"%"],memory:[0,100,20,"%"],thermal:[0,6,2,"level"],online:[0,1,1,"connected"]};
   function check(ok){if(!ok)throw Error("Invalid or expired Living Deck request");}
@@ -361,7 +361,7 @@ function livingStep(input) {
   else if(input.op==="ingress"){check(on&&e.digest);ingress();}
   else if(on){
     if(input.op==="tick")tick();
-    if(input.op==="sample"&&((m.source==="device"&&p.ambient)||(m.source==="body"&&p.body))){
+    if(input.op==="sample"&&(((m.source==="device"||m.source==="robot")&&p.ambient)||(m.source==="body"&&p.body))){
       Object.keys(m.values).forEach(function(k){if(m.values[k]!=null)sample(m.source,k,m.values[k]);});
     }
     if(input.op==="notice"){
@@ -403,7 +403,7 @@ function livingView(s,e,mode){
     s.lastOrder,"Review the scope and expiry in Standing Orders.");
   var lines=s.series.map(function(line){
     var end=line.points[line.points.length-1];
-    var enabled=line.source==="device"?p.ambient:line.source==="body"?p.body:s.hooks.some(function(h){return h.id===line.id;});
+    var enabled=(line.source==="device"||line.source==="robot")?p.ambient:line.source==="body"?p.body:s.hooks.some(function(h){return h.id===line.id;});
     var stale=!on||!enabled||!end||now<end[0]||now-end[0]>6*60000;
     if(!stale)live.push({source:line.source,metric:line.metric,at:end[0],value:end[1],unit:line.unit});
     return {source:line.source,metric:line.metric,unit:line.unit,points:line.points,stale:stale,baseline:line.baseline,delta:line.delta};
@@ -414,8 +414,8 @@ function livingView(s,e,mode){
       reason:!on?"Resume Heartbeat and Living Deck.":!end||now-end[0]>=360000?"Waiting for fresh sensor data. Check the adapter and grant.":"Receiving observations."});
   });
   var room=caps.filter(function(c){return c.name==="Room sensors";})[0];
-  if(room&&s.hooks.length){
-    var external=live.filter(function(v){return v.source==="usb"||v.source==="home";});
+  if(room&&(s.hooks.length||live.some(function(v){return v.source==="robot";}))){
+    var external=live.filter(function(v){return v.source==="usb"||v.source==="home"||v.source==="robot";});
     room.configured=true;
     if(external.length){room.available=true;room.last=Math.max.apply(null,external.map(function(v){return v.at;}));room.reason="External sensor connected.";}
   }

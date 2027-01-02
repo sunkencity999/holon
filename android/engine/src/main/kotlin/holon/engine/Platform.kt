@@ -10,6 +10,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 // stand-in does, and most of it is simply absent.
 
 interface Platform {
+    fun robot():BodyLink?=null
     /** Where conversations, memory and settings are kept. */
     val dataDir: File
 
@@ -113,12 +114,14 @@ interface Listener {
 
 /** A page as a browser shows it, after its scripts have run. */
 interface Renderer {
+    /** Only a separate, unsigned browser profile can service a wake question. */
+    fun supportsVoice(): Boolean = false
     /** Returns the final address, the title and the readable text. Throws [Refused]. */
     fun render(url: String, allow: (String) -> Boolean, abort: Abort, timeoutMs: Long = 25_000, read: PageRead = PageRead()): Rendered
 }
 
 /** A read-only view of a page. Only the search parser needs the raw document. */
-data class PageRead(val selector: String = "", val full: Boolean = false, val keepHtml: Boolean = false)
+data class PageRead(val selector: String = "", val full: Boolean = false, val keepHtml: Boolean = false, val voice: Boolean = false)
 
 class Rendered(val url: String, val title: String, val text: String, val html: String = "")
 

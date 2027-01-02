@@ -213,3 +213,20 @@ test('a sensor changes an order only on the approved channel and an expired gran
   for(let i=0;i<16;i++){d.service.ingress(usb,{value:28});await d.poll();}
   assert.equal(d.read().orders[0].log.filter(x=>x.status==='review').length,1);
 });
+
+test('StackChan can supply the only room sensor and stale observations expire',()=>{
+  const step=load('cycle');
+  const env={now:1700000000000,enabled:true,idle:true,date:'2027-02-01',hour:10,
+    caps:[{name:'Room sensors',available:false}]};
+  const sample={source:'robot',values:{illumination:432,proximity:6,movement:0}};
+  let state=step({op:'sample',message:sample,env}).state;
+  assert.equal(state.series.length,0);
+  const prefs={...state.prefs,ambient:true,share:true};
+  state=step({op:'control',message:{op:'save',rev:0,prefs},state,env}).state;
+  state=step({op:'sample',message:sample,state,env}).state;
+  const view=step.view(state,env,'inspect');
+  assert(view.capabilities.find(x=>x.name==='Room sensors').available);
+  assert.equal(view.readings.filter(x=>x.source==='robot').length,3);
+  env.now+=420000;
+  assert.equal(step.view(state,env,'inspect').readings.length,0);
+});

@@ -1,0 +1,9 @@
+{
+  "version": "1.20.0",
+  "board": "CoreS3",
+  "protocol": 2,
+  "sha256": {
+    "firmware.zip": "81d01ea299169ad9df48be8be107b69d53e0c499acaaef2a1d6ade6301d6fd0d",
+    "bridge.pyz": "fc3391395a5f3873fa504d73fb043e76b1d823e5264aa4da54f8a0c86020efac"
+  }
+}

@@ -37,7 +37,7 @@ tasks.processResources {
     from(deckPage.file("../holon-curiosity.json")) { into("holon/page") }
     from(rootProject.layout.projectDirectory.file("../app/companion/pilot-dom.js")) { into("holon/page") }
     from(deckPage) {
-        include("index.html", "palettes.css", "living.css", "studio.css", "living.js", "continuity.js", "studio.js", "life.js", "native.js", "evolution.js", "skills.js", "social.js", "front.js", "pilot.js", "web.js", "web.css", "instruments.js", "media.css", "media.js", "themes/*.css", "themes/*.js", "icons/holon-32.png", "icons/holon-256.png")
+        include("index.html", "palettes.css", "living.css", "buddy.css","studio.css", "living.js", "continuity.js", "buddy.js","studio.js", "life.js", "native.js", "evolution.js", "skills.js", "social.js", "front.js", "pilot.js", "web.js", "web.css", "instruments.js", "media.css", "media.js", "themes/*.css", "themes/*.js", "icons/holon-32.png", "icons/holon-256.png")
         into("holon/page")
     }
     // A program cannot list a folder inside itself, so the looks are named in a file.
@@ -64,7 +64,7 @@ tasks.processResources {
     from(androidDir.dir("app/src/main/kotlin/org/holon/deck")) { include("*.kt"); into("holon/source/app"); rename(asText) }
     from(androidDir.dir("app/src/main")) { include("AndroidManifest.xml", "res/xml/*.xml", "res/values/*.xml"); into("holon/source/app"); rename(asText) }
     from(androidDir) { include("README.md"); into("holon/source/docs"); rename(asText) }
-    from(repoDir.dir("docs")) { include("ANDROID.md", "STUDIO.md", "LIVING-DECK.md"); into("holon/source/docs"); rename(asText) }
+    from(repoDir.dir("docs")) { include("ANDROID.md", "STUDIO.md", "LIVING-DECK.md", "STACKCHAN.md"); into("holon/source/docs"); rename(asText) }
     from(androidDir) {
         include("build-apk.sh", "install-apk.sh", "settings.gradle.kts", "build.gradle.kts", "engine/build.gradle.kts", "app/build.gradle.kts", "llama/build-llama.sh")
         into("holon/source/build"); rename(asText)

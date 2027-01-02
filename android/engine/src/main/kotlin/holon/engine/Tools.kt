@@ -176,7 +176,7 @@ class Web(private val platform: Platform, private val secrets: Secrets, private 
     class Hit(val title: String, val url: String, val snippet: String)
     class Found(val provider: String, val hits: List<Hit>, val error: String = "", val blocked: Boolean = false)
 
-    fun search(query: String, count: Int, abort: Abort): Found {
+    fun search(query: String, count: Int, abort: Abort, voice: Boolean = false): Found {
         val key = secrets.get(Config.KEY_SEARCH)
         if (!key.isNullOrBlank()) {
             val reply = try {
@@ -190,11 +190,11 @@ class Web(private val platform: Platform, private val secrets: Secrets, private 
             return Found("brave", hits.take(count))
         }
         val address = "https://html.duckduckgo.com/html/?q=" + enc(query)
-        val renderer = platform.renderer()
+        val renderer = platform.renderer()?.takeIf { !voice || it.supportsVoice() }
         val html: String
         var status = 200
         if (renderer != null) {
-            html = try { renderer.render(address, { refused(it) == null }, abort, read = PageRead(keepHtml = true)).html } catch (e: Refused) { return Found("duckduckgo", emptyList(), e.message ?: "the search page could not be loaded") }
+            html = try { renderer.render(address, { refused(it) == null }, abort, read = PageRead(keepHtml = true,voice = voice)).html } catch (e: Refused) { return Found("duckduckgo", emptyList(), e.message ?: "the search page could not be loaded") }
         } else {
             val page = try { get(address, abort) } catch (e: Refused) { return Found("duckduckgo", emptyList(), e.message ?: "the search page could not be loaded") }
             html = page.body; status = page.status

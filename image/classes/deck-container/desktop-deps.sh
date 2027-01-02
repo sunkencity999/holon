@@ -50,6 +50,8 @@ gi.require_foreign("cairo")' >/dev/null 2>&1 || m="indicator"
     m="${m:+$m }return"
   fi
   python3 -c 'import gi; gi.require_version("Atspi", "2.0"); from gi.repository import Atspi' >/dev/null 2>&1 || m="${m:+$m }atspi"
+  if ! command -v espeak-ng >/dev/null && ! command -v espeak >/dev/null; then m="${m:+$m }speech"; fi
+  if ! command -v uv >/dev/null && ! python3 -c 'import ensurepip' >/dev/null 2>&1; then m="${m:+$m }venv"; fi
   command -v notify-send >/dev/null 2>&1 || m="${m:+$m }notify"
   if ! command -v xdg-open >/dev/null || ! command -v xdg-mime >/dev/null; then m="${m:+$m }xdg"; fi
   if [[ -n "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" && "${XDG_SESSION_TYPE:-}" != wayland ]]; then
@@ -96,6 +98,8 @@ packages() {
   if [[ "$2" == *notify* ]]; then
     if [[ "$1" == apt ]]; then p="$p libnotify-bin"; else p="$p libnotify"; fi
   fi
+  if [[ "$2" == *speech* ]]; then p="$p espeak-ng"; fi
+  if [[ "$2" == *venv* && "$1" == apt ]]; then p="$p python3-venv"; fi
   if [[ "$2" == *xdg* ]]; then p="$p xdg-utils"; fi
   local tool
   for tool in xdotool scrot xclip; do

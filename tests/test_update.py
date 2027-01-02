@@ -41,6 +41,29 @@ if "--wait" in a and (d/"fail").exists():
 '''
 
 
+class StackChanUpgrade(unittest.TestCase):
+    def test_optional_bridge_refresh(self):
+        from deck.update import refresh_stackchan
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, HOLON_STACKCHAN="auto"):
+            root = Path(tmp)
+            (root / "install").mkdir()
+            (root / "install/body.sh").write_text('echo "$1" > invoked')
+            (root / "web").mkdir()
+            (root / "web/holon-buddy.cjs").touch()
+            for mode in ("off", "windows", "on"):
+                (root / ".env").write_text("HOLON_DESKTOP=" + mode)
+                refresh_stackchan(root, root)
+                marker = root / "invoked"
+                self.assertEqual(marker.exists(), mode != "off")
+                if marker.exists():
+                    self.assertEqual(marker.read_text().strip(), "--auto")
+                    marker.unlink()
+            with patch.dict(os.environ, HOLON_STACKCHAN="off"):
+                refresh_stackchan(root, root)
+                self.assertFalse(marker.exists())
+
+
 class Upgrade(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="holon upgrade ")

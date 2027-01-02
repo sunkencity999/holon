@@ -92,6 +92,7 @@ const mobile=process.env.HOLON_ENGINE;
         throw e;
       });
     };
+    await require('./stackchan.cjs')(p,go,text,mobile);
     const colors=new Set();
     const door=async theme=>{
       const href=await p.$eval('#door',a=>a.href);

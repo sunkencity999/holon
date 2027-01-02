@@ -6,9 +6,9 @@ import kotlin.math.roundToInt
 /** Same wire format and decision rules as holon-reflection.cjs. No model,
  * private fields or dispatch mechanism in the hourly job. */
 internal object Reflection {
-    private val topics = "system research document reminder schedule media message app recall".split(" ")
+    private val topics = "system research document reminder schedule media message app recall embodiment".split(" ")
     private val vocabulary = ("inspect health find read create edit verify search fetch browse download " +
-        "calendar schedule alarm see tap type scroll open memory media mail check wait").split(" ").toSet()
+        "calendar schedule alarm see tap type scroll open memory media mail check wait sense pose express tune").split(" ").toSet()
     private fun JsonObject.rows(key:String) = this[key].arr()?.map { requireNotNull(it.obj()) }.orEmpty()
 
     private fun revise(book:JsonObject, now:Long):JsonObject {

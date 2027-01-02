@@ -59,6 +59,7 @@ import kotlin.concurrent.thread
  */
 @TargetApi(24)
 class PageRenderer(private val app: Application) : Renderer {
+    override fun supportsVoice() = WebActivity.supported()
     private val one = Semaphore(1, true)
     @Volatile private var prepared = false
 
@@ -141,6 +142,10 @@ class PageRenderer(private val app: Application) : Renderer {
                 prepare()
                 val w = WebView(app)
                 view = w
+                if (read.voice) {
+                    if (!WebActivity.supported()) throw Refused("Isolated voice search unavailable")
+                    androidx.webkit.WebViewCompat.setProfile(w, "holon_wake_search")
+                }
                 w.settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
@@ -153,7 +158,7 @@ class PageRenderer(private val app: Application) : Renderer {
                     setSupportMultipleWindows(false)
                     javaScriptCanOpenWindowsAutomatically = false
                     // The deck reads as the person would in their own browser, not as an app with a page inside it.
-                    userAgentString = userAgentString.replace("; wv", "").replace(Regex(" Version/\\d+\\.\\d+"), "")
+                    if (!read.voice) userAgentString = userAgentString.replace("; wv", "").replace(Regex(" Version/\\d+\\.\\d+"), "")
                 }
                 CookieManager.getInstance().setAcceptThirdPartyCookies(w, false)
                 w.webViewClient = client

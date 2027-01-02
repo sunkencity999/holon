@@ -229,6 +229,70 @@ class EngineTest {
         assertEquals(VoiceGate.Result.Stop,VoiceGate(false).hear("Hey Holon, stop listening.",8600))
     }
 
+    @Test fun voiceSearchUsesOnlyThisQuestionAndPublicReadings() = deck("robot-voice") { engine,_,fake ->
+        engine.sessions.append(Sessions.FIRST,Msg("user","untouched"))
+        val body=object:BodyLink{
+            override fun status()=json("connected" to true,"ip" to "private-address","light" to 91819,
+                "battery" to 58,"settings" to json("character" to "sage"),"options" to json("voiceWeb" to "auto"))
+            override fun request(op:String,args:JsonObject):JsonObject=error("unexpected action")
+            override fun cue(state:String)=error("unexpected action")
+        }
+        val queries=mutableListOf<String>()
+        val session=VoiceConversation(engine,body){q,_->
+            queries.add(q)
+            Web.Found("test",listOf(Web.Hit("Evidence","https://example.org/source","A new spacecraft")))
+        }
+        fake.say(chat,Answer(Openai.words("58 percent")),Answer(Openai.words("A spacecraft")),
+            Answer(Openai.call("a","web_search","{\"query\":\"leaked\"}")),Answer(Openai.words("Result")),
+            Answer(Openai.call("b","camera","{}")))
+        assertEquals("58 percent",session.answer("How is your battery today?"))
+        val first=fake.posts(chat).first().json!!
+        assertTrue(first["tools"].arr().isNullOrEmpty())
+        assertTrue(first.compact().contains("batteryPercent"))
+        assertFalse(first.compact().contains("private-address") || first.compact().contains("91819"))
+        assertEquals("A spacecraft",session.answer("Latest space news"))
+        assertTrue(fake.posts(chat).last().json!!.compact().contains("example.org"))
+        assertEquals("Result",session.answer("Which team leads the project?"))
+        assertTrue(session.answer("Can you take a photo?").contains("Chat"))
+        assertEquals(listOf("Latest space news","Which team leads the project?"),queries)
+        assertEquals("untouched",engine.sessions.read(Sessions.FIRST).single().content)
+    }
+
+    @Test fun robotContextIsReadOnlyAndExcludesActionFrames() = deck("robot-context") { engine,_,fake ->
+        engine.sessions.append(Sessions.FIRST,Msg("user","Continue our mapping exercise"))
+        val other="web:archived"
+        engine.sessions.append(other,Msg("user","Where are the blueprints?"))
+        engine.sessions.append(other,Msg("tool","blueprints hidden receipt"))
+        engine.sessions.append(other,Msg("assistant","On the upper shelf"))
+        engine.memory.save("Blueprints","Storage","Green folder")
+        val body=object:BodyLink{
+            override fun status()=json("options" to json("voiceWeb" to "auto","voiceContext" to true))
+            override fun request(op:String,args:JsonObject):JsonObject=error("action")
+            override fun cue(state:String)=error("action")
+        }
+        fake.say(chat,Answer(Openai.words("Green folder")))
+        val session=VoiceConversation(engine,body){_,_->error("personal lookup went online")}
+        session.answer("Do you remember our blueprints today?")
+        val sent=fake.posts(chat).single().json!!
+        assertTrue(sent["tools"].arr().isNullOrEmpty())
+        val data=sent.compact()
+        for(text in listOf("mapping exercise","upper shelf","Green folder"))assertTrue(text in data,text)
+        assertFalse("hidden receipt" in data)
+        assertEquals(1,engine.sessions.read(Sessions.FIRST).size)
+        assertEquals(3,engine.sessions.read(other).size)
+        assertEquals(1,engine.memory.all().size)
+    }
+
+    @Test fun wakeWebIsPerRobotAndPrivateQuestionsStayLocal() {
+        for((ask,mode) in listOf("Search the web" to "off","News today" to "ask",
+            "Search for my calendar" to "auto","Look up a password" to "ask","What time is it today?" to "auto")){
+            assertEquals(SpokenWeb.Route.OFF,SpokenWeb.route(ask,mode))
+        }
+        assertEquals(SpokenWeb.Route.SEARCH,SpokenWeb.route("Look up weather","ask"))
+        assertNull(SpokenWeb.lookup("nothing",Abort()){_,_->Web.Found("test",emptyList())})
+        assertNull(SpokenWeb.lookup("nothing",Abort().apply{fire()}){_,_->error("aborted")})
+    }
+
     @Test fun voiceSessionKeepsItsOwnContextWithoutChatOrTools() = deck("voice-session") { engine,_,fake ->
         engine.sessions.append(Sessions.FIRST,Msg("user","private message"))
         engine.memory.save("old fact","private description","secret")

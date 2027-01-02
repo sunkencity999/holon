@@ -583,6 +583,21 @@ function reviewCamera(m) {
   }
   device.onchange = open;
   retry("The agent requested a photo. Open the camera to preview.");
+  if(m.still){
+    title.textContent="StackChan · review one photo";
+    primary.disabled=true;primary.textContent="Send photo";
+    note.textContent="Checking the photo…";
+    const preview=new Image();
+    preview.onload=()=>{
+      if(cameraReview!==review || preview.width>640 || preview.height>480)return finish();
+      frame.width=preview.width;frame.height=preview.height;
+      frame.getContext("2d").drawImage(preview,0,0);
+      frame.hidden=false;primary.disabled=false;note.textContent="Camera off · captured on StackChan";
+      primary.onclick=()=>finish(document.hidden?"":m.still);
+    };
+    preview.onerror=()=>finish();
+    preview.src="data:image/jpeg;base64,"+m.still;
+  }
   document.body.appendChild(dialog); dialog.showModal();
   timer = setTimeout(() => finish(), 88000);
 }

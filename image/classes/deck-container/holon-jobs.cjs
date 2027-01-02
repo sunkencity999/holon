@@ -67,7 +67,7 @@ function sharedPage(web, job) {
 // Only the following model request receives the reviewed photo.
 function camera(job, emit) {
   let pending, frame, used = false;
-  function request() {
+  function request(robot=false) {
     if (used || job.controller.signal.aborted) return 'Error: only one camera request per turn.';
     used = true;
     return new Promise(resolve => {
@@ -82,7 +82,11 @@ function camera(job, emit) {
         resolve(frame ? 'Reviewed photo attached to the next request.' : 'Error: no photo shared. Do not retry.');
       }
       pending = {id,finish};
-      emit({type:'holon_camera',id});
+      if(robot===true){
+        emit({type:'holon_note',text:'Tap the red camera indicator on StackChan within 10 seconds to preview one photo.'});
+        Promise.resolve().then(()=>require('./holon-buddy.cjs').command('camera',{},true,job.controller.signal))
+          .then(still=>{if(pending&&jpeg(still))emit({type:'holon_camera',id,still});else finish();},()=>finish());
+      }else emit({type:'holon_camera',id});
     });
   }
   return {
@@ -111,6 +115,7 @@ function attach(ws, session, api) {
     if (active !== job) return;
     active = null;
     running.delete(job.session);
+    if (!running.size) require('./holon-buddy.cjs').cue(state);
     job.controller.signal.turnControl?.close();
     job.camera?.close();
     delete job.controller.signal.holon.images;
@@ -141,6 +146,7 @@ function attach(ws, session, api) {
     dismiss();
     const job = active = {id, session:sid, mode, pending:new Map(), controller:new AbortController(), steers:[]};
     running.set(sid, job);
+    require('./holon-buddy.cjs').cue('thinking');
     // No clock ends a job. Long work is the point of a turn, and a deadline or
     // a missed heartbeat used to cut it off with the work done and no reply (a
     // shell command that held this process for 20 seconds was enough). A job
@@ -167,6 +173,10 @@ function attach(ws, session, api) {
     }
     const emit = event => {
       if (active !== job) return;
+      if(event.type==='tool_call' && !job.acting){
+        job.acting=true;
+        require('./holon-buddy.cjs').cue('acting');
+      }
       if(event.type==='tool_call'&&event.name==='mail')event={...event,args:{}};
       if(event.type==='tool_calls'&&Array.isArray(event.calls))event={...event,calls:event.calls.filter(c=>c.function?.name!=='mail'&&c.name!=='mail')};
       if (event.type === 'browser_screenshot') signal.holon.frame(event.id,event.screenshot);
@@ -196,6 +206,7 @@ function attach(ws, session, api) {
     else if (msg.web) send({type:'holon_note', text:'The open page could not be shared with this message.'});
     receipt(job, 'running');
     const confirm = (unused, tool, args) => new Promise(resolve => {
+      require('./holon-buddy.cjs').cue('asking');
       if (active !== job || signal.aborted || job.steers.length) return resolve(false);
       const step = crypto.randomUUID(), deadline = Date.now()+60000;
       const timer = setTimeout(() => answer(false), 60000);

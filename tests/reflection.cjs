@@ -120,3 +120,23 @@ test('parallel drafts in separate spaces keep their own lifetimes',async t=>{
   await new Promise(ok=>setImmediate(ok));
   assert.equal(issue('web:b','status',b).task.state,'done');
 });
+
+test('robot procedures accept only fixed steps and need verification before guidance',()=>{
+  let books=[],now=1000000;
+  function act(op,extra={}){
+    const r=reflection.handle(books,{op,session,...extra},now++,true);
+    if(r.books)books=r.books;
+    return r.summary;
+  }
+  const record=(n,ops,proof)=>act('observe',{kind:'embodiment',proof,route:'tools',ops,
+    count:ops.length,id:String(n).padStart(32,'0')});
+  act('reflectOn');
+  assert.throws(()=>record(1,['sense','body_speak'],'verified'));
+  assert.throws(()=>record(1,['pose','body_see'],'verified'));
+  record(2,['sense','tune','sense'],'observed');
+  assert.equal(reflection.guidance(act('reflectNow'),'embodiment'),'');
+  for(let i=3;i<10;i++)record(i,['sense','pose'],'verified');
+  assert.match(reflection.guidance(act('reflectNow'),'embodiment'),/sense → pose/);
+  record(10,['pose'],'failed');
+  assert.equal(reflection.guidance(act('reflection'),'embodiment'),'');
+});
