@@ -492,8 +492,15 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
     check("clipboard_write copies", /^Copied/.test(r), r);
     r = await step("clipboard_read", {}, { approve: true });
     check("clipboard_read is asked about first, and then reads what was copied", r === "copied by the deck", r);
-    r = await step("set_volume", { percent: 40 });
-    check("set_volume sets how loud the device is", /media volume is at \d+%/.test(r), r);
+    // Volume changes now require one approval. Check the verified hardware
+    // step, since an Android stream may not have an exact 40 percent level.
+    r = await step("set_volume", { percent: 40 }, { approve: true });
+    let volume;
+    try { volume = JSON.parse(r); } catch { volume = null; }
+    check("set_volume verifies the approved media volume against Android's scale",
+      volume?.action === "set_volume" && volume.state === "verified" && volume.stream === "media" &&
+      Number.isInteger(volume.max) && volume.max > 0 && volume.step === Math.round(.4 * volume.max) &&
+      volume.value === Math.round(100 * volume.step / volume.max) && volume.units === "percent", r);
     r = await step("notify", { title: "From the check", text: "a note from the device check" });
     // Android can enqueue the notification before it appears in dumpsys.
     // Poll the receipt, never send the notification a second time.

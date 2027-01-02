@@ -36,7 +36,10 @@ module.exports=async function checkMedia(browser,base,mobile) {
     return r.abort();
   });
   const count=selector=>page.$$eval(selector,nodes=>nodes.length);
-  const click=selector=>page.click(selector);
+  const click=async selector=>{
+    try { await page.click(selector); }
+    catch(error) { throw new Error('Media control '+selector+' at '+page.viewport().width+'px',{cause:error}); }
+  };
   const fits=()=>page.evaluate(()=>[log,document.documentElement,...document.querySelectorAll('.crt:not([hidden])')]
     .every(n=>n.scrollWidth<=n.clientWidth+1));
   try {
@@ -80,12 +83,23 @@ module.exports=async function checkMedia(browser,base,mobile) {
       assert.equal(await count('iframe'),1);
       assert.equal(requests.length,1);
       if(width===1160){
+        // Escape returns the player from the top layer to inline layout.
+        // Activating a cross-origin link via mouse coordinates during that
+        // transition can miss it or strand the mouse-up when the tab hides.
+        await page.waitForSelector('dialog.crt-screen[open]:not(.crt-wide) iframe',{visible:true});
         const player=page.frames().find(f=>f.url()===frame);
-        const opened=browser.waitForTarget(t=>t.url()===suggested,{timeout:4000});
-        await player.click('a');
-        const tab=await (await opened).page();
+        await player.waitForSelector('a',{visible:true});
+        const [target]=await Promise.all([
+          browser.waitForTarget(t=>t.url()===suggested,{timeout:10000}),
+          // The popup hides the deck and disposes this iframe. Let Chrome
+          // acknowledge the evaluation before it follows the link.
+          player.$eval('a',link=>{ requestAnimationFrame(()=>link.click()); })
+        ]);
+        const tab=await target.page();
         assert.equal(await tab.evaluate(()=>window.opener===null),true);
         await tab.close();
+        await page.bringToFront();
+        await page.waitForFunction(()=>!document.hidden);
         assert.equal(new URL(page.url()).origin,base);
       }
       // A foreground tab triggers Holon's normal unload-on-hide. A
