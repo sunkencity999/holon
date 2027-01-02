@@ -113,7 +113,9 @@ class StackChan(private val app:Application,private val platform:AndroidPlatform
     }
     private val sounds get()=flag("voice") && speech.installed
     private fun quiet()=flag("night") && Calendar.getInstance().get(Calendar.HOUR_OF_DAY) !in 7..21
-    private fun options()=json("voiceWeb" to pref("voiceWeb","auto"),"voiceContext" to flag("voiceContext"),"night" to flag("night"),"sensors" to flag("sensors"),"announce" to flag("announce"),"tint" to pref("tint").toIntOrNull())
+    private fun profile()=runCatching { BodySpeech.checked(requireNotNull(parseJson(pref("speech")).obj())) }.getOrDefault(BodySpeech.defaults)
+    private fun render(text:String)=speech.speak(text,profile(),last["settings"]["character"].str())
+    private fun options()=json("speech" to profile(),"speaker" to speech.speaker,"voiceWeb" to pref("voiceWeb","auto"),"voiceContext" to flag("voiceContext"),"night" to flag("night"),"sensors" to flag("sensors"),"announce" to flag("announce"),"tint" to pref("tint").toIntOrNull())
     override fun connected()=alive && last["connected"].bool()==true
     override fun status():JsonObject=last.with("inventory" to json(
         "selected" to selected,"attached" to devices().map{serial(it)},"known" to known,
@@ -134,6 +136,7 @@ class StackChan(private val app:Application,private val platform:AndroidPlatform
         val options=pkt["settings"].obj()!!.with("voice" to pkt["voice"],"ambient" to flag("ambient",true),
             "remote" to (ch>0),"channel" to if(ch==0)pref("channel","1").toInt() else ch,"id" to pkt["id"])
         validateBodySettings(options)
+        options["character"].str()?.let{if(pref("character")!=it)set("character",it)}
         val ip=pkt["ip"].str().orEmpty()
         if(ip.isNotEmpty() && flag("enrolled")&&pref("host")!=ip)set("host",ip)
         if(phase=="speaking"&&(pkt["plays"].int()?:0)!=plays)phase="ready"
@@ -182,7 +185,7 @@ class StackChan(private val app:Application,private val platform:AndroidPlatform
                         val reply=if(words.isNullOrBlank()) "I didn’t catch that. Please try again after the listening cue."
                             else try{turn.answer(words)}catch(_:Exception){"I couldn’t get an answer. Check Mind in Holon."}
                         require(!turn.abort.on && sounds && !quiet())
-                        speech.speak(reply)
+                        render(reply)
                     }
                 }else stopVoice(p)
             }
@@ -204,7 +207,7 @@ class StackChan(private val app:Application,private val platform:AndroidPlatform
                 chat?.abort?.fire()
                 chat=null
                 work?.cancel(true)
-                work=workers.submit<ByteArray>{speech.speak("That took too long. Please try again.")}
+                work=workers.submit<ByteArray>{render("That took too long. Please try again.")}
             }
             if(work?.isDone==true){
                 val pcm=runCatching{work!!.get()}.getOrNull();work=null
@@ -285,6 +288,10 @@ class StackChan(private val app:Application,private val platform:AndroidPlatform
             }
             "options" -> {
                 for((key,v) in a)when(key){
+                    "speech" -> {
+                        require(phase in listOf("ready","error"))
+                        set(key,BodySpeech.checked(requireNotNull(v.obj())).compact())
+                    }
                     "voiceContext" -> {
                         require(phase in listOf("ready","error"))
                         chat?.abort?.fire()
@@ -324,7 +331,7 @@ class StackChan(private val app:Application,private val platform:AndroidPlatform
             "speak","say" -> {
                 val text=if(op=="speak")"Hello. Holon is here." else a["text"].str()?.takeIf{it.length in 1..240&&flag("announce")}
                     ?:throw Refused("Enable announcements in Home → StackChan")
-                phase="thinking";began=clock();work=workers.submit<ByteArray>{speech.speak(text)}
+                phase="thinking";began=clock();work=workers.submit<ByteArray>{render(text)}
             }
             "rest" -> stopVoice(p)
             "camera" -> {

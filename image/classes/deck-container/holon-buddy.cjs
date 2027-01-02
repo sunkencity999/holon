@@ -12,7 +12,16 @@ const fields={
 };
 const panel={...fields,inverted:{type:"boolean"},voice:{type:'boolean'},ambient:{type:'boolean'},remote:{type:'boolean'},
   channel:{type:'integer',minimum:1,maximum:13},id:{type:'integer',minimum:1,maximum:255}};
+const speech={
+  engine:{enum:['system','natural','premium','remote']},
+  profile:{enum:['neutral','character','sage','sprout','sentinel']},
+  voice:{enum:['default','Samantha','Daniel','Karen','Moira']},
+  rate:{type:'integer',minimum:80,maximum:120},pitch:{type:'integer',minimum:90,maximum:110},
+  pause:{type:'integer',minimum:0,maximum:500},clear:{type:'boolean'},sync:{type:'boolean'},words:{type:'dictionary'}
+};
 function valid(value, def) {
+  if(def.type==='speech')return !!checked(value,speech,true);
+  if(def.type==='dictionary')return typeof value==='string'&&value.length<=400;
   if(def.enum)return def.enum.includes(value);
   if(def.type==='integer')return Number.isInteger(value)&&value>=def.minimum&&value<=def.maximum;
   return typeof value===def.type;
@@ -30,6 +39,7 @@ function status() {
 }
 function forModel(s=status()){
   const {ip,inventory,...safe}=s;
+  if(safe.options){const {speech,...options}=safe.options;safe.options=options;}
   return safe;
 }
 function send(m) {
@@ -63,10 +73,12 @@ function cue(state){
 function command(op,settings={},agent=false,signal) {
   const s=status();
   if(op==='status')return Promise.resolve(s);
+  if(op==='rest'&&!agent)voice?.abort();
   if(!agent && op==='manage')return Promise.resolve(manage(settings.action,settings));
   if(!agent && op==='options'){
-    checked(settings,{voiceContext:{type:'boolean'},voiceWeb:{enum:['off','ask','auto']},sensors:{type:'boolean'},announce:{type:'boolean'},night:{type:'boolean'},tint:{type:'integer',minimum:0,maximum:65535}});
+    checked(settings,{speech:{type:'speech'},voiceContext:{type:'boolean'},voiceWeb:{enum:['off','ask','auto']},sensors:{type:'boolean'},announce:{type:'boolean'},night:{type:'boolean'},tint:{type:'integer',minimum:0,maximum:65535}});
     if(!s.connected||!inventory)throw Error('No compatible robot.');
+    if(settings.speech&&(!s.options?.speech||!['ready','error'].includes(s.phase)))throw Error('Wait for a ready voice bridge.');
     if((settings.voiceWeb||'voiceContext' in settings)&&voice)throw Error('Wait for the spoken answer to finish.');
     send({type:'options',settings});
     return Promise.resolve({...dashboard(),message:'Preferences sent'});
@@ -117,6 +129,8 @@ function acceptReport(m){
     last.ip=/^[0-9.]{7,15}$/.test(s.ip)?s.ip:'';
     last.wifiChannel=number(s.wifiChannel,0);
     last.battery=number(s.battery);
+    if(s.options?.speech)try{last.options.speech=checked(s.options.speech,speech,true);}catch{}
+    if(['system','natural','premium','remote','fallback','idle'].includes(s.options?.speaker))last.options.speaker=s.options.speaker;
     if(last.options.sensors&&!last.quiet)for(const k of ['light','proximity','moved'])last[k]=number(s[k]);
   }
   seen=Date.now();

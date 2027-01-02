@@ -26,8 +26,8 @@ android {
         // apart from the system, and a keystore. (The model runner inside the app needs Android 9; the rest does not.)
         minSdk = 21
         targetSdk = 36
-        versionCode = 42
-        versionName = "1.20.1"
+        versionCode = 43
+        versionName = "1.21.0"
     }
     signingConfigs {
         if (keys.getProperty("storeFile") != null) {

@@ -39,6 +39,12 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.view.KeyEvent
 import holon.engine.Abort
+import holon.engine.BodySpeech
+import holon.engine.json
+import holon.engine.compact
+import holon.engine.parseJson
+import holon.engine.obj
+import holon.engine.bool
 import holon.engine.Refused
 import holon.engine.Tool
 import holon.engine.ToolContext
@@ -201,6 +207,17 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
 
     return listOf(
         // ── this device ──
+        object : Tool("display_status", "Read screen timeout in milliseconds, brightness setting and interactive state.", params(), "device") {
+            override val harmless get() = true
+            override fun run(args: JsonObject, ctx: ToolContext) = guard {
+                fun setting(key: String) = android.provider.Settings.System.getInt(app.contentResolver, key, -1).takeIf { it>=0 }
+                val timeout=setting(android.provider.Settings.System.SCREEN_OFF_TIMEOUT)
+                val brightness=setting(android.provider.Settings.System.SCREEN_BRIGHTNESS)
+                json("action" to "display_status","state" to if(timeout!=null&&brightness!=null)"verified" else "partial",
+                    "timeoutMs" to timeout,"brightnessSetting" to brightness,
+                    "interactive" to (app.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive).compact()
+            }
+        },
         object : Tool("device_status", "The state of this device: battery, charging, network, free storage, sound volume, time zone and language.", params(), "device") {
             override val harmless get() = true
             override fun run(args: JsonObject, ctx: ToolContext) = guard {
@@ -212,7 +229,7 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
                     val max = audio.getStreamMaxVolume(stream)
                     return if (max > 0) "${(audio.getStreamVolume(stream) * 100.0 / max).roundToInt()}%" else "fixed"
                 }
-                buildString {
+                val report=buildString {
                     append("Device: ").append(platform.body()["class"].str() ?: "Android device").append(", Android ").append(Build.VERSION.RELEASE).append('\n')
                     append("Battery: ").append(if (level in 0..100) "$level%" else "unknown").append(if (charging(battery)) ", charging" else ", not charging")
                     if (power.isPowerSaveMode) append(", battery saver on")
@@ -225,6 +242,7 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
                     append("Time zone: ").append(TimeZone.getDefault().id).append('\n')
                     append("Language: ").append(Locale.getDefault().toLanguageTag())
                 }
+                json("action" to "device_status","state" to if(level in 0..100)"verified" else "partial","value" to report).compact()
             }
         },
         object : Tool("clipboard_read", "Read the text that was last copied on this device.", params(), "device") {
@@ -274,14 +292,25 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
         },
         object : Tool("set_volume", "Set how loud this device is, as a percentage.",
             params(listOf("percent"), "percent" to whole("0 to 100"), "of" to oneOf("Which sound; media when left out", "media", "ring", "alarm")), "device") {
+            override fun risk(args: JsonObject) = "Set ${args["of"].str()?.takeIf { it in listOf("ring","alarm") }?:"media"} volume to ${args["percent"].int()}% once?"
             override fun run(args: JsonObject, ctx: ToolContext) = guard {
                 val percent = args["percent"].int()?.takeIf { it in 0..100 } ?: throw Refused("percent is a whole number from 0 to 100")
                 val of = args["of"].str() ?: "media"
                 val stream = when (of) { "media" -> AudioManager.STREAM_MUSIC; "ring" -> AudioManager.STREAM_RING; "alarm" -> AudioManager.STREAM_ALARM; else -> throw Refused("of is media, ring or alarm") }
                 if (audio.isVolumeFixed) throw Refused("this device's volume cannot be changed by an app")
                 val max = audio.getStreamMaxVolume(stream)
-                audio.setStreamVolume(stream, (percent / 100.0 * max).roundToInt().coerceIn(0, max), 0)
-                "The $of volume is at ${(audio.getStreamVolume(stream) * 100.0 / max).roundToInt()}%."
+                if(max<=0)throw Refused("volume scale unavailable")
+                val previous=audio.getStreamVolume(stream)
+                val target=(percent / 100.0 * max).roundToInt().coerceIn(0,max)
+                ctx.check()
+                try {
+                    if(previous!=target)audio.setStreamVolume(stream,target,0)
+                    val observed=audio.getStreamVolume(stream)
+                    if(observed!=target)"Error: uncertain volume change. Android reported $observed of $max. Do not retry."
+                    else json("action" to "set_volume","state" to "verified","stream" to of,
+                        "previous" to (previous*100.0/max).roundToInt(),"value" to (observed*100.0/max).roundToInt(),
+                        "step" to observed,"max" to max,"units" to "percent").compact()
+                } catch(_:Exception) { "Error: uncertain volume change. Read the current level before trying again." }
             }
         },
         object : Tool("media_key", "Control whatever is playing on this device (music, a podcast, a video).",
@@ -368,7 +397,7 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
                 val set = Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, hour).putExtra(AlarmClock.EXTRA_MINUTES, minute).putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                 args["label"].str()?.trim()?.takeIf { it.isNotEmpty() }?.let { set.putExtra(AlarmClock.EXTRA_MESSAGE, it.take(80)) }
                 hand(ctx, set, "set an alarm")
-                "The clock app was asked to set an alarm for %02d:%02d. It shows there.".format(hour, minute)
+                "The clock app was asked to set an alarm for %02d:%02d. Saving is not verified. Do not submit it again.".format(hour, minute)
             }
         },
         object : Tool("set_timer", "Start a countdown timer in this device's clock app.",
@@ -380,7 +409,7 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
                 args["label"].str()?.trim()?.takeIf { it.isNotEmpty() }?.let { set.putExtra(AlarmClock.EXTRA_MESSAGE, it.take(80)) }
                 hand(ctx, set, "start a timer")
                 val said = if (seconds >= 120 && seconds % 60 == 0) "${seconds / 60} minutes" else "$seconds seconds"
-                "The clock app was asked to start a timer for $said."
+                "The clock app was asked to start a timer for $said. Start not verified. Do not submit it again."
             }
         },
 
@@ -722,7 +751,19 @@ internal class Voice(private val app: Application) {
             override fun onError(utteranceId: String?) { if (utteranceId == id) { failed = true; done.countDown() } }
             override fun onStop(utteranceId: String?, interrupted: Boolean) { if (utteranceId == id) done.countDown() }
         })
-        val said = text.take(TextToSpeech.getMaxSpeechInputLength() - 100)
+        val prefs=app.getSharedPreferences("embodiment-v2",Context.MODE_PRIVATE)
+        val body=prefs.getString("active","")
+        val profile=parseJson(prefs.getString("$body.speech","").orEmpty()).obj()
+        val limit=TextToSpeech.getMaxSpeechInputLength()-100
+        val said=if(profile!=null && profile["sync"].bool()==true){
+            val character=prefs.getString("$body.character","sage")
+            val phrase=BodySpeech.prepare(text,profile,character,limit)
+            localVoice(tts,profile["engine"].str())
+            if(tts.voice?.isNetworkConnectionRequired!=false)throw Refused("install an offline voice")
+            tts.setSpeechRate(phrase.rate/100f)
+            tts.setPitch(phrase.pitch/100f)
+            phrase.text
+        } else text.take(limit)
         if (abort.on) return "Stopped."
         if (tts.speak(said, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) throw Refused("the device's voice would not speak")
         val unhook = abort.hook { tts.stop(); done.countDown() }
@@ -731,6 +772,7 @@ internal class Voice(private val app: Application) {
         if (abort.on) return "Stopped."
         if (failed) throw Refused("the device's voice could not say that")
         if (!finished) tts.stop()
+        if(profile?.get("sync").bool()==true)release()
         return "Said aloud" + (if (said.length < text.length) " (the first ${said.length} characters)." else ".")
     }
 }

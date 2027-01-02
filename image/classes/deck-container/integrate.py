@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 
 # Holon's own files, placed beside PRE's server.js. The presence helpers are
 # one per system; each machine runs the one that is its own.
-ADDED = ("holon-recall.cjs", "holon-spoken.cjs", "holon-buddy.cjs", "holon-life.cjs", "holon-inbox.cjs", "holon-cycle.cjs", "holon-host.cjs", "holon-native.cjs", "holon-mail.jxa", "holon-mail.ps1", "holon-thunderbird.cjs",
+ADDED = ("holon-actions.cjs", "holon-recall.cjs", "holon-spoken.cjs", "holon-buddy.cjs", "holon-life.cjs", "holon-inbox.cjs", "holon-cycle.cjs", "holon-host.cjs", "holon-native.cjs", "holon-mail.jxa", "holon-mail.ps1", "holon-thunderbird.cjs",
          "holon-wrench.cjs", "wrench-trend.py", "holon-living.cjs", "holon-drive.cjs", "holon-jobs.cjs", "holon-studio.cjs", "holon-heartbeat.cjs", "holon-reflection.cjs", "holon-checkpoints.cjs", "holon-senses.cjs", "holon-self.cjs", "holon-gate.cjs", "holon-presence.cjs",
          "holon-presence.ps1", "holon-presence.jxa", "holon-presence.py",
          "holon-body.cjs", "holon-mind.cjs", "holon-cognition.cjs", "holon-smart.cjs", "holon-models.json", "holon-public.cjs", "holon-curiosity.cjs", "holon-curiosity.json")
@@ -38,7 +38,7 @@ PRE = {
     "web": ["src/tools/web.js", "src/tools/web-reader.js", "src/tools/google.js"],
     "model": ["src/ollama.js", "src/inference.js", "src/router.js", "src/context-window.js"],
     "memory": ["src/recollection.js", "src/knowledge-graph.js", "src/chronos.js", "src/sessions.js", "src/memory.js", "src/experience.js", "src/custom-tools.js", "src/skills.js"],
-    "bridge": ["src/desktop.js", "src/host-bridge.js", "src/host-bridge-agent.js",
+    "bridge": ["src/native-actions.js","src/native-routing.js","src/volume.ps1","src/desktop.js", "src/host-bridge.js", "src/host-bridge-agent.js",
                "src/tools/desktop-local.js", "src/tools/computer.js", "src/tools/computer-spec.js",
                "src/tools/computer-linux.js", "src/tools/computer-win32.js", "src/tools/ui-automation.js"],
 }
@@ -207,13 +207,13 @@ const deck = require('../holon-self.cjs');"""),
         ("const classification = router.classify(userMessage || '', { hasHistory, lastTier, hasImages });",
          """let classification = router.classify(userMessage || '', { hasHistory, lastTier, hasImages });
   if (classification.tier === 'fast' && !classification.override && (deck.selfRequest(userMessage) ||
-      signal?.holon?.watch || signal?.holon?.route || signal?.holon?.advice || signal?.holon?.present || (signal?.holon?.images && /https:\\/\\//i.test(userMessage)) ||
+      (signal?.holon?.actions && (require('./native-routing').target(userMessage)||require('./native-routing').dedicated(userMessage))) || signal?.holon?.watch || signal?.holon?.route || signal?.holon?.advice || signal?.holon?.present || (signal?.holon?.images && /https:\\/\\//i.test(userMessage)) ||
       (signal?.holon?.pilot && deck.pilotRequest(userMessage)))) {
     classification = {...classification, tier:'standard', reason:'Holon request needs tools'};
   }"""),
         ("content: fastSystemPrompt }", "content: fastSystemPrompt + '\\n' + await senses.status(desktop, false) }"),
         ("tiers.resolveKeywords(sessionId, userMessage);", """tiers.resolveKeywords(sessionId, userMessage);
-    if (senses.screenRequest(userMessage)) activeDomains.add('desktop');
+    if (senses.screenRequest(userMessage)||signal?.holon?.actions&&require('./native-routing').target(userMessage)) activeDomains.add('desktop');
     if (signal?.holon?.drive && deck.driveRequest(userMessage)) activeDomains.add('cloud');"""),
         # Route screen and camera requests like images. Explicit tier pins win.
         ("const hasImages = !!(lastUserMsg", r"""const hasImages = !!signal?.holon?.watch || !!signal?.holon?.page?.picture ||
@@ -244,9 +244,9 @@ const deck = require('../holon-self.cjs');"""),
     if (inspected) messages.push(inspected);
     const sharedPage = signal?.holon?.page?.frame();
     if (sharedPage) messages.push(sharedPage);
-    const stalled = !!signal?.holon?.finishOnly;
+    const stalled = !!signal?.holon?.finishOnly || !!deviceRouter?.stopped;
     const lastAllowedTurn = stalled || (!!deviceCheck && turn > 0) || turn === turnLimit - 1;
-    if (stalled) messages.push({role:'system',content:'Repeated attempts stopped. Give an answer with verified results and any remaining blocker. No more actions.'});
+    if (stalled && !deviceCheck) messages.push({role:'system',content:deviceRouter?.stopped ? 'Actions stopped after a refusal or an uncertain result. Report what remains. No more tools.' : 'Repeated attempts stopped. Give an answer with verified results and any remaining blocker. No more actions.'});
     if (turn > 0 && !lastAllowedTurn && turnLimit - turn <= 6) {
       messages.push({role:'system', content:'Up to ' + (turnLimit - turn - 1) +
         ' tool rounds left. Check the requested outcome. Finish early when verified. Avoid repeating failed actions or uncertain submissions.'});
@@ -281,7 +281,7 @@ const deck = require('../holon-self.cjs');"""),
       return JSON.stringify(report);
     }
     case 'propose_order': return opts?.signal?.holon?.life?.propose(args) ?? 'Error: use Holon Chat';
-    case 'deck_inspect': return deck.inspect(args, desktop, opts?.signal?.holon?.mode, opts?.signal?.holon?.nativeStatus?.(), opts?.signal?.holon?.life?.inspect());
+    case 'deck_inspect': return deck.inspect(args, desktop, opts?.signal?.holon?.mode, opts?.signal?.holon?.nativeStatus?.(), opts?.signal?.holon?.life?.inspect(),opts?.deviceRouter?.summary());
     case 'present_media': return opts?.signal?.holon?.present?.(args.urls) ?? 'Error: use direct Markdown links in your reply.';
     case 'window_view': return opts?.signal?.holon?.watch?.recall() ?? 'Error: no shared window.';
     case 'point_window': return opts?.signal?.holon?.watch?.point(args) ?? 'Error: no shared window.';
@@ -306,7 +306,7 @@ const deck = require('../holon-self.cjs');"""),
           });
           try { output = await Promise.race([toolPromise, abortPromise]); }
           finally { signal.removeEventListener('abort', cancel); }"""),
-        ("const needsConfirm = CONFIRM_TOOLS.has(toolName)", "const needsConfirm = signal?.holon?.mode === 'step' || CONFIRM_TOOLS.has(toolName)"),
+        ("const needsConfirm = CONFIRM_TOOLS.has(toolName)", "const needsConfirm = (signal?.holon?.mode === 'step' && !(toolName==='native_action' && require('./native-actions').writes.has(toolArgs?.action))) || CONFIRM_TOOLS.has(toolName)"),
         ("async function executeTool(name, args, cwd, opts) {", """async function executeTool(name, args, cwd, opts) {
   if (opts?.signal?.aborted || opts?.signal?.holon?.mode === 'guide') throw Error('Revoked');"""),
         ("      // Run pre_tool hooks (can block)", """      if (signal?.aborted || signal?.holon?.mode === 'guide') return null;

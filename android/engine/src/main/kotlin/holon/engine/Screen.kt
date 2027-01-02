@@ -152,7 +152,7 @@ class Outline(val screen: UiScreen, val items: List<Item>, val more: Int) {
         fun unique(test: (Item) -> Boolean): Item? {
             val candidates = pool.filter(test)
             val best = candidates.filter { it.n > 0 }.ifEmpty { candidates }
-            if (best.size > 1) throw Refused("Several targets match. Inspect again and choose a unique number.")
+            if (best.size > 1) throw Refused("Several targets match. Inspect again and choose a unique number. No action ran. Candidates in the last view: ${best.filter { it.n>0 }.take(6).joinToString { "#${it.n} ${it.role}" }}")
             return best.singleOrNull()
         }
         return unique { it.label.lowercase() == w }
@@ -544,7 +544,7 @@ fun screenTool(hands: Hands): Tool {
             if (on.isEmpty()) return null
             val outline = mine.last ?: throw Refused("look first (action see): a thing is named by what the last look showed")
             Regex("^[\\[#(]?\\s*(\\d+)\\s*[\\])]?$").matchEntire(on)?.let { m ->
-                return outline.byNumber(m.groupValues[1].toInt())
+                return m.groupValues[1].toIntOrNull()?.let { outline.byNumber(it) }
                     ?: throw Refused("nothing on the screen has the number ${m.groupValues[1]} now. Look again (action see)")
             }
             return outline.byName(on) ?: throw Refused("nothing on the screen is called \"$on\". Look again (action see), or scroll to bring it up")

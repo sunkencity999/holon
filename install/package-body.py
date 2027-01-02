@@ -10,7 +10,7 @@ def package(buddy, build, out):
     from pre_buddy.provision import verified, PARTS
 
     out.mkdir(parents=True, exist_ok=True)
-    names = "buddy voice_adapters holon discovery wireless provision".split()
+    names = "buddy voice_adapters voice_profile holon discovery wireless provision".split()
     bridge = out / "bridge.pyz"
 
     def add(archive, name, contents):

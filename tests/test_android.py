@@ -511,7 +511,7 @@ class PuttingItOnAPhone(unittest.TestCase):
         dist.mkdir(parents=True)
         script = home / "install-apk.sh"
         shutil.copy(self.SCRIPT, script)
-        for version in ("1.18.0", "1.18.0-lite", "1.9.1", "1.20.1-debug"):
+        for version in ("1.18.0", "1.18.0-lite", "1.9.1", "1.21.0-debug"):
             (dist / ("holon-deck-" + version + ".apk")).touch()
         r = self.run_it(devices="R5X\\tdevice\\n", script=str(script))
         self.assertEqual(r.returncode, 0, r.stderr)

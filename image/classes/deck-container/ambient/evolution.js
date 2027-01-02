@@ -9,7 +9,7 @@ function evolution(ui){
     app:"Navigate an app",recall:"Recall previous work"};
   const cue={
     embodiment:/\b(stack[ -]?chan|pre buddy|your robot|body_\w+)\b/i,
-    system:/\b(heartbeat|system health|your (?:own |)(?:harness|tools|eyes|ears|capabilities)|yourself|deck status)\b/i,
+    system:/\b(heartbeat|system health|volume|device status|display sleep|screen timeout|disk space|service status|your (?:own |)(?:harness|tools|eyes|ears|capabilities)|yourself|deck status)\b/i,
     reminder:/\b(remind|reminder|alarm|timer)s?\b/i, schedule:/\b(calendar|schedule|meeting|appointment)s?\b/i,
     message:/\b(inbox|e-?mail|messages?)\b/i, media:/\b(video|youtube|media|picture|image|photo)s?\b/i,
     recall:/\b(recall|remember|memory|memories)\b/i, document:/\b(files?|documents?|reports?|download|pdf|spreadsheet|codebase)\b/i,
@@ -17,18 +17,22 @@ function evolution(ui){
     app:/\b(app|screen|phone|desktop|tap|window)\b/i
   };
   const intent=text=>Object.keys(cue).find(k=>cue[k].test(text));
-  const actions={body_status:"sense",body_sense:"sense",body_look:"pose",body_gesture:"pose",
+  const actions={display_status:"inspect",device_status:"inspect",set_volume:"tune",body_status:"sense",body_sense:"sense",body_look:"pose",body_gesture:"pose",
     body_expression:"express",body_settings:"tune",deck_inspect:"inspect",deck_status:"inspect",deck_health:"health",deck:"inspect",
     web_search:"search",web_fetch:"fetch",web_pilot:"browse",browser:"browse",file_list:"find",
     list_dir:"find",glob:"find",grep:"find",list_files:"find",file_search:"find",search_files:"find",file_read:"read",read_file:"read",
     file_write:"create",write_file:"create",file_edit:"edit",calendar_events:"calendar",
     calendar_create:"schedule",calendar_add:"schedule",set_alarm:"alarm",set_timer:"alarm",
     memory_search:"memory",present_media:"media",google_mail:"mail",apple_mail:"mail",gdrive:"find"};
-  const families={embodiment:/sense|pose|express|tune/,system:/inspect|health/,research:/search|fetch|browse/,document:/find|read|edit|create|download/,
+  const families={embodiment:/sense|pose|express|tune/,system:/inspect|health|tune/,research:/search|fetch|browse/,document:/find|read|edit|create|download/,
     reminder:/alarm|schedule/,schedule:/schedule|calendar/,message:/mail/,media:/media/,recall:/memory/,app:/see|tap|scroll|open/};
   const own=(obj,k)=>Object.prototype.hasOwnProperty.call(obj,k);
   function operation(name,args){
     const a=args&&args.action;
+    if(name==="native_action"){
+      if(["set_volume","set_display_sleep"].includes(a))return "tune";
+      return ["device_status","disk_space","get_volume","get_display_sleep","service_status"].includes(a)?"inspect":"";
+    }
     if(name==="buddy_control")return !args||!Object.keys(args).length?"sense":args.gesture?"pose":"tune";
     if(name==="screen"||name==="computer")
       return ["see","tap","type","scroll","open","wait","read"].includes(a)?a:a==="click"?"tap":"";
@@ -39,7 +43,7 @@ function evolution(ui){
   const steps={sense:"Check the connected body, user permissions and live readings.",
     pose:"Check clearance and manual control before a requested movement. Stop on refusal.",
     express:"Respect quiet hours and the current activity before signaling.",
-    tune:"Change only the requested setting and confirm the robot readback.",
+    tune:"Change only the requested setting and confirm the device readback.",
     inspect:"Inspect current capabilities before relying on memory.",health:"Check live system health.",
     find:"Locate candidates and compare names, dates and revisions.",read:"Read the selected source.",
     create:"Create only the requested item. Keep the original intact.",edit:"Preview the exact change before editing.",
@@ -97,8 +101,8 @@ function evolution(ui){
     // proof to unrelated actions or to the contents of a model answer.
     const documentProof=a.file&&ops.every(o=>["find","search","browse","download","read","fetch"].includes(o)) ||
       a.readback&&a.writes===1&&ops.every(o=>["find","create","read"].includes(o));
-    const verified=ops.length<=16 && (kind==="document"&&documentProof ||
-      kind==="system"&&a.measured&&ops.every(o=>o==="inspect"||o==="health")&&!a.setting);
+    const verified=ops.length<=16 && (kind==="system"&&a.nativeProof===a.count&&a.count>0 || kind==="document"&&documentProof ||
+      kind==="system"&&!a.hasNative&&a.measured&&ops.every(o=>o==="inspect"||o==="health")&&!a.setting);
     const proof=aborted||a.blocked||a.calls.size?"failed":verified?"verified":"observed";
     observe({kind,route:a.route,ops:ops.slice(0,16),id:a.id,count:a.count,proof});
   }
@@ -115,6 +119,11 @@ function evolution(ui){
       const op=operation(m.name,m.args);
       if(!op||!m.id||a.calls.has(m.id)||a.closed.has(m.id)||++a.count>60){a.unknown=true;return;}
       const args=m.args||{},call={op};
+      if(["native_action","set_volume","display_status","device_status"].includes(m.name)){
+        call.native=m.name==="native_action"?args.action:m.name;
+        a.hasNative=true;
+        if(!a.kind)a.kind="system";
+      }
       if(m.name==="deck"&&args.action!=="status"&&args.action!=="inspect")a.setting=true;
       // Only a single short write followed by a separate complete read can
       // qualify. Drop both values when the turn ends, including on disconnect.
@@ -135,6 +144,14 @@ function evolution(ui){
       const call=a.calls.get(m.id),op=call&&call.op;
       a.calls.delete(m.id);a.closed.add(m.id);
       if(!op||m.failed||m.status!=="done"||/^\s*(error|denied|blocked|cancelled|refused)\b/i.test(m.output||""))a.blocked=true;
+      else if(call.native){
+        try{
+          const receipt=JSON.parse(m.output);
+          if(receipt.state==="verified"&&receipt.action===call.native){
+            a.nativeProof=(a.nativeProof||0)+1;
+          }
+        }catch(ignored){}
+      }
       else if(call.file)a.written=call.file;
       else if(call.expected!==undefined){
         if(call.expected===m.output)a.readback=true;
@@ -182,7 +199,7 @@ function evolution(ui){
         if(!await sync(op,fields))throw Error("Refresh Reflection to check the result.");
         if(here(token))show("Reflection");
       };
-      page.append(noteLine("Automatic checks cover a health reading, a file receipt or an exact short file read-back. Other outcomes need confirmation. A check verifies the operation only. Review the result for accuracy."));
+      page.append(noteLine("Automatic checks cover a verified native read or change, a health reading, a file receipt or an exact short file read-back. Other outcomes need confirmation. A check verifies the operation only. Review the result for accuracy."));
       if(!b.enabled)page.append(row(primary("Open Heartbeat",()=>show("Heartbeat"))));
       else page.append(row(primary(b.learning?"Pause reflection":"Enable reflection",act(b.learning?"reflectOff":"reflectOn")),
         b.learning&&btn("Reflect now",act("reflectNow"))));

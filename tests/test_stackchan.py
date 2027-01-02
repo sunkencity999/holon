@@ -26,6 +26,7 @@ class StackChan(unittest.TestCase):
                 unknown={"future": True},
                 robot="123456abcdef",
                 voice=True,
+                speech={"engine":"natural","profile":"sentinel","rate":95,"future":True},
                 ambient=False,
                 remote=True,
                 id=5,

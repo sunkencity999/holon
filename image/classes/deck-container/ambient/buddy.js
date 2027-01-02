@@ -72,6 +72,78 @@ function stackChan(ui,token){
   bottom.append(btn("Reload from robot",()=>send("status",null,true)));
   bottom.classList.add("buddy-actions");page.append(bottom);
   const {field,mobile}=ui;
+  // Save this separately from the hardware controls. The bridge echoes
+  // accepted settings. A poll must never reset a form during editing.
+  const speech=el("details","buddy-speech"),source=noteLine("");
+  speech.append(el("summary","","Speaking voice"),source);
+  tabs[1].append(speech);
+  const style=choice(speech,"Voice engine",[
+    ["system","System · offline"],["natural",mobile?"Natural · best installed offline":"Natural · local Piper"],
+    ["premium",mobile?"Premium · high quality offline":"Premium · high quality Piper"],
+    ["remote","Remote · enrolled HTTPS server"]],"system");
+  const warning=noteLine("Remote shares spoken text, including private replies, with the server in voice.json. Only choose it for a server you trust.");
+  speech.append(warning);
+  const personality=choice(speech,"Cadence",[["neutral","Neutral"],["character","Follow character"],["sage","Sage · measured"],["sprout","Sprout · lively"],["sentinel","Sentinel · deliberate"]],"neutral");
+  const name=!mobile&&/Mac/.test(navigator.platform)&&choice(speech,"macOS system voice",["default","Samantha","Daniel","Karen","Moira"].map(v=>[v,v]),"default");
+  const controlsVoice={engine:style,profile:personality};
+  if(name)controlsVoice.voice=name;
+  for(const [k,t,min,max,unit] of [["rate","Speed",80,120,"%"],["pitch","Pitch",90,110,"%"],["pause","Sentence pause",0,500," ms"]]){
+    const wrap=el("label"),caption=el("span"),input=el("input");
+    input.type="range";input.min=min;input.max=max;input.step=k==="pause"?10:1;
+    input.setAttribute("aria-label",t);
+    input.oninput=()=>caption.textContent=t+" · "+input.value+unit;
+    controlsVoice[k]=input;wrap.append(caption,input);speech.append(wrap);
+  }
+  controlsVoice.clear=checked(speech,"Level speech for the small speaker",false);
+  controlsVoice.sync=checked(speech,"Match local deck speech to this cadence",false);
+  controlsVoice.words=field(speech,"Pronunciations · one per line","","3",400);
+  controlsVoice.words.placeholder="Holon=Hoh lon";
+  speech.append(noteLine("Up to 12 pronunciations. Unavailable voices fall back to local speech."+(mobile?"":" Local Piper requires the optional deck voice.")));
+  let speakerId,modified=false,expected=null,prior="";
+  function reflectVoice(){
+    warning.hidden=style.value!=="remote";
+    if(name)name.disabled=style.value!=="system";
+  }
+  speech.addEventListener("input",()=>{modified=true;reflectVoice();});
+  speech.addEventListener("change",()=>{modified=true;reflectVoice();});
+  action(speech,"Save voice",()=>{
+    const value={voice:"default"};
+    for(const [k,c] of Object.entries(controlsVoice))value[k]=c.type==="checkbox"?c.checked:c.type==="range"?Number(c.value):c.value;
+    if(value.words.split(/\r?\n/).length>12||value.words.split(/\r?\n/).some(l=>l.trim()&&!/^[^=]{1,32}=.{1,48}$/.test(l)))return notice("Use up to 12 lines of word=pronunciation.",true);
+    expected=value;modified=false;
+    return send("options",{speech:value});
+  },true);
+  action(speech,"Preview saved voice",()=>send("speak"));
+  action(speech,"Stop voice",()=>send("rest"));
+  function profile(s){
+    const options=s.options||{},p=options.speech;
+    speech.hidden=!p;
+    if(!p)return;
+    const id=(s.inventory||{}).selected||"";
+    if(id!==speakerId){speakerId=id;modified=false;expected=null;prior="";}
+    if(expected&&Object.keys(expected).every(k=>expected[k]===p[k])){
+      expected=null;notice("Voice confirmed by the bridge.");
+    }
+    source.textContent=expected?"Waiting for voice confirmation…":options.speaker==="fallback"?"Last reply used a local fallback. Check the selected voice.":"Last voice · "+(options.speaker||"idle");
+    if(!modified&&!expected&&JSON.stringify(p)!==prior){
+      prior=JSON.stringify(p);
+      for(const [k,c] of Object.entries(controlsVoice)){
+        if(c.type==="checkbox")c.checked=!!p[k];else c.value=p[k];
+        if(c.type==="range")c.oninput();
+      }
+      reflectVoice();
+    }
+    if(!mobile&&!expected){
+      try{
+        if(!p.sync)localStorage.removeItem("holon.voice.pace");
+        else{
+          const who=p.profile==="character"?(s.settings||{}).character:p.profile;
+          const [pace,pitch]=({sage:[93,98],sprout:[105,105],sentinel:[90,94]})[who]||[100,100];
+          localStorage.setItem("holon.voice.pace",JSON.stringify({rate:Math.round(p.rate*pace/100),pitch:Math.round(p.pitch*pitch/100),pause:p.pause,voice:p.voice}));
+        }
+      }catch(ignored){}
+    }
+  }
   const device=el("div","studio-card buddy-setup"),message=noteLine(""),units=row();
   const line=noteLine(""),live=el("div","studio-card buddy-live"),prefs={};
   const extra=el("details","studio-card buddy-network");
@@ -158,6 +230,7 @@ function stackChan(ui,token){
     message.textContent=inv.message||(inv.paused?"Released · choose a body to reconnect":connected?"Active · "+(inv.transport==="wifi"?"Encrypted Wi-Fi":"USB"):(inv.attached||[]).length?"Check the selected USB device. No firmware will be written.":s.inventory?"Waiting for a robot.":"Waiting for the local bridge. If setup was skipped, run holon body.");
     download.hidden=!mobile||inv.voiceModel!==false;download.disabled=!!inv.busy;
     device.hidden=!s.inventory&&connected;
+    profile(s);
     voiceContext.disabled=!isNew||waiting;voiceContext.checked=!!(s.options||{}).voiceContext;
     voiceWeb.disabled=!isNew||waiting;voiceWeb.value=(s.options||{}).voiceWeb||"auto";
     live.hidden=!isNew;extra.hidden=!s.inventory;
@@ -237,6 +310,7 @@ function stackChan(ui,token){
       if(op==="manage"&&settings.action==="select")host.value="";
       if(r.buddy.message)notice(r.buddy.message);else if(op!=="status" && op!=="manage"&&op!=="options")notice(op==="save"?"Settings confirmed by StackChan.":"Request received.");
     }catch(e){
+      if(settings&&settings.speech){expected=null;modified=true;}
       if(valid()&&ticket===generation){if(op==="status")paint({connected:false});notice(e.message,true);}
     }finally{if(ticket===generation){waiting=false;if(valid())toggle();}}
   }

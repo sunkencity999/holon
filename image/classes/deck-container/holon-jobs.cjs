@@ -159,6 +159,7 @@ function attach(ws, session, api) {
     const cognition=require('./holon-cognition.cjs');
     cognition.progress(signal.holon);
     signal.holon.steer=text=>{
+      signal.holon.actions?.steer();
       signal.holon.reset();
       signal.holon.task=require('./holon-mind.cjs').classify(text,mode);
       Object.assign(signal.holon,cognition.classify(text));
@@ -234,6 +235,7 @@ function attach(ws, session, api) {
         signal.holon.observe=()=>native.once(sid,signal);
         signal.holon.nativeStatus=()=>native.inspect(sid);
       } catch { /* incompatible local preferences cannot block ordinary chat */ }
+      try{signal.holon.actions=require('./holon-actions.cjs').bind(sid,signal,emit,msg.directFirst!==false);}catch{ /* plain PRE or an older helper */ }
       try{signal.holon.life=require('./holon-life.cjs').current().bind(sid);}catch{}
       signal.holon.pilot=({url,goal})=>{
         try{
@@ -271,6 +273,18 @@ function attach(ws, session, api) {
   }
   return msg => {
     if (msg.type === 'switch_session'||msg.type==='cancel') dismiss();
+    if (msg.type==='holon_studio' && msg.action==='machine') {
+      const sid=session();
+      if(!sid||sid!==msg.session||studioRequests.size>=6||!(/^[0-9a-f]{32}$/.test(msg.request)))return true;
+      const controller=new AbortController();
+      studioRequests.add(controller);
+      const timer=setTimeout(()=>controller.abort(),4500);
+      require('./holon-actions.cjs').status(sid,controller.signal)
+        .then(machine=>{if(!controller.signal.aborted&&session()===sid)send({type:'studio_result',request:msg.request,machine});})
+        .catch(()=>send({type:'studio_result',request:msg.request,error:'Reconnect the host helper.'}))
+        .finally(()=>{clearTimeout(timer);studioRequests.delete(controller);});
+      return true;
+    }
     if (msg.type === 'holon_studio' && msg.action==='native') {
       const sid=session();
       if(!sid||sid!==msg.session||!(/^[0-9a-f]{32}$/.test(msg.request)))return true;

@@ -44,7 +44,7 @@ fun bodyTools(link:BodyLink):List<Tool> {
                 }
                 else -> link.status()
             }
-            return payload.with("inventory" to Skip,"ip" to Skip,"idString" to Skip).compact()
+            return payload.with("options" to (payload["options"].obj()?.with("speech" to Skip) ?: Skip),"inventory" to Skip,"ip" to Skip,"idString" to Skip).compact()
         }
     }
     val controls=params(emptyList(),*shape.map { it.key to it.value }.toTypedArray())

@@ -20,6 +20,13 @@ class Progress(text:String="",val phase:(String)->Unit={}) {
     var stalled=false
     var blocks=0
     val finishOnly get()=blocks>=2
+    private val clockRequests=mutableSetOf<String>()
+    private fun clockKey(call:ToolCall):String?=when(call.name){
+        "set_timer" -> call.args["seconds"].int()?.let{"timer-$it"}
+        "set_alarm" -> call.args["time"].str()?.trim()?.replace(Regex("[h.]"),":")?.padStart(5,'0')?.let{"alarm-$it"}
+        else -> null
+    }
+    fun handedOff(call:ToolCall)=clockKey(call)?.let { it in clockRequests }==true
     private val failures=mutableMapOf<String,Int>()
     private val observations=mutableMapOf<String,Pair<String,Int>>()
     private fun digest(value:String)=MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString(""){"%02x".format(it)}
@@ -38,6 +45,7 @@ class Progress(text:String="",val phase:(String)->Unit={}) {
         calls++
         failed=bad
         if(bad) { failures[id]=(failures[id]?:0)+1;return }
+        clockKey(call)?.let { clockRequests.add(it) }
         failures.clear();blocks=0
         if(observation(call)){
             val value=digest(text)

@@ -73,11 +73,19 @@ def load(name, folder, download=True):
         print(f"[holon] mouth: {STATE['error']}", file=sys.stderr, flush=True)
 
 
-def speak(voice, text):
+def speak(voice, text, options=None):
     buf = io.BytesIO()
     with wave.open(buf, "wb") as out:
         if hasattr(voice, "synthesize_wav"):
-            voice.synthesize_wav(text, out)
+            if options and ("rate" in options or "pause" in options):
+                rate = options.get("rate", 100)
+                pause = options.get("pause", 120)
+                if type(rate) is not int or type(pause) is not int or not (65 <= rate <= 130 and 0 <= pause <= 500):
+                    raise ValueError("Invalid speech pacing")
+                cfg = piper().SynthesisConfig(length_scale=100 / rate, sentence_silence=pause / 1000, volume=.86)
+                voice.synthesize_wav(text, out, syn_config=cfg)
+            else:
+                voice.synthesize_wav(text, out)
         else:                           # Piper before 1.3
             voice.synthesize(text, out)
     return buf.getvalue()
@@ -115,7 +123,8 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             return self._json(413, {"error": "that is more than the mouth says at once"})
         try:
-            text = json.loads(self.rfile.read(length).decode("utf-8"))["text"]
+            options = json.loads(self.rfile.read(length).decode("utf-8"))
+            text = options["text"]
         except (ValueError, KeyError, TypeError):
             return self._json(400, {"error": 'send {"text": "..."}'})
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
@@ -124,7 +133,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(503, {"error": STATE["error"] or "the voice is still loading"})
         try:
             with LOCK:
-                audio = speak(VOICE, text)
+                if options.get("quality") == "high" and not STATE["voice"].endswith("-high"):
+                    return self._json(409, {"error": "Install a high quality voice first"})
+                audio = speak(VOICE, text, options)
         except Exception as e:
             return self._json(500, {"error": f"{type(e).__name__}: {e}"[:300]})
         self._send(200, "audio/wav", audio)

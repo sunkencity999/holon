@@ -332,11 +332,14 @@ function frontPage(ui) {
     if(MOBILE||!HOLON.mouth)return Promise.resolve(mouth);
     return fetch("/mouth",{cache:"no-store"}).then(r=>r.json()).then(v=>{mouth=v&&typeof v==="object"?v:{available:false};return mouth;},()=>mouth);
   }
+  function cadence(){
+    try{return JSON.parse(localStorage.getItem("holon.voice.pace"))||{};}catch(ignored){return {};}
+  }
   function systemVoice(){
     const synth=window.speechSynthesis;
     if(MOBILE||!synth||!synth.getVoices)return null;
     const lang=(navigator.language||"en").slice(0,2),local=synth.getVoices().filter(v=>v.localService);
-    return local.filter(v=>v.lang.slice(0,2)===lang)[0]||null;
+    return local.find(v=>v.name===cadence().voice)||local.filter(v=>v.lang.slice(0,2)===lang)[0]||null;
   }
   const canSpeak=()=>!MOBILE&&(mouth.available||!!systemVoice());
   const speaks=()=>!MOBILE&&!!(doc()&&doc().speak);
@@ -375,7 +378,7 @@ function frontPage(ui) {
       a.play().catch(()=>{if(a.done)a.done();});
     });
   }
-  const made=part=>fetch("/speak",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:part})})
+  const made=part=>fetch("/speak",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:part,rate:cadence().rate,pause:cadence().pause})})
     .then(r=>{if(!r.ok)throw Error("The deck’s voice did not answer.");return r.blob();});
   function aloud(parts,voice,mine){
     return new Promise(resolve=>{
@@ -383,6 +386,9 @@ function frontPage(ui) {
       parts.forEach((part,i)=>{
         const line=new SpeechSynthesisUtterance(part);
         line.voice=voice;line.lang=voice.lang;
+        const pace=cadence();
+        if(pace.rate)line.rate=pace.rate/100;
+        if(pace.pitch)line.pitch=pace.pitch/100;
         if(i===parts.length-1)line.onend=line.onerror=resolve;
         synth.speak(line);
       });

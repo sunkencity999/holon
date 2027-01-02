@@ -58,6 +58,14 @@ async function checkHostHealth() {
     assert(report.checks.some(c=>c.startsWith('Host CPU ·')),JSON.stringify(report));
     assert(report.checks.some(c=>c.startsWith('System storage ·')));
     assert.equal(bridge.hello().holonNative,1);
+    const device=load('holon-actions.cjs'),signal=new AbortController().signal;
+    const inventory=await device.status('test',signal);
+    assert.equal(inventory.where,'host');
+    assert.equal(inventory.platform,process.platform);
+    assert(inventory.actions.includes('device_status'));
+    const route=device.bind('test',signal,()=>{});
+    await route.prepare('device status');
+    assert.equal(JSON.parse(await route.call({action:'device_status'},{signal})).state,'verified');
     const native=load('holon-native.cjs').create({dir:root});
     const initial=await native.studio('test',{op:'status'});
     assert.equal(initial.where,'host');
@@ -101,7 +109,9 @@ const server = http.createServer((req,res) => {
   req.on('data', data => body += data);
   req.on('end', () => {
     requests.push(JSON.parse(body));
-    const call = requests.at(-1).model==='native-fixture' ? [
+    const call = requests.at(-1).model==='action-fixture' ?
+      (requests.filter(r=>r.model==='action-fixture').length===1 ? ['native_action',{action:'set_volume',value:32}] : null) :
+      requests.at(-1).model==='native-fixture' ? [
       ['deck_health',{}],
       ['mail',{action:'compose',to:'support@example.org',subject:'Storage',body:'Synthetic-private-report'}]
     ][requests.filter(r=>r.model==='native-fixture').length-1] : requests.at(-1).model==='long-test' ? ['list_dir',{path:root}] : [
@@ -502,6 +512,43 @@ server.listen(0,'127.0.0.1',async () => {
       assert(inventory.life.capabilities.some(c=>c.name==='Dreams'&&!c.configured));
       assert(!JSON.stringify(inventory.life).includes('Daily review'));
       assert(!service.studio('web:other',{op:'status'}).proposal);
+    }
+    // Fake the host transport only. Exercise real approvals and the model wire.
+    {
+      const invoke=load('holon-native.cjs').invoke;
+      const sent=[],sid='web:test-'+randomBytes(16).toString('hex'),job=randomBytes(16).toString('hex');
+      const channel=new EventEmitter();channel.readyState=1;
+      let writes=0;
+      load('holon-native.cjs').invoke=async q=>{
+        if(q.op==='inventory')return {platform:'darwin',actions:['get_volume','set_volume'],recipes:[],sleepSources:['ac']};
+        assert.equal(q.args.action,'set_volume');
+        if(!q.ticket)return {state:'review',plan:'a'.repeat(64),previous:15};
+        assert.equal(q.ticket,'a'.repeat(64));
+        assert(sent.some(e=>e.type==='confirm_resolved'&&e.approved));
+        writes++;
+        return {state:'verified',action:q.args.action,previous:15,value:q.args.value};
+      };
+      try{
+        await new Promise((resolve,reject)=>{
+          channel.send=data=>{
+            const event=JSON.parse(data);sent.push(event);
+            if(event.type==='confirm_request')queueMicrotask(()=>dispatch({type:'confirm',job,id:event.id,approved:true}));
+            if(event.type==='error')reject(Error(event.message));
+            if(event.type==='done')resolve();
+          };
+          const dispatch=attach(channel,()=>sid,{appendMessage,cwd:root,routeAndRespond:opts=>
+            runWithProviderOverride({type:'openai',model:'action-fixture',
+              base_url:'http://127.0.0.1:'+server.address().port+'/v1'},()=>runToolLoop(opts))});
+          dispatch({type:'holon_start',id:job,mode:'step',content:'Set the system volume to 32 percent.'});
+        });
+      }finally{load('holon-native.cjs').invoke=invoke;}
+      const calls=requests.filter(r=>r.model==='action-fixture');
+      assert.equal(calls[0].tools[0].function.name,'native_action');
+      assert(!calls[0].tools.some(t=>t.function.name==='computer'));
+      assert.equal(sent.filter(e=>e.type==='confirm_request').length,1);
+      assert.equal(writes,1);
+      assert(sent.some(e=>e.type==='holon_verified'&&e.value===32));
+      assert(calls[1].messages.some(m=>m.role==='tool'&&m.content.includes('verified')));
     }
     // The first Mail & Body task. Stay local and never open a real mail app.
     {

@@ -93,6 +93,26 @@ const mobile=process.env.HOLON_ENGINE;
       });
     };
     await require('./stackchan.cjs')(p,go,text,mobile);
+    await go("yako");
+    await p.evaluate(isMobile=>{
+      if(!isMobile){
+        const old=ws.send.bind(ws);
+        ws.send=raw=>{
+          const q=JSON.parse(raw);
+          if(q.action!=="machine")return old(raw);
+          const machine={host:"darwin",where:"host",engine:"linux",screen:"elements",actions:["get_volume","set_volume"]};
+          setTimeout(()=>ws.onmessage({data:JSON.stringify({type:"studio_result",request:q.request,machine})}),5);
+        };
+      }
+      const id="example";
+      tell("event",{id,type:"tool_call",name:"set_volume",args:{private:"test0123"}});
+      tell("event",{id,type:"tool_result",status:"done",output:JSON.stringify({state:"verified",action:"set_volume"})});
+    },!!mobile);
+    await text("Native actions");
+    await waitFor("Physical device");
+    await waitFor("1 verified");
+    assert.equal(await p.$eval("#studio",node=>node.innerText.includes("test0123")),false);
+    console.log("Native actions · inventory and verified receipt passed");
     const colors=new Set();
     const door=async theme=>{
       const href=await p.$eval('#door',a=>a.href);

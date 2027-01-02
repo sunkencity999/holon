@@ -146,6 +146,7 @@ function expire(map){
 async function execute(q,signal,call=adapter){
   check(q?.version===1&&/^[a-f0-9]{64}$/.test(q.scope)&&!signal.aborted);
   const {op,scope,client}=q;
+  if(op==='inventory'||op==='operate')return require('./holon-actions.cjs').device(q,signal);
   if(op==='discover')return {clients:await discover(signal)};
   if(op==='sample')return sample(signal);
   if(op==='inbox')return require('./holon-inbox.cjs').inbox(q);

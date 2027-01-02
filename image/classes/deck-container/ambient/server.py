@@ -598,7 +598,7 @@ def mouth_status():
         return {"available": False, "name": TTS_NAME, "reason": "the deck's voice is not answering"}
 
 
-def say(text):
+def say(text, options=None):
     """A WAV recording of text, from the deck's mouth. Raises ValueError or OSError."""
     url = mouth_url()
     if not url or not isinstance(text, str) or not text.strip() or len(text) > MAX_SAY:
@@ -608,7 +608,11 @@ def say(text):
         def redirect_request(self, *args):
             return None
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
-    req = urllib.request.Request(url, data=json.dumps({"text": text}).encode(),
+    payload = {"text": text}
+    for key in ("rate", "pause", "quality"):
+        if options and key in options:
+            payload[key] = options[key]
+    req = urllib.request.Request(url, data=json.dumps(payload).encode(),
                                  headers={"Content-Type": "application/json"})
     with opener.open(req, timeout=45) as resp:
         audio = resp.read(MAX_SPOKEN + 1)
@@ -1004,7 +1008,8 @@ class Handler(BaseHTTPRequestHandler):
             if raw is None:
                 return
             try:
-                audio = say(json.loads(raw.decode("utf-8")).get("text"))
+                opts = json.loads(raw.decode("utf-8"))
+                audio = say(opts.get("text"), opts)
             except (ValueError, AttributeError):
                 return self._json(400 if mouth_url() else 503, {"error": "nothing to say, or this deck has no voice"})
             except OSError:

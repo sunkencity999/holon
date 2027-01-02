@@ -417,6 +417,95 @@
     if(text && currentEdit)scratch.set(editSession,{card:currentEdit,text:text.value,title:$("studioTitle").value,
       kind:$("studioKind").value,pin:$("studioPin").checked});
   }
+  // Activity is ephemeral and belongs to this conversation. Store no tool
+  // arguments, output, prompt, paths, window names or command text here.
+  const running=new Map(),routes=[];
+  const nativeNames=new Set(("notify open_map location calendar_create compose_message dial read_messages call_history notifications share clipboard_read clipboard_write window_list window_focus display_info native_action device_status set_volume media_key display_status torch contacts_find calendar_events calendar_add set_timer set_alarm open_app list_apps send_message place_call open_url mail deck_health buddy_control").split(" "));
+  function method(name){
+    if(nativeNames.has(name)||/^body_/.test(name))return "Native";
+    if(["web_pilot","browser","web_read","web_fetch","web_search"].includes(name))return "Browser";
+    if(["computer","screen","screenshot"].includes(name))return "Screen";
+    if(["bash","powershell_script","applescript"].includes(name))return "CLI";
+    return "Tool";
+  }
+  function resetRoutes(){running.clear();routes.length=0;}
+  function track(m){
+    if(m.type==="error"||m.type==="done"){running.clear();return;}
+    if(!m.id)return;
+    if(m.type==="tool_call"&&running.size<60){
+      const name=m.name,route=method(name);
+      if(route==="Tool")return;
+      const action=name==="native_action"&&/^(?:set_volume|get_volume|set_display_sleep|get_display_sleep|service_status|run_recipe|device_status|disk_space|capabilities)$/.test((m.args||{}).action)?m.args.action:name;
+      const node=log.lastElementChild;
+      const badge=el("span","action-route",route);
+      if(node&&node.dataset.call===m.id)node.prepend(badge);
+      running.set(m.id,{route,action,start:performance.now(),badge,typed:["native_action","set_volume","display_status","device_status"].includes(name)});
+    }else if(m.type==="tool_result"&&running.has(m.id)){
+      const {route,action,start,badge,typed}=running.get(m.id);
+      running.delete(m.id);
+      let status="Returned";
+      if(m.failed||m.status&&m.status!=="done"||/^Error:/i.test(m.output||""))status="Stopped";
+      else if(typed){
+        try{
+          const receipt=JSON.parse(m.output);
+          if(receipt.action===action&&receipt.state==="verified")status="Verified";
+          else if(receipt.action===action&&receipt.state==="completed")status="Completed";
+        }catch(ignored){}
+      }else if(["set_alarm","set_timer","open_app","open_url","calendar_add"].includes(action))status="Handoff";
+      if(status!=="Returned")badge.textContent=route+" · "+status;
+      routes.unshift({route,status,ms:Math.round(performance.now()-start)});
+      routes.splice(30);
+    }
+  }
+  async function machine(token){
+    begin("Native actions","Direct tools first. If needed, use browser controls, then named screen elements and finally coordinates.");
+    const policy=panel("Routing","For matching requests, give the model the direct tool first. If it needs another method, screen tools return on the next step.");
+    const key="holon.directFirst.v1."+talkingIn;
+    let preferred=true;
+    try{preferred=localStorage.getItem(key)!=="off";}catch(ignored){}
+    const prefer=checked(policy,"Prioritize direct tools in this chat",preferred);
+    prefer.onchange=()=>{
+      try{
+        if(prefer.checked)localStorage.removeItem(key);else localStorage.setItem(key,"off");
+      }catch(e){prefer.checked=!prefer.checked;notice("Could not save the routing choice.",true);}
+    };
+    const loading=noteLine("Checking the device…");page.append(policy,loading);
+    try{
+      const {machine:m}=await call("machine",{});
+      if(!here(token))return;
+      loading.remove();
+      const label=n=>({win32:"Windows",darwin:"macOS",macos:"macOS",linux:"Linux",android:"Android"})[n]||n;
+      const host=panel("Physical device · "+label(m.host),"Engine · "+label(m.engine)+"   /   "+(m.where==="host"?"Host helper":m.where==="none"?"No screen session":"Local")+"   /   Screen · "+m.screen);
+      const permissions=m.permissions||{};
+      if(MOBILE){
+        const missing=Object.keys(permissions).filter(k=>permissions[k]===false);
+        if(missing.length)host.append(noteLine("Permissions off · "+missing.map(k=>k.replace(/_/g," ")).join(" · ")));
+      }
+      if(permissions.accessibility===false)host.append(noteLine("Allow Accessibility for app controls."));
+      if(permissions.screenRecording===false)host.append(noteLine("Allow Screen Recording for screenshots."));
+      if(m.recipes&&m.recipes.length)host.append(noteLine("Approved command names · "+m.recipes.join(" · ")));
+      const available=m.actions||[],names=xs=>xs.map(k=>k.replace(/_/g," ")).join(" · ");
+      const capabilities=panel("Available directly",names(available)||"No direct adapter answered. Check the host helper and Stop control.");
+      capabilities.append(noteLine("Availability reflects installed tools. The operating system may still ask for permission. A handoff only opens or passes a request to an app."));
+      if(!MOBILE&&Array.isArray(m.tools)){
+        const appTools=m.tools.filter(k=>!["computer","screenshot"].includes(k)&&!available.includes(k));
+        if(appTools.length)capabilities.append(noteLine("App controls · "+names(appTools)));
+      }
+      if(m.unavailable&&m.unavailable.length)capabilities.append(noteLine("Off or unavailable · "+names(m.unavailable)));
+      if(m.sleepSources&&available.includes("get_display_sleep"))capabilities.append(noteLine("Power sources · "+m.sleepSources.join(" · ")));
+      page.append(host,capabilities,row(btn("Refresh",goTo("Machine")),
+        available.includes("device_status")&&btn("Ask about this device",()=>fillDraft("Check the device status directly. Report what you can verify. Do not change anything."))));
+    }catch(e){if(!here(token))return;loading.textContent=e.message;}
+    page.append(heading("This conversation"),noteLine("Up to 30 results in this window. Timings include approvals. Switching chats or reloading clears the list."));
+    if(!routes.length)page.append(noteLine("No device, command, browser or screen actions yet."));
+    for(const name of new Set(routes.map(x=>x.route))){
+      const group=routes.filter(x=>x.route===name).sort((a,b)=>a.ms-b.ms);
+      const n=group.length,median=Math.round((group[(n-1)>>1].ms+group[n>>1].ms)/2);
+      page.append(panel(name+" · "+n+" calls",median+" ms median · "+group.filter(x=>x.status==="Verified").length+" verified · "+group.filter(x=>x.status==="Stopped").length+" stopped"));
+    }
+    for(const r of routes)page.append(noteLine(r.route+" · "+r.status+" · "+r.ms+" ms"));
+  }
+
   function show(next,item) {
     if(next==="Web" && S.busy)return;
     if(!state || active() || privateMode() || !$("settings").hidden){
@@ -452,6 +541,7 @@
     if(next==="Mind")mindPanel(token);
     if(next==="Life"&&!S.self)life.render(token,item);
     if(next==="Buddy"&&!S.self)stackChan({mobile:MOBILE,field,page,call,begin,here,btn,primary,row,checked,choice,notice,label,noteLine,heading},token);
+    if(next==="Machine"&&!S.self)machine(token);
     if(next==="Native"&&!S.self)device.render(token,item);
     if(next==="Heartbeat")heartbeat(token);
     if(next==="Watches")watches(token,item);
@@ -517,7 +607,7 @@
     if(top)copy.append(el("time","",stamp(top.at)));
     const continueWith=checkpoint ? primary("Resume →",goTo("Mark")) :
       recent?primary("Open "+recent.kind.toLowerCase()+" →",()=>show("Focus",recent)):primary("Catch a thought",()=>capture(box.value,"Composer"));
-    copy.append(row(continueWith,btn("Hold my place",goTo("Mark")),pulseButton(),!S.self&&btn("Mail & Body",goTo("Native")),btn("Mind",goTo("Mind")),btn("Learned skills",goTo("Skills")),btn("Social",goTo("Social"))));
+    copy.append(row(continueWith,btn("Hold my place",goTo("Mark")),pulseButton(),!S.self&&btn("Native actions",goTo("Machine")),!S.self&&btn("Mail & Body",goTo("Native")),btn("Mind",goTo("Mind")),btn("Learned skills",goTo("Skills")),btn("Social",goTo("Social"))));
     if(!S.self){
       const b=btn("Living Deck",goTo("Life")),orders=btn("Standing Orders",()=>show("Life","Standing Orders"));
       b.id="lifeButton";orders.id="ordersButton";
@@ -1708,7 +1798,7 @@
   function more(){
     begin("Workspace tools","Local to this deck. The PRE or Android engine owns conversation history and memory.");
     if(!S.self)page.append(row(primary("Living Presence",goTo("Living")),btn("Device sync",goTo("Continuity")),btn("StackChan",goTo("Buddy"))));
-    page.append(row(primary("Spaces",goTo("Spaces")),pulseButton(),!S.self&&btn("Mail & Body",goTo("Native")),btn("Mind",goTo("Mind")),btn("Learned skills",goTo("Skills")),btn("Social",goTo("Social")),btn("Hold my place",goTo("Mark")),btn("Catch this",()=>capture(box.value,"Composer")),
+    page.append(row(primary("Spaces",goTo("Spaces")),pulseButton(),!S.self&&btn("Native actions",goTo("Machine")),!S.self&&btn("Mail & Body",goTo("Native")),btn("Mind",goTo("Mind")),btn("Learned skills",goTo("Skills")),btn("Social",goTo("Social")),btn("Hold my place",goTo("Mark")),btn("Catch this",()=>capture(box.value,"Composer")),
       btn("What changed?",goTo("Briefing")),btn("Hand off",goTo("Transfer")),btn("Talk and theme settings",()=>{chat();$("talkset").click();}),btn("Smart Pull",openPicker)));
     const mind=(api.identity||{}).live || (api.identity||{}).mind || {};
     if(!S.self)page.append(row(btn("Review changes",goTo("Changes")),btn("Reflection",goTo("Reflection")),btn("Side by side",goTo("Split"))));
@@ -1816,7 +1906,7 @@
     requests.forEach(done=>done({error:"Link lost. Check the result after reconnecting."}));
   });
   document.addEventListener("holon:session",()=>{
-    lifeUnread=proposal=false;lastPing=lastDream=lastInterrupt=0;body.classList.remove("life-dreaming");
+    resetRoutes();lifeUnread=proposal=false;lastPing=lastDream=lastInterrupt=0;body.classList.remove("life-dreaming");
     web.reset();staged=null;history=[];artifacts.clear();chat();if(state){applyPolicy();applyStyle();}
   });
   document.addEventListener("holon:turn",()=>{
@@ -1848,6 +1938,7 @@
       },600);
     }
     if(privateMode())return;
+    track(m);
     if(m.type==="tool_result" && !m.failed && m.status!=="skipped"){
       const match=String(m.output||"").match(MOBILE?/^Wrote (.{1,240}) \(\d+ bytes\)\.$/:/View at: (\/artifacts\/[^\s]+)/);
       if(match && (MOBILE || artifactPath.test(match[1])))artifacts.add(match[1]);

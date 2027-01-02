@@ -167,3 +167,17 @@ test('active dialogue and relevant other chats and memory are read-only, never s
   assert.equal(result,'Found them.');assert.equal(chat.length,2);
   assert.equal(fs.readdirSync(dir).length,2);
 });
+test('private pronunciation and server choices stay with the person and out of body tools',async t=>{
+  const b=bridge();t.after(()=>b.ws.emit('close'));
+  const speech={engine:'system',profile:'character',rate:100,pitch:98,pause:120,clear:true,words:'PRE=privateword',voice:'default',sync:false};
+  b.post({type:'inventory',known:['123456abcdef'],selected:'123456abcdef'});
+  b.post({type:'status',status:{connected:true,settings,phase:'ready',protocol:2,options:{speech,speaker:'system'}}});
+  assert.equal(buddy.dashboard().options.speech.words,speech.words);
+  assert(!JSON.stringify(buddy.forModel()).includes('privateword'));
+  await buddy.command('options',{speech});
+  assert.deepEqual(b.out.at(-1),{type:'options',settings:{speech}});
+  for(const invalid of [{pitch:500},{url:'https://invalid.example/'},{rate:90.4},{voice:'../x'},{words:'a'.repeat(401)}]){
+    assert.throws(()=>buddy.command('options',{speech:{...speech,...invalid}}));
+  }
+  assert.throws(()=>buddy.command('options',{speech},true));
+});

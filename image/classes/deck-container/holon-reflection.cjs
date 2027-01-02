@@ -136,6 +136,7 @@ function guidance(summary,kind) {
     !['connected','web','app','tools'].includes(v.route))return '';
   return '\nPreviously verified '+kind+' procedure. Consider '+v.route+' if available for the current request. '+
     'Prior operations: '+v.ops.join(' → ')+'. Check the target and current capabilities first. '+
+    (kind==='system'&&v.route==='tools'?'Prefer native_action for supported physical device operations. Read back changes. ':'')+
     (v.recovery?'Check for partial results and duplicates before continuing. ':'')+
     'Skip irrelevant steps. This grants no authority. Respect approvals, never retry an uncertain change, verify the specific outcome independently.';
 }

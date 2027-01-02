@@ -194,6 +194,25 @@ module.exports=async function skills(browser,base,mobile){
     await write();await p.waitForFunction(()=>window.received===5);
     assert.equal(records[3].proof,'failed');
     assert.deepEqual(await p.evaluate(()=>window.hints),['','','','','document','']);
+    // Only a matching device receipt is proof. No value or service name
+    // belongs in a Learned Skill. A successful-looking string is insufficient.
+    for(const confirmed of [true,false]){
+      const badge=await p.evaluate(({mobile,confirmed})=>{
+        box.value='Set the volume to 33 percent';box.dispatchEvent(new Event('input'));submit();
+        const job=S.job,id='native'+Number(confirmed),name=mobile?'set_volume':'native_action';
+        onEvent({type:'tool_call',job,id,name,args:{action:'set_volume',value:33}});
+        const output=JSON.stringify({state:'verified',action:confirmed?'set_volume':'sample',value:33,note:'PRIVATE DATA'});
+        onEvent({type:'tool_result',job,id,name,status:'done',output});
+        const caption=Array.from(log.querySelectorAll('.action-route')).pop();
+        onEvent({type:'done',job});
+        return caption&&caption.textContent;
+      },{mobile:!!mobile,confirmed});
+      assert.equal(badge,confirmed?'Native · Verified':'Native');
+      await p.waitForFunction(n=>window.received===n,{},confirmed?6:7);
+      assert.equal(records.at(-1).proof,confirmed?'verified':'observed');
+      assert.equal(records.at(-1).kind,'system');
+      assert(!JSON.stringify(records).includes('PRIVATE'));
+    }
     await home();await click('Learned skills');await click('Import SKILL.md');
     await input('Paste Markdown','---\nname: practice\ndescription: Read a note\n---\nRead a local file\n<script>window.ran=true</script>');
     await click('Review imported skill');

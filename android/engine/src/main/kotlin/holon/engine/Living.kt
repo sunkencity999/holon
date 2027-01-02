@@ -4,7 +4,7 @@ import kotlin.concurrent.thread
 
 internal fun routeAdvice(hint: String?): String {
     val suggestion = hint?.takeIf { it in setOf("native","file","browser","accessibility","visual") }
-    return "\nUse only authorized tools. Prefer native integrations, files, browser, named controls, then pixels. Verify the requested outcome. After a correction, recheck any prior action before retrying." +
+    return "\nUse only authorized tools. Prefer native integrations, files, browser, named controls, then pixels. Verify the requested outcome. An app handoff alone is not proof. Never retry a refused or uncertain change. After a correction, recheck any prior action before retrying." +
         if (suggestion == null) "" else " Local reviewed outcomes suggest $suggestion where appropriate. No permission is implied."
 }
 

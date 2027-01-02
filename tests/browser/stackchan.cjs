@@ -7,7 +7,7 @@ module.exports=async function checkBody(page,go,text,mobile){
     const settings={character:'sage',led_color:'cyan',volume:52,led_brightness:175,idle_anim:true,
       thinking_anim:true,boot_chime:true,inverted:false,voice:false,ambient:true,remote:true,id:1,channel:1};
     const inventory={attached:['123456abcdef'],selected:'123456abcdef',known:['123456abcdef'],package:true,transport:'usb'};
-    window.bodySent=[];window.bodyOptions={sensors:true};
+    window.bodySent=[];window.bodyOptions={sensors:true,speech:{engine:"system",profile:"neutral",voice:"default",words:"",rate:100,pitch:100,pause:120,clear:false,sync:false}};
     ws.send=raw=>{
       const data=JSON.parse(raw);
       if(data.action!=='buddy')return old(raw);
@@ -26,6 +26,15 @@ module.exports=async function checkBody(page,go,text,mobile){
   await page.evaluate(()=>[...document.querySelectorAll('.buddy-controls label')].find(x=>x.textContent.includes('Read chats')).querySelector('input').click());
   await page.waitForFunction(()=>window.bodyOptions.voiceContext===true);
   await page.waitForFunction(()=>!document.querySelector('.buddy-controls input[aria-label="Volume"]').disabled);
+  await page.$eval('.buddy-speech',node=>{
+    node.open=true;
+    const speed=node.querySelector('[aria-label="Speed"]');
+    speed.value=93;speed.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await text('Save voice');
+  await page.waitForFunction(()=>window.bodyOptions.speech.rate===93);
+  await page.waitForFunction(()=>document.querySelector('.studio-notice').textContent.includes('Voice confirmed'));
+  assert.equal(await page.evaluate(()=>window.bodySent.includes('speak')),false);
   await page.$eval('.buddy-network',d=>{d.open=true;});
   for(const width of [320,1360]){
     await page.setViewport({width,height:830,isMobile:!!mobile,hasTouch:!!mobile});

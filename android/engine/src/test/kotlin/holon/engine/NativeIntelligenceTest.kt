@@ -1,0 +1,65 @@
+package holon.engine
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.test.*
+import kotlinx.serialization.json.JsonObject
+
+class NativeIntelligenceTest {
+    private fun stub(name:String)=object:Tool(name,"",params(),"device"){
+        override fun run(args:JsonObject,ctx:ToolContext)=error("Ranking must never dispatch")
+    }
+
+    @Test fun respectsAvailableCapabilitiesAndExplicitControl(){
+        val tools=listOf(stub("screen"),stub("set_timer"),stub("set_volume"))
+        val request="Start a 30 minute timer"
+        assertEquals(listOf("set_timer","set_volume"),NativeIntelligence.order(tools,request,true).map{it.name})
+        assertEquals("screen",NativeIntelligence.order(tools,request,false)[1].name)
+        assertEquals(tools,NativeIntelligence.order(tools,"Set an alarm",true))
+        assertEquals(tools,NativeIntelligence.order(tools,"Use the screen to set the volume",true))
+        assertEquals(tools,NativeIntelligence.order(tools,"Set the robot volume to 50",true))
+        assertEquals("display_status",NativeIntelligence.prefer("check my screen timeout"))
+        assertEquals("device_status",NativeIntelligence.prefer("what is my volume?"))
+        assertEquals("set_volume",NativeIntelligence.prefer("Lower media volume"))
+        assertTrue(NativeIntelligence.hold("Error: uncertain volume change.",false))
+        assertTrue(NativeIntelligence.hold("The person did not approve this step",true))
+        assertFalse(NativeIntelligence.hold("Error: unavailable",true))
+    }
+
+    @Test fun clockHandoffsDoNotRepeat(){
+        val p=Progress()
+        val timer=ToolCall("id","set_timer",json("seconds" to 60))
+        p.result(timer,"failed",true)
+        assertFalse(p.handedOff(timer))
+        p.result(timer,"handed off",false)
+        assertTrue(p.handedOff(ToolCall("new","set_timer",json("seconds" to 60,"label" to "retry"))))
+        assertFalse(p.handedOff(ToolCall("new","set_timer",json("seconds" to 90))))
+        p.result(ToolCall("1","set_alarm",json("time" to "7:15")),"handed off",false)
+        assertTrue(p.handedOff(ToolCall("2","set_alarm",json("time" to "07.15"))))
+    }
+
+    @Test fun pronunciationAndCadence(){
+        val p=BodySpeech.checked(BodySpeech.defaults.with("profile" to "character","words" to "PRE=prey\nOS=oh ess"))
+        val said=BodySpeech.prepare("PRE, OS, OSL. https://example.org",p,"sage")
+        assertEquals("prey, oh ess, OSL. a link",said.text)
+        assertEquals(93,said.rate)
+        assertEquals(98,said.pitch)
+        for(invalid in listOf(p.with("rate" to 150),p.with("pitch" to 95.8),p.with("url" to "file:"),p.with("clear" to "no")))
+            assertFails {BodySpeech.checked(invalid)}
+    }
+
+    @Test fun stereoConversionAndMalformedResponses(){
+        val wav=ByteBuffer.allocate(44+4800*4).order(ByteOrder.LITTLE_ENDIAN)
+        wav.putInt(0x46464952).putInt(wav.capacity()-8).putInt(0x45564157)
+        wav.putInt(0x20746d66).putInt(16).putShort(1).putShort(2).putInt(48000)
+        wav.putInt(192000).putShort(4).putShort(16).putInt(0x61746164).putInt(4800*4)
+        repeat(4800){wav.putShort(0).putShort(if(it%100>50)24000 else -24000)}
+        val pcm=BodySpeech.convert(wav.array(),true)
+        assertEquals(3200,pcm.size)
+        assertEquals(0,pcm.first().toInt())
+        assertEquals(0,pcm.last().toInt())
+        assertTrue(pcm.any{it.toInt()!=0})
+        wav.putInt(40,Int.MAX_VALUE)
+        assertFails {BodySpeech.convert(wav.array(),true)}
+    }
+}

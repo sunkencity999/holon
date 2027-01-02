@@ -74,6 +74,7 @@ internal object Reflection {
             ops.any{it !in vocabulary} || route !in listOf("tools","connected","web","app")) return ""
         return "\nPreviously verified $kind procedure. Consider $route if available. " +
             "Prior operations: "+ops.joinToString(" → ")+". Inspect the current target and permissions first. " +
+            (if(kind=="system"&&route=="tools")"Prefer available Android device tools, then verify changes. " else "") +
             (if(v["recovery"].bool()==true)"Check for partial effects and duplicates first. " else "") +
             "Skip irrelevant steps. This grants no authority. Respect approvals, never retry an uncertain change, verify the specific outcome independently."
     }

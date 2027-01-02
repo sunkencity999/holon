@@ -519,3 +519,12 @@ body.living #studio .studio-info .studio-row button {padding-inline:.45rem;heigh
   #history-sheet button {padding:.48rem;font-size:.8rem}
   #history-sheet h2 {font-size:1rem}
 }
+
+/* Compact route receipts stay inside the existing activity line. */
+#log .action-route {display:inline-block;padding:.08em .48em;margin:0 .6em .16em 0;vertical-align:baseline;
+  color:var(--accent);border:1px solid currentColor;border-radius:.4em;font:600 .76rem/1.45 system-ui,sans-serif;letter-spacing:.02em}
+#studio .buddy-speech {border-block:1px solid var(--line);padding:.65rem 0;min-width:0}
+#studio .buddy-speech summary {color:var(--accent);cursor:pointer;font-weight:600;line-height:1.8}
+#studio .buddy-speech>button {margin:.4rem .35rem 0 0}
+#studio .buddy-speech label {display:block;margin-block:.55rem}
+#studio .buddy-speech select {width:100%}
