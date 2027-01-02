@@ -105,7 +105,7 @@ class StackChan(private val app:Application,private val platform:AndroidPlatform
                 if(alive)note=(e as? Refused)?.message?:"Disconnected · check the cable or pairing"
             }finally{
                 current=null;last=json("connected" to false);alive=false
-                chat?.abort?.fire();chat=null;phase="ready";work?.cancel(true);work=null
+                chat?.abort?.fire();chat=null;phase="ready";work?.cancel(true);work=null;upload=null
                 recording=null;queue.forEach{it.cancel(false)};queue.clear()
                 app.stopService(service());running.set(false)
             }
@@ -139,7 +139,8 @@ class StackChan(private val app:Application,private val platform:AndroidPlatform
         options["character"].str()?.let{if(pref("character")!=it)set("character",it)}
         val ip=pkt["ip"].str().orEmpty()
         if(ip.isNotEmpty() && flag("enrolled")&&pref("host")!=ip)set("host",ip)
-        if(phase=="speaking"&&(pkt["plays"].int()?:0)!=plays)phase="ready"
+        if(phase=="speaking"&&(pkt["plays"].int()?:0)!=plays){phase="ready";upload=null}
+        upload?.receipt(pkt["seq"].int())
         plays=pkt["plays"].int()?:0
         // Only the protocol fields used by the panel may reach Chat.
         val readings=if(flag("sensors")&&!quiet())setOf("light","proximity","moved") else emptySet()
@@ -152,20 +153,21 @@ class StackChan(private val app:Application,private val platform:AndroidPlatform
     private var plays=0
     private var turns=0
     private var work:Future<ByteArray>?=null
+    private var upload:UsbSpeechUpload?=null
     private var recording:ByteArrayOutputStream?=null
     private var recordingId=""
     private var frame=0
     private var began=0L
     private fun stopVoice(p:RobotPort){
         work?.cancel(true);work=null;chat?.abort?.fire();chat=null
-        recording=null;phase="ready";p.send("pre.holon.rest")
+        recording=null;upload=null;phase="ready";p.send("pre.holon.rest")
     }
     private fun packet(p:RobotPort,m:JsonObject){
         val data=m["data"]
         when(m["event"].str()){
             "pre.holon.status" -> applyStatus(m)
             "pre.holon.mute" -> {toggle("voice",false);stopVoice(p)}
-            "pre.holon.wake" -> if(sounds&&work==null&&!quiet()){phase="listening";began=clock()}
+            "pre.holon.wake" -> if(sounds&&work==null&&!quiet()&&phase in listOf("ready","error")){phase="listening";began=clock()}
             "pre.audio.input_start" -> if(phase=="listening"&&data["codec"].str()=="pcm16"&&data["sample_rate_hz"].int()==16000){
                 recordingId=data["session_id"].str().orEmpty();recording=ByteArrayOutputStream();frame=0
             }
@@ -191,6 +193,9 @@ class StackChan(private val app:Application,private val platform:AndroidPlatform
             }
         }
     }
+    private fun sendFrame(p:RobotPort,pcm:ByteArray,i:Int,n:Int){
+        p.send("pre.audio.output_frame","data" to json("data" to Base64.encodeToString(pcm,i,n,Base64.NO_WRAP)))
+    }
     private fun loop(p:RobotPort){
         var at=0L;var heard=clock();var grace=0L
         turns=0;seq=0
@@ -199,7 +204,7 @@ class StackChan(private val app:Application,private val platform:AndroidPlatform
                 val queued=queue.poll();queued?.run()
                 if(update===p){installing.set(true);try{upgrade(p)}finally{installing.set(false);update=null};return}
                 if(queued!=null)heard=clock()
-                if(clock()>=at){poll(p);at=clock()+1400}
+                if(upload==null&&clock()>=at){poll(p);at=clock()+1400}
             }
             p.next()?.let{packet(p,it);heard=clock()}
             if(clock()-heard>9500 && clock()>grace+4000)throw Refused("Body link expired")
@@ -211,15 +216,31 @@ class StackChan(private val app:Application,private val platform:AndroidPlatform
             }
             if(work?.isDone==true){
                 val pcm=runCatching{work!!.get()}.getOrNull();work=null
-                if(pcm==null||quiet()){stopVoice(p);phase="error";continue}
+                if(pcm==null||pcm.isEmpty()||quiet()){stopVoice(p);phase="error";continue}
                 phase="speaking";began=clock()
                 p.send("pre.audio.output_start","data" to json("sample_rate_hz" to 16000))
-                for(i in pcm.indices step 1024){
+                if(p is UsbBody)upload=UsbSpeechUpload(pcm)
+                else{
+                    for(i in pcm.indices step 1024){
+                        if(!alive)break
+                        sendFrame(p,pcm,i,minOf(1024,pcm.size-i))
+                    }
                     if(!alive)break
-                    p.send("pre.audio.output_frame","data" to json("data" to Base64.encodeToString(pcm,i,minOf(1024,pcm.size-i),Base64.NO_WRAP)))
+                    poll(p);p.send("pre.audio.output_stop","data" to json())
+                    grace=clock()+pcm.size/32
                 }
-                poll(p);p.send("pre.audio.output_stop","data" to json())
-                grace=clock()+pcm.size/32
+            }
+            val tx=upload
+            if(tx!=null&&alive){
+                if(tx.expired(clock())||quiet()){
+                    stopVoice(p);phase="error";at=0;continue
+                }
+                if(tx.advance(clock(),{i,n->sendFrame(p,tx.pcm,i,n)},{poll(p);seq})&&alive){
+                    upload=null
+                    p.send("pre.audio.output_stop","data" to json())
+                    grace=clock()+tx.pcm.size/32
+                    at=0
+                }
             }
             if(phase in listOf("thinking","listening","speaking") && clock()-began>if(phase=="listening")12000 else 92000)stopVoice(p)
         }

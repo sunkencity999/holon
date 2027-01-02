@@ -38,6 +38,24 @@ class NativeIntelligenceTest {
         assertTrue(p.handedOff(ToolCall("2","set_alarm",json("time" to "07.15"))))
     }
 
+    @Test fun usbSpeechWaitsForEveryBatchIncludingTheLast(){
+        val tx=UsbSpeechUpload(ByteArray(9346))
+        val frames=mutableListOf<Pair<Int,Int>>()
+        var seq=60
+        fun send()=tx.advance(100,{i,n->frames.add(i to n)},{++seq})
+        assertFalse(send());assertEquals(4,frames.size)
+        tx.receipt(60);assertFalse(send());assertEquals(4,frames.size)
+        assertFalse(tx.expired(2099));assertTrue(tx.expired(2100))
+        tx.receipt(61);assertFalse(send());assertEquals(8,frames.size)
+        tx.receipt(61);assertFalse(send());assertEquals(8,frames.size)
+        tx.receipt(62);assertFalse(send());assertEquals(10,frames.size)
+        assertEquals(9216 to 130,frames.last())
+        assertFalse(send())
+        tx.receipt(63);assertTrue(send())
+        assertEquals(tx.pcm.size,frames.sumOf{it.second})
+        assertEquals(63,seq)
+    }
+
     @Test fun pronunciationAndCadence(){
         val p=BodySpeech.checked(BodySpeech.defaults.with("profile" to "character","words" to "PRE=prey\nOS=oh ess"))
         val said=BodySpeech.prepare("PRE, OS, OSL. https://example.org",p,"sage")

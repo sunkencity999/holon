@@ -5,6 +5,32 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.*
 
+/**
+ * The serial bridge can accept a write faster than StackChan drains its
+ * 8192-byte RX buffer. Four encoded frames leave room for a status poll.
+ * Its matching reply permits the next batch, including the final stop.
+ */
+class UsbSpeechUpload(val pcm:ByteArray) {
+    private var offset=0
+    private var pending:Int?=null
+    private var deadline=0L
+    fun receipt(seq:Int?){ if(seq==pending)pending=null }
+    fun expired(now:Long)=pending!=null && now>=deadline
+    fun advance(now:Long,frame:(Int,Int)->Unit,poll:()->Int):Boolean{
+        if(pending!=null)return false
+        if(offset==pcm.size)return true
+        val end=minOf(offset+4096,pcm.size)
+        while(offset<end){
+            val size=minOf(1024,end-offset)
+            frame(offset,size)
+            offset+=size
+        }
+        pending=poll()
+        deadline=now+2000L
+        return false
+    }
+}
+
 /** Per-body preferences, independent of the wake model and its consent. */
 object BodySpeech {
     val defaults=json("engine" to "system","profile" to "neutral","voice" to "default",
