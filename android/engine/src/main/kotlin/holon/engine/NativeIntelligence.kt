@@ -3,6 +3,11 @@ package holon.engine
 /** Routing is a preference. Never resurrect a disabled or unavailable capability. */
 object NativeIntelligence {
     private val explicit = Regex("""(?i)\b(robot|buddy|stack.?chan|show me how|screenshot|visually|use (?:the )?(?:screen|gui|mouse)|walk me through)\b""")
+    // A setting mentioned as a label or text to enter is not a request to
+    // read or change it. Keep screen control in the first tool list.
+    private val interaction = Regex(
+        """(?i)\b(?:tap|click|press|swipe|scroll|long[_ -]press|type(?! of\b)|typing|enter|paste|fill in|search (?:in |the )?(?:settings|field|box|bar|for)|screen tool|tool screen)\b"""
+    )
     private val targets = listOf(
         "set_volume" to """(?:set|change|increase|decrease|raise|lower|turn|mute)\b.{0,35}\bvolume|volume (?:to |at )?\d+""",
         "device_status" to """battery|volume|free (?:space|storage)|device status|storage space""",
@@ -20,7 +25,7 @@ object NativeIntelligence {
     ).map { (tool, pattern) -> tool to Regex("""(?i)\b(?:$pattern)\b""") }
     fun prefer(request:String):String? {
         val text=request.take(1500)
-        if(explicit.containsMatchIn(text))return null
+        if(explicit.containsMatchIn(text)||interaction.containsMatchIn(text))return null
         return targets.firstOrNull { it.second.containsMatchIn(text) }?.first
     }
     fun order(available:List<Tool>,request:String,first:Boolean):List<Tool>{

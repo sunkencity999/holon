@@ -10,6 +10,24 @@ class NativeIntelligenceTest {
         override fun run(args:JsonObject,ctx:ToolContext)=error("Ranking must never dispatch")
     }
 
+    @Test fun screenTargetsAndTypedWordsAreNotDeviceRequests(){
+        val tools=listOf(stub("device_status"),stub("set_volume"),stub("screen"),stub("torch"))
+        for(request in listOf(
+            "Type battery into the focused search field",
+            "Tap Battery in Settings",
+            "Search Settings for volume",
+            "Enter 'set volume to 40' into the note",
+            "Click the flashlight icon",
+            """!tool screen {"action":"type","text":"battery"}"""
+        )){
+            assertNull(NativeIntelligence.prefer(request),request)
+            assertEquals(tools,NativeIntelligence.order(tools,request,true),request)
+        }
+        assertEquals("device_status",NativeIntelligence.prefer("How much battery is left?"))
+        assertEquals("set_volume",NativeIntelligence.prefer("Set media volume to 40%"))
+        assertEquals("torch",NativeIntelligence.prefer("Turn the flashlight on"))
+    }
+
     @Test fun respectsAvailableCapabilitiesAndExplicitControl(){
         val tools=listOf(stub("screen"),stub("set_timer"),stub("set_volume"))
         val request="Start a 30 minute timer"
