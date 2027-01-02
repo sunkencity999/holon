@@ -33,6 +33,7 @@ class Downloads(unittest.TestCase):
         with ZipFile(self.out / "Holon-Windows.zip") as windows:
             self.assertEqual(windows.read("install.sh"), source)
             self.assertIn(b"@echo off\r\n", windows.read("Install-Holon.cmd"))
+        self.assertNotIn(b"\r", (self.out / "SHA256SUMS").read_bytes())
         for line in (self.out / "SHA256SUMS").read_text().splitlines():
             digest, filename = line.split()
             self.assertEqual(digest, hashlib.sha256((self.out / filename).read_bytes()).hexdigest())

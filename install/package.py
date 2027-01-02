@@ -28,9 +28,10 @@ def package(output, revision):
                 entry.external_attr = 0o100755 << 16
                 archive.writestr(entry, contents, compress_type=ZIP_DEFLATED)
     (output / "Holon-Linux.sh").write_bytes(bash)
-    (output / "SHA256SUMS").write_text("".join(
+    # Bytes, so a build on Windows keeps the line endings sha256sum expects.
+    (output / "SHA256SUMS").write_bytes("".join(
         f"{hashlib.sha256((output / name).read_bytes()).hexdigest()}  {name}\n"
-        for name in ["Holon-Linux.sh", *downloads]), encoding="ascii")
+        for name in ["Holon-Linux.sh", *downloads]).encode("ascii"))
 
 
 if __name__ == "__main__":

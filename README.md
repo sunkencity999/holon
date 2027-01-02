@@ -24,7 +24,9 @@ Our goal is for the deck to be where you spend your computing day. Today Holon r
 
 ## Install Holon and PRE
 
-**New in 1.21.1** · [Direct system controls](docs/NATIVE-INTELLIGENCE.md#desktop-system-controls) add display brightness and speaker mute on supported desktops. Android can adjust screen, rotation and feedback settings with your permission.
+**New in 1.21.2** · [StackChan setup](docs/STACKCHAN.md) accepts robots that still run M5Stack’s `stack-chan` 1.2 software and keeps their stored settings. The [native Windows preview](docs/WINDOWS-NATIVE.md) gains `holon body`.
+
+**System controls · 1.21.1** · [Direct system controls](docs/NATIVE-INTELLIGENCE.md#desktop-system-controls) add display brightness and speaker mute on supported desktops. Android can adjust screen, rotation and feedback settings with your permission.
 
 [Native Intelligence](docs/NATIVE-INTELLIGENCE.md) gives direct device tools priority, shows how actions were verified and adds StackChan voice profiles. Open **Home → Native actions** to see the capabilities of the machine you’re using.
 
@@ -40,17 +42,17 @@ The desktop installer brings in the [Personal Reasoning Engine (PRE)](https://gi
 
 Start Docker with Compose and have Git, Python 3.8+, curl and tar available. On Windows, install those tools in your default WSL 2 distribution and enable Docker Desktop integration for it. The installer brings in PRE, the browser used for web reading, remote image decoding and Wrench. Mail uses the accounts already in your mail client.
 
-| Download 1.21.1 | First install |
+| Download 1.21.2 | First install |
 |---|---|
-| [macOS](https://github.com/sunkencity999/holon/releases/download/desktop-v1.21.1/Holon-macOS.zip) | Extract the ZIP and open **Install Holon.command**. Xcode Command Line Tools enable the native window. |
-| [Windows](https://github.com/sunkencity999/holon/releases/download/desktop-v1.21.1/Holon-Windows.zip) | Extract both files together and open **Install-Holon.cmd**. |
-| [Linux](https://github.com/sunkencity999/holon/releases/download/desktop-v1.21.1/Holon-Linux.sh) | In the download folder, run `bash Holon-Linux.sh` as your regular user. |
+| [macOS](https://github.com/sunkencity999/holon/releases/download/desktop-v1.21.2/Holon-macOS.zip) | Extract the ZIP and open **Install Holon.command**. Xcode Command Line Tools enable the native window. |
+| [Windows](https://github.com/sunkencity999/holon/releases/download/desktop-v1.21.2/Holon-Windows.zip) | Extract both files together and open **Install-Holon.cmd**. |
+| [Linux](https://github.com/sunkencity999/holon/releases/download/desktop-v1.21.2/Holon-Linux.sh) | In the download folder, run `bash Holon-Linux.sh` as your regular user. |
 
 The launcher creates `~/holon`. Open Holon from your apps or visit [the local dashboard](http://127.0.0.1:7750).
 
 Open **Home → Mail & Body** and send the unchanged **Ask Holon about this device** draft. Holon takes a [fresh Wrench reading](docs/MAIL-AND-WRENCH.md) before the model answers, even in a long conversation. Edit the question to include earlier context. Large local prompts also get more startup time on desktop.
 
-[Desktop guide](docs/DESKTOP.md#install-the-desktop-deck) · [Native Windows preview](docs/WINDOWS-NATIVE.md) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/desktop-v1.21.1) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/desktop-v1.21.1/SHA256SUMS)
+[Desktop guide](docs/DESKTOP.md#install-the-desktop-deck) · [Native Windows preview](docs/WINDOWS-NATIVE.md) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/desktop-v1.21.2) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/desktop-v1.21.2/SHA256SUMS)
 
 ### Android
 
@@ -171,7 +173,7 @@ Use a fresh checkout on macOS, Linux or inside WSL. The desktop prerequisites ab
 ```sh
 git clone https://github.com/sunkencity999/holon.git
 cd holon
-git checkout -b release-1.21.1 desktop-v1.21.1
+git checkout -b release-1.21.2 desktop-v1.21.2
 ./holon install --check
 ./holon install --dry-run
 ./holon install
