@@ -21,6 +21,7 @@ on:
       - "docs/android-review/**"
       - "tests/browser/phone.js"
       - "tests/browser/studio.cjs"
+      - "tests/browser/chats.cjs"
       - "tests/browser/native.cjs"
       - "tests/browser/life.cjs"
       - "image/classes/deck-container/holon-cycle.cjs"

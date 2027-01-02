@@ -187,6 +187,34 @@ server.listen(0,'127.0.0.1',async () => {
     const status = await new Promise(resolve=>load('holon-studio.cjs').handle(
       {type:'holon_studio',action:'pilotStatus',session,request:job},session,resolve,{}));
     assert.equal(status.drive,true);
+    const past='web:archive-'+job;
+    appendMessage(past,{role:'user',content:'Travel planning'});
+    appendMessage(past,{role:'tool',content:'A private receipt'});
+    appendMessage(past,{role:'assistant',content:'Which train?'});
+    const chats=(fields,busy=false,here=session)=>new Promise(resolve=>load('holon-studio.cjs').handle(
+      {type:'holon_studio',action:'chats',session:here,request:job,...fields},here,resolve,{chatBusy:()=>busy}));
+    const entry=async()=> (await chats({op:'list'})).chats.find(x=>x.id===past);
+    const revision=(await entry()).revision;
+    const dataset=await chats({op:'read',target:past,revision,offset:0});
+    assert.deepEqual(dataset.turns.map(x=>x.text),['Travel planning','Which train?']);
+    const del={op:'delete',target:past,revision,confirm:past};
+    const other=new EventEmitter(), viewer=new EventEmitter();
+    let refusal;
+    viewer.readyState=1;viewer.send=raw=>{refusal=JSON.parse(raw);};
+    attach(other,()=>past,{});
+    const dispatchHistory=attach(viewer,()=>session,{});
+    dispatchHistory({type:'holon_studio',action:'chats',session,request:job,...del});
+    assert.match(refusal.error,/all windows/);
+    other.emit('close');viewer.emit('close');
+    assert.ok((await chats(del,true)).error);
+    assert.ok((await chats(del,false,past)).error);
+    assert.ok((await chats({...del,confirm:session})).error);
+    appendMessage(past,{role:'user',content:'One more question'});
+    assert.ok((await chats(del)).error);
+    assert.equal((await chats({...del,revision:(await entry()).revision})).deleted,past);
+    assert.equal(await entry(),undefined);
+    assert.deepEqual(getSessionMessages(past),[]);
+
     const socket = new EventEmitter();
     socket.readyState = 1;
     await new Promise((resolve,reject) => {

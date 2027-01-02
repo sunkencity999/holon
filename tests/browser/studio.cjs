@@ -512,6 +512,7 @@ const mobile=process.env.HOLON_ENGINE;
     await require('./living.cjs')(browser,base,mobile);
     await require('./native.cjs')(browser,base,mobile,temp);
     await require('./life.cjs')(browser,base,mobile,temp);
+    await require('./chats.cjs')(browser,base,mobile,temp);
   }finally{
     if(mind)mind.close();
     if(browser)await browser.close();

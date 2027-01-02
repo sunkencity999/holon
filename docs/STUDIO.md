@@ -2,6 +2,16 @@
 
 Open **Home** beside the composer. Choose **Style → Look → Hadal → Apply layout**. Write a sentence in the composer, tap **Catch a thought** and save it as a decision. Then use **Hold my place** to leave yourself one next step. When you return, **Resume** brings back the checkpoint. You decide when to send anything to the model.
 
+## Chat history
+
+Choose **History** beside **New** in Chat. Each deck lists its own saved chats, most recent first. Search by the opening words or title. On the full deck you can also search by the date as shown.
+
+- **Read** previews the dialogue as plain text, 40 messages at a time. Use **Older messages** and **Newer messages** to move through the transcript. A long message may be shortened in the preview. This view leaves your conversation in place, keeps images offline and runs no tools.
+- **Select a title** to resume that chat, or choose **Open** on the basic Android page. Finish any active work and save or clear your draft first.
+- **Delete → Delete permanently** removes just that local transcript. To delete the current chat, open another one or start a new one first. Close other windows using the chat. If the transcript changed, refresh the list and review it again.
+
+Deletion has no undo. Saved memories, workspace notes, Learned Skills, existing backups and copies on other devices are separate and stay in place.
+
 ## Living Presence
 
 Open **Home → More → Living Presence** in the full 1.17 deck. Start a session when you want to share an app or listen continuously. You can turn off activity cues. No workspace conversion is required.

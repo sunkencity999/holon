@@ -453,6 +453,11 @@ class Deck(private val engine: Engine) : Site {
                 }
                 engine.forgetMind()
             }
+            "POST /api/chats" -> {
+                if(!platform.unlocked() || engine.harness.hasControl()) throw Refused("Return to an unlocked, idle deck.")
+                val current=engine.settings.load()["session"].str()?:Sessions.FIRST
+                return reply(200,engine.sessions.conversations(body(req),current,engine.harness::chatInUse))
+            }
             "DELETE /api/session" -> {
                 val id = req.query["id"] ?: throw Refused("which conversation?")
                 if (engine.harness.busy(id)) throw Refused("that conversation is in the middle of a turn")

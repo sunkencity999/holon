@@ -170,6 +170,39 @@ class Sessions(dir: File) {
         return valid(id) && file(id).delete()
     }
 
+    /** Studio and the legacy phone page share the same guarded operations.
+     * The revision is checked under the same lock as appends and deletion. */
+    @Synchronized
+    fun conversations(request:JsonObject,current:String,busy:(String)->Boolean):JsonObject{
+        fun revision(id:String)=file(id).run{lastModified().toString()+"/"+length()}
+        if(request["op"].str()=="list"){
+            return json("chats" to list().filter{it.id.startsWith("web:")}.map {
+                json("id" to it.id,"title" to it.title,"updated" to it.updated,"revision" to revision(it.id))
+            })
+        }
+        val id=request["target"].str().orEmpty()
+        if(!id.startsWith("web:")||!exists(id)||request["revision"].str()!=revision(id))
+            throw Refused("Conversation changed. Refresh history and try again.")
+        if(request["op"].str()=="delete"){
+            if(id==current||busy(id))throw Refused("Close this chat in all windows and finish running work before deleting.")
+            if(request["confirm"].str()!=id||!delete(id))throw Refused("Deletion was not confirmed.")
+            return json("deleted" to id)
+        }
+        var skip=request["offset"].int()?:-1
+        if(request["op"].str()!="read"||skip<0)throw Refused("Invalid history request.")
+        val rows=mutableListOf<JsonObject>()
+        newestFirst(id){m->
+            if(m.role in listOf("user","assistant")&&m.content.isNotBlank()){
+                if(skip>0)skip-- else {
+                    val text=if(m.content.length>16000)m.content.take(16000)+"\n[Preview shortened]" else m.content
+                    rows.add(json("role" to m.role,"text" to text))
+                }
+            }
+            rows.size<41
+        }
+        return json("older" to (rows.size>40),"turns" to rows.take(40).reversed())
+    }
+
     // Heartbeat and inspection only need names and timestamps. Rank files
     // before decoding summaries so the settings sheet pays for at most 60.
     @Synchronized

@@ -773,6 +773,35 @@ class EngineTest {
         }
     }
 
+    @Test fun historyProtectsRunningAndChangedTranscripts() = deck("read-history") { engine,_,_ ->
+        val chats=engine.sessions
+        val old="web:old"
+        val current=Sessions.FIRST
+        engine.memory.save("memory","test","unchanged")
+        repeat(75){ chats.append(old,Msg("user","line "+it)) }
+        chats.append(old,Msg("tool","not for display"))
+        chats.append(current,Msg("user","open"))
+        fun list()=chats.conversations(json("op" to "list"),current){false}["chats"].arr()!!
+        fun revision()=list().first{it["id"].str()==old}["revision"].str()!!
+        fun delete()=json("op" to "delete","target" to old,"revision" to revision(),"confirm" to old)
+        val req=delete()
+        val page=chats.conversations(req.with("op" to "read","offset" to 40),current){false}
+        assertEquals(35,page["turns"].arr()!!.size)
+        assertEquals("line 0",page["turns"].arr()!!.first()["text"].str())
+        for(id in listOf(old,current)){
+            kotlin.test.assertFailsWith<Refused>{chats.conversations(req,id){true}}
+        }
+        kotlin.test.assertFailsWith<Refused>{chats.conversations(req,old){false}}
+        kotlin.test.assertFailsWith<Refused>{chats.conversations(req.with("confirm" to current),current){false}}
+        chats.append(old,Msg("assistant","new message"))
+        kotlin.test.assertFailsWith<Refused>{chats.conversations(req,current){false}}
+        assertEquals(2,list().size)
+        assertEquals(old,chats.conversations(delete(),current){false}["deleted"].str())
+        assertEquals(1,list().size)
+        assertEquals("open",chats.read(current).single().content)
+        assertEquals("unchanged",engine.memory.all().single().body)
+    }
+
     @Test fun `conversations are listed, returned to, and deleted`() = deck("sessions") { engine, w, fake ->
         fake.say(chat, Answer(Openai.words("One.")))
         w.connect().say("first conversation")

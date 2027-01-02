@@ -259,6 +259,7 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
 
         private fun fail(client: Client, reason: String) = client.ws.send(json("type" to "error","message" to reason).compact())
         fun busy(session: String): Boolean = runs.containsKey(session)
+        fun chatInUse(id: String): Boolean = busy(id) || hasControl() || clients.any { it.session == id }
         /** Is any conversation in the middle of a turn? */
         fun busy(): Boolean = runs.isNotEmpty()
         fun stopAll() { for (run in runs.values) run.abort.fire() }
@@ -271,7 +272,9 @@ class Engine(val platform: Platform, wantedPort: Int = 0, val gate: String? = nu
                     val request = m["request"].str()?.takeIf { it.matches(Regex("[a-f0-9]{32}")) } ?: return
                     val result = try {
                         require(platform.unlocked() && client.session == m["session"].str())
-                        if(m["action"].str()=="buddy"){
+                        if(m["action"].str()=="chats"){
+                            sessions.conversations(m,client.session,::chatInUse)
+                        } else if(m["action"].str()=="buddy"){
                             val link=requireNotNull(platform.robot())
                             val op=m["op"].str().orEmpty()
                             val params=m["settings"].obj()?:json()

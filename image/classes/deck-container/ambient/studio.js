@@ -226,6 +226,152 @@
       ws.send(JSON.stringify(Object.assign({type:"holon_studio",request,action,session},values)));
     });
   }
+  // This is a transcript browser. Workspace cards, memory, skills and approvals
+  // have independent lifetimes. Only a deliberate Open changes the active chat.
+  function installHistory(){
+    const fresh=$("fresh"),start=el("button","","History");
+    start.id="chat-history";start.type="button";start.title="Find previous conversations";
+    start.setAttribute("aria-haspopup","dialog");
+    fresh.parentNode.insertBefore(start,fresh);
+    const sheet=el("dialog"),top=el("div","ch-top"),title=el("h2","","Chat history"),
+      filter=el("input"),list=el("div","ch-list"),info=el("p","ch-note"),bodyArea=el("div","ch-content");
+    sheet.id="history-sheet";sheet.setAttribute("aria-labelledby","history-title");title.id="history-title";
+    filter.type="search";filter.placeholder="Search titles and opening messages";filter.setAttribute("aria-label","Search conversations");
+    filter.autocomplete="off";info.setAttribute("role","status");
+    let rows=[],busy=false,step=0,limit=40,focusRow=null;
+    function button(text,run,cls){
+      const a=el("button",cls||"",text);a.type="button";a.onclick=()=>{if(!busy)run();};return a;
+    }
+    const close=button("Close",()=>sheet.close()),reload=button("Refresh",load);
+    top.append(title,reload,close);
+    bodyArea.append(filter,info,list);
+    sheet.append(top,bodyArea);body.append(sheet);
+    function clear(){list.textContent="";list.scrollTop=0;info.textContent="";}
+    function stale(){return active()||S.busy||privateMode()||!S.link;}
+    function back(){
+      if(!sheet.open)return false;
+      if(focusRow&&!busy)draw();else if(!busy)sheet.close();
+      return true;
+    }
+    api.closers.unshift(back);
+    sheet.addEventListener("cancel",e=>{e.preventDefault();back();});
+    sheet.addEventListener("close",()=>{step++;sheet.removeAttribute("aria-busy");rows=[];busy=false;clear();filter.value="";focusRow=null;});
+    sheet.addEventListener("keydown",e=>e.stopPropagation());
+    function showError(e){info.textContent=e.message||"History unavailable. Refresh to try again.";}
+    async function request(values,then){
+      if(busy||stale()){info.textContent="Reconnect and finish the active turn first.";return;}
+      const n=++step;
+      busy=true;sheet.setAttribute("aria-busy","true");
+      try{
+        const result=await call("chats",values);
+        if(n===step&&sheet.open)then(result);
+      }catch(e){if(n===step)showError(e);}
+      finally{if(n===step){busy=false;sheet.removeAttribute("aria-busy");}}
+    }
+    function label(r){
+      const name=nameOf(r.id,space(state||{spaces:{}},r.id));
+      return name!=="Main deck"?name:(r.title||"Empty conversation");
+    }
+    function detail(r){
+      return new Date(r.updated).toLocaleString(undefined,{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
+    }
+    async function open(r){
+      if(r.id===talkingIn){sheet.close();return;}
+      if(stale()||dirty||saving||box.value){
+        info.textContent="Save or clear your draft and finish any active turn before switching.";return;
+      }
+      busy=changing=true;
+      try{
+        if(await converse(r.id)){sheet.close();return;}
+        info.textContent="Could not open this conversation. Refresh and try again.";
+      }finally{busy=changing=false;paint();}
+    }
+    function select(r,deleting){
+      clear();focusRow=r;filter.hidden=true;
+      title.textContent="Conversation";
+      const bar=el("div","ch-controls"),backButton=button("Back",draw);
+      bar.append(backButton);
+      if(!deleting)bar.append(button(r.id===talkingIn?"Back to chat":"Open chat",()=>open(r),"ch-primary"));
+      list.append(bar,el("h3","",label(r)),el("small","",detail(r)));
+      backButton.focus();
+    }
+    function remove(r){
+      select(r,true);
+      title.textContent="Delete conversation?";
+      list.append(el("p","ch-confirm","This permanently deletes this transcript. Saved memory, workspace notes and Learned Skills stay on the deck."));
+      const actions=el("div","ch-controls"),cancel=button("Cancel",draw);
+      const yes=button("Delete permanently",()=>{
+        if(r.id===talkingIn){info.textContent="Switch to a different conversation first.";return;}
+        request({op:"delete",target:r.id,confirm:r.id,revision:r.revision},result=>{
+          if(result.deleted!==r.id)throw Error("Deletion unconfirmed. Refresh to check.");
+          rows=rows.filter(x=>x.id!==r.id);
+          // A shortcut left by New conversation must never reopen a removed transcript.
+          if(lastReturn===r.id){const shortcut=log.querySelector(".new-conversation");if(shortcut)shortcut.remove();}
+          draw();info.textContent="Conversation deleted.";
+        });
+      },"ch-danger");
+      actions.append(cancel,yes);list.append(actions);cancel.focus();
+    }
+    function read(r,offset){
+      select(r);info.textContent="Reading…";
+      request({op:"read",target:r.id,revision:r.revision,offset},data=>{
+        info.textContent=data.turns.length?"":"No messages yet.";
+        const nav=el("div","ch-controls");
+        if(data.older)nav.append(button("Older messages",()=>read(r,offset+40)));
+        if(offset)nav.append(button("Newer messages",()=>read(r,offset-40)));
+        if(nav.childElementCount)list.append(nav);
+        for(const m of data.turns){
+          const turn=el("div","ch-turn");
+          turn.append(el("small","",m.role==="user"?"You":"Holon"),el("div","",m.text));
+          list.append(turn);
+        }
+      });
+    }
+    function draw(){
+      const previous=focusRow;
+      clear();focusRow=null;filter.hidden=false;title.textContent="Chat history";
+      const query=filter.value.trim().toLowerCase();
+      const found=rows.filter(r=>[label(r),r.title,detail(r)].join(" ").toLowerCase().includes(query));
+      info.textContent=found.length?found.length+(found.length===1?" conversation":" conversations")+" · newest first":
+        query?"No matching conversations.":"Your first message will appear here.";
+      for(const r of found.slice(0,limit)){
+        const current=r.id===talkingIn;
+        const item=el("article","ch-item"),name=label(r),main=button("",()=>open(r),"ch-open");
+        if(current)item.setAttribute("aria-current","true");
+        main.append(el("small","",(current?"Current · ":"")+detail(r)),el("strong","",name));
+        if(r.title&&r.title!==name)main.append(el("span","",r.title));
+        main.setAttribute("aria-label","Open "+name);
+        const preview=button("Read",()=>read(r,0));
+        preview.setAttribute("aria-label","Read "+name);
+        item.append(main,preview);
+        if(!current){
+          const del=button("Delete",()=>remove(r),"ch-remove");del.setAttribute("aria-label","Delete "+name);
+          item.append(del);
+        }
+        list.append(item);
+        if(previous===r)main.focus();
+      }
+      if(found.length>limit)list.append(button("Show more",()=>{const y=list.scrollTop;limit+=40;draw();list.scrollTop=y;}));
+    }
+    function load(){
+      clear();focusRow=null;title.textContent="Chat history";filter.hidden=false;
+      info.textContent="Loading conversations…";
+      request({op:"list"},r=>{rows=r.chats;limit=40;draw();});
+    }
+    let lastReturn="";
+    fresh.addEventListener("click",()=>{lastReturn=talkingIn;},true);
+    filter.oninput=()=>{if(!busy){limit=40;draw();}};
+    start.onclick=()=>{
+      if(stale()||V.grab){meta("Finish the current turn and reconnect to open history.","warn");return;}
+      if(!ui.hidden)chat();
+      sheet.showModal();load();close.focus();
+    };
+    document.addEventListener("holon:paint",()=>{
+      start.disabled=stale();
+      if(sheet.open&&(S.busy||privateMode()||S.voiceLoop||S.asks.size))sheet.close();
+    });
+  }
+  installHistory();
   const here=token=>token===seq&&!ui.hidden&&!privateMode();
   const learning=evolution({space,doc:()=>state,change,show,here,page,begin,btn,primary,row,field,choice,panel,
     heading,noteLine,stamp,uid,notice,call,api,fillDraft});

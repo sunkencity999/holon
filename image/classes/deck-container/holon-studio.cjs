@@ -43,6 +43,36 @@ async function research(urls,text,signal,answer,progress,read=require('./holon-p
   return reply.slice(0,13000)+'\n\nSources checked\n'+log.join('\n');
 }
 
+// Only dialogue in the deck's web sessions belongs in Chat history.
+// The list and delete receipt both come from PRE's authoritative files.
+function conversations(m,session,busy,store=require('./src/sessions')){
+  const valid=id=>typeof id==='string'&&/^web:[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(id);
+  const list=store.listSessions().filter(x=>valid(x.id)).map(x=>({
+    id:x.id,title:String(x.displayName||x.preview||'').replace(/\s+/g,' ').trim().slice(0,120),
+    updated:Date.parse(x.modified),revision:x.modified+'/'+x.size
+  }));
+  if(m.op==='list')return {chats:list};
+  const row=list.find(x=>x.id===m.target);
+  if(!row||row.revision!==m.revision)return {error:'Conversation changed. Refresh history and try again.'};
+  if(m.op==='delete'){
+    if(row.id===session||busy||[...active.values()].some(j=>j.session===row.id))
+      return {error:'Close this chat in all windows and finish running work before deleting.'};
+    if(m.confirm!==row.id||!store.deleteSession(row.id))return {error:'Deletion was not confirmed.'};
+    require('./src/tools').clearSessionTier(row.id);
+    return {deleted:row.id};
+  }
+  if(m.op!=='read'||!Number.isSafeInteger(m.offset)||m.offset<0)return {error:'Invalid history request.'};
+  const turns=[],messages=store.getSessionMessages(row.id);
+  let skip=m.offset;
+  for(let i=messages.length-1;i>=0&&turns.length<41;i--){
+    const item=messages[i];
+    if(!['user','assistant'].includes(item.role)||typeof item.content!=='string'||!item.content.trim())continue;
+    if(skip){skip--;continue;}
+    turns.push({role:item.role,text:item.content.length>16000?item.content.slice(0,16000)+'\n[Preview shortened]':item.content});
+  }
+  return {older:turns.length>40,turns:turns.slice(0,40).reverse()};
+}
+
 function handle(msg, session, send, api) {
   if (msg.type !== 'holon_studio') return false;
   const reply = data => send({type:'studio_result', request:msg.request, ...data});
@@ -53,6 +83,9 @@ function handle(msg, session, send, api) {
     if(['changes','undo','diff'].includes(msg.action)){
       if(msg.action==='undo'&&api.chatBusy?.())throw Error();
       reply(require('./holon-checkpoints.cjs').review(session,msg));return true;
+    }
+    if(msg.action==='chats'){
+      reply(conversations(msg,session,api.chatBusy?.() || (msg.op==='delete' && api.chatOpen?.(msg.target))));return true;
     }
     if(msg.action==='buddy'){
       const mute=msg.op==='save'&&msg.settings?.voice===false&&Object.keys(msg.settings).length===1;
@@ -205,4 +238,4 @@ function handle(msg, session, send, api) {
   } catch {reply({error:'Task unavailable. No automatic retry.'});}
   return true;
 }
-module.exports = {handle,scope,research};
+module.exports = {handle,scope,research,conversations};

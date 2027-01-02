@@ -100,12 +100,19 @@
   .ask:not(.closed) { position:fixed; z-index:8; left:3%; right:3%; bottom:66px; margin:0; background:#121926 }
   .ask:not(.closed) .why { max-height:32vh; overflow:auto }
   .ask:not(.closed) button { min-height:48px }
+  #archive { position:fixed;top:0;bottom:0;right:0;left:0;z-index:6;overflow:auto;padding:12px;background:#05060c;color:#dce5fa;word-wrap:break-word }
+  #archive button { min-height:44px;margin:3px }
+  #past-search { display:block;width:100%;padding:10px;font-size:16px;color:#dce5fa;background:#080a14;border:1px solid #1c2647 }
+  #archive small { display:block;color:#36e6ff;padding:6px 0 }
+  .past-row { padding:12px 0;border-bottom:1px solid #1c2647;white-space:pre-wrap }
+  @media(max-width:420px) { #top {padding:6px 3px} #top b {display:none} #top .key {padding:8px 4px;margin-left:4px} }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <div id="top">
   <b>HOLON</b><span id="state"><i></i><span id="statetext">starting</span></span>
+  <button class="key" id="past-open" type="button">History</button>
   <button class="key" id="fresh" type="button">new</button>
   <button class="key" id="localWork" type="button" hidden>work</button>
   <button class="key" id="door" type="button">links</button>
@@ -119,6 +126,11 @@
   <button class="key" id="stop" type="button" hidden>stop</button>
 </div>
 
+<div id="archive" role="dialog" aria-label="Chat history" hidden>
+  <button type="button" class="key" id="past-close">Back</button> Chat history
+  <input id="past-search" type="search" placeholder="Find a conversation" aria-label="Find a conversation">
+  <div id="past-note" role="status"></div><div id="past"></div>
+</div>
 <div id="panel" hidden>
   <h1>connections <button class="key" id="shut" type="button">back</button></h1>
   <h2>the mind</h2>
@@ -184,6 +196,7 @@ var HOLON = /*HOLON_STATE*/null;
 
   // ── what the deck is doing, in a word ──
   function paint() {
+    if (!$("archive").hidden && !idleChat()) closeArchive();
     var asking = false, k;
     for (k in S.asks) if (S.asks.hasOwnProperty(k)) asking = true;
     var up = S.ws && S.ws.readyState === 1;
@@ -277,7 +290,7 @@ var HOLON = /*HOLON_STATE*/null;
         break;
       case "error": endTurn(); meta("\u26a0 " + (m.message || "the deck reported an error"), "warn"); break;
       case "session_history":
-        if ($("log").childNodes.length) break;
+        if ((m.sessionId && m.sessionId !== S.session) || $("log").childNodes.length) break;
         var all = m.messages || [];
         for (var i = Math.max(0, all.length - 30); i < all.length; i++) {
           if (typeof all[i].content !== "string" || !all[i].content) continue;
@@ -335,16 +348,90 @@ var HOLON = /*HOLON_STATE*/null;
   };
   $("box").oninput = function () { remember(); this.style.height = ""; this.style.height = Math.min(120, this.scrollHeight + 2) + "px"; };
 
-  $("fresh").onclick = function () {
-    if (S.busy) { meta("\u26a0 a turn is in progress: stop it first", "warn"); return; }
-    cancelVoice();
-    call("PUT", "/settings", { session: "new" }, function (status, data) {
-      if (status !== 200 || !data.session) { meta("\u26a0 a new conversation could not be started", "warn"); return; }
-      remember(); S.session = data.session; restoreDraft();
-      $("log").innerHTML = "";
-      if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ type: "switch_session", sessionId: S.session }));
-      meta("\u00b7 a new conversation");
+  // ES5 for old WebViews. The full and basic decks share the same store.
+  var recent = [], waitingHistory = false;
+  function idleChat() {
+    return !S.busy && !S.hearing && !S.pending && !Object.keys(S.asks).length && S.ws && S.ws.readyState === 1;
+  }
+  function closeArchive() { $("archive").hidden = true; $("past").textContent = ""; recent = []; }
+  function switchChat(id) {
+    if (!idleChat() || waitingHistory) return;
+    if (id === S.session) { closeArchive(); return; }
+    waitingHistory = true;
+    call("PUT", "/settings", {session:id}, function (status,data) {
+      waitingHistory = false;
+      if (status !== 200 || !data.session) {
+        $("past-note").textContent = "Could not open chat.";
+        meta("Could not open chat.","warn"); return;
+      }
+      closeArchive(); remember(); S.session = data.session; restoreDraft();
+      $("log").textContent = "";
+      if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({type:"switch_session",sessionId:S.session}));
     });
+  }
+  function archiveCall(data,done) {
+    if (waitingHistory || !idleChat()) return;
+    waitingHistory = true;
+    $("past-note").textContent = "Loading…";
+    call("POST","/api/chats",data,function(status,result){
+      waitingHistory = false;
+      if ($("archive").hidden) return;
+      $("past-note").textContent = "";
+      if (status === 200) done(result);
+      else $("past-note").textContent = result.error || "Try reopening History.";
+    });
+  }
+  function archiveButton(parent,text,fn) {
+    var b = el("button","key",text);
+    b.type = "button"; b.onclick = fn; parent.appendChild(b);
+  }
+  function drawChats() {
+    var q = $("past-search").value.toLowerCase(), area = $("past"), found = 0;
+    area.textContent = ""; $("past-note").textContent = "";
+    recent.forEach(function (r) {
+      var name = r.title || "Empty conversation", current = r.id === S.session;
+      if (name.toLowerCase().indexOf(q) < 0) return;
+      found++;
+      var row = el("div","past-row");
+      row.appendChild(el("p","",name));
+      row.appendChild(el("small","",(current ? "Current · " : "") + new Date(r.updated).toLocaleString()));
+      archiveButton(row,"Open",function(){switchChat(r.id);});
+      archiveButton(row,"Read",function(){readPage(r,0);});
+      if (!current) archiveButton(row,"Delete",function(){
+        area.textContent = ""; $("archive").scrollTop = 0;
+        area.appendChild(el("p","past-row",name));
+        area.appendChild(el("p","past-row","Permanently delete this transcript? Memory, notes and skills stay on the deck."));
+        archiveButton(area,"Cancel",drawChats);
+        archiveButton(area,"Delete permanently",function(){
+          archiveCall({op:"delete",target:r.id,revision:r.revision,confirm:r.id},function(data){
+            if (data.deleted === r.id) {
+              recent = recent.filter(function(x){return x.id !== r.id;}); drawChats();
+              $("past-note").textContent = "Conversation deleted.";
+            }
+          });
+        });
+      });
+      area.appendChild(row);
+    });
+    if (!found) $("past-note").textContent = q ? "No matching conversations." : "No saved chats yet.";
+  }
+  function readPage(r,offset) {
+    archiveCall({op:"read",target:r.id,revision:r.revision,offset:offset},function(data){
+      var area = $("past"); area.textContent = "";
+      archiveButton(area,"All chats",drawChats);
+      if (data.older) archiveButton(area,"Older",function(){readPage(r,offset+40);});
+      if (offset) archiveButton(area,"Newer",function(){readPage(r,offset-40);});
+      data.turns.forEach(function(m){area.appendChild(el("p","past-row",(m.role==="user"?"You":"Holon")+" · "+m.text));});
+      $("archive").scrollTop = 0;
+    });
+  }
+  $("fresh").onclick = function(){switchChat("new");};
+  $("past-close").onclick = closeArchive;
+  $("past-search").oninput = drawChats;
+  $("past-open").onclick = function(){
+    if (!idleChat() || waitingHistory) { meta("Reconnect and finish the current turn first.","warn");return; }
+    $("archive").hidden = false; $("past-search").value = "";
+    archiveCall({op:"list"},function(data){recent=data.chats;drawChats();});
   };
 
   // ── ears: the device's own, held open while the button is ──
@@ -470,7 +557,7 @@ var HOLON = /*HOLON_STATE*/null;
   };
 
   // The way back, as the app's window asks for it: first out of the connections.
-  window.holon = { back: function () { if (!$("panel").hidden) { $("panel").hidden = true; return true; } return false; } };
+  window.holon = { back: function () { if (!$("archive").hidden) {closeArchive(); return true;} if (!$("panel").hidden) { $("panel").hidden = true; return true; } return false; } };
 
   if (H.webview) {
     var old = $("old"); old.hidden = false;

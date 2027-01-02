@@ -21,6 +21,10 @@ another machine, is still there: [`docs/ANDROID.md`](../docs/ANDROID.md).
 
 On the full dashboard, open **Home → Style** for Yako, Yako II and nine more palettes. All use the same working voice dial. Swipe through a reply or tap **Expand** for more reading space. [Workspaces and sharing](../docs/STUDIO.md) explains where your work lives.
 
+## Chat history in 1.20.1
+
+Tap **History** beside **New** in Chat, including on the basic page for older phones. Search for the opening words and tap **Read** to look back without leaving your current conversation. Tap the title (**Open** on the basic page) to continue. To remove an old transcript, switch to another chat first, then choose **Delete → Delete permanently**. [What stays on the deck](../docs/STUDIO.md#chat-history)
+
 ## StackChan in 1.20
 
 Wake voice uses your configured model. When you turn it on, it can check the web for current public facts by default. **Voice & movement** offers a separate, read-only option to bring the current chat, other conversations and saved memory into spoken answers. Anyone nearby can ask a question and hear the answer. [Voice settings and boundaries](../docs/STACKCHAN.md#voice-senses-and-agency).
@@ -39,7 +43,7 @@ Use **Home → More → Review changes** for eligible file edits and **Spaces** 
 
 ## Put it on a device
 
-Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.20.0/holon-deck-1.20.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.20.0/holon-deck-1.20.0-lite.apk) for other processors. The [Android 1.20.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.20.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
+Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.20.1/holon-deck-1.20.1.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.20.1/holon-deck-1.20.1-lite.apk) for other processors. The [Android 1.20.1 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.20.1) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
 
 To install the download or a build of your own, choose either method below.
 

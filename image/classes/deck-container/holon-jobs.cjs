@@ -4,6 +4,7 @@
 const crypto = require('node:crypto');
 const receipts = new Map();
 const running = new Map();
+const sessionsBySocket = new Map();
 
 const pilotTool={type:'function',function:{name:'web_pilot',
   description:'Offer a reviewed live browser task in Chat. No navigation or action before the user starts. Supply a public HTTPS starting page without query, fragment or secrets and the requested goal.',
@@ -134,7 +135,8 @@ function attach(ws, session, api) {
   }
   const studioRequests=new Set();
   function dismiss(){ for(const c of studioRequests)c.abort();studioRequests.clear(); }
-  ws.once('close', ()=>{dismiss();revoke();});
+  sessionsBySocket.set(ws,session);
+  ws.once('close', ()=>{sessionsBySocket.delete(ws);dismiss();revoke();});
   send({type:'holon_capabilities', version:1, policies:['guide','step','pre']});
   async function start(msg) {
     const id = msg.id, mode = msg.mode, sid = session();
@@ -289,7 +291,10 @@ function attach(ws, session, api) {
         .finally(()=>{studioRequests.delete(controller);clearTimeout(timer);});
       return true;
     }
-    if (msg.type === 'holon_studio') return require('./holon-studio.cjs').handle(msg, session(), send, {...api,chatBusy:()=>running.size>0});
+    if (msg.type === 'holon_studio') return require('./holon-studio.cjs').handle(msg, session(), send, {
+      ...api,chatBusy:()=>running.size>0,
+      chatOpen:id=>[...sessionsBySocket.values()].some(current=>current()===id)
+    });
     if (msg.type === 'holon_status') {
       send(receipts.get(msg.id) || {type:'holon_receipt', id:msg.id, state:'unknown'});
       return true;
