@@ -288,6 +288,14 @@ object Care {
 
     fun guarded(screen: UiScreen): Boolean = GUARDED.containsMatchIn(screen.app) || GUARDED.containsMatchIn(screen.pkg)
 
+    // Leave Android's special access switch to the person, including on a chained screen call.
+    private val WRITE_ACCESS = Regex("(?i)(?:modify|change|write) system settings|manage_write_settings|writesettingsdetails")
+    fun writeAccess(outline: Outline): Boolean {
+        val screen = outline.screen
+        return screen.pkg.contains("settings", ignoreCase = true) &&
+            (WRITE_ACCESS.containsMatchIn(screen.title) || outline.items.any { WRITE_ACCESS.containsMatchIn(it.label) })
+    }
+
     /** Why pressing this should be asked about first; null when it need not be. */
     fun pressing(item: Outline.Item, outline: Outline): String? {
         val app = outline.screen.app
@@ -325,7 +333,7 @@ object Own {
     private val OPENERS = setOf("talkset", "studioToggle", "studioHeartbeat")
     fun opener(item: Outline.Item) = item.node.id in OPENERS && item.node.pressable
     /** The ways to the connections page: the mind, the keys, the tools, what the deck asks first. */
-    private val DOORS = setOf("door", "doorconn", "doorpre", "doormem")
+    private val DOORS = setOf("door", "doorconn", "doorpre", "doormem", "doorwrite")
     /** Where the person speaks to the deck. */
     private val SPEECH = setOf("f", "box", "go", "mic")
     /** What the conversation holds, the card that asks for approval among it. */
@@ -611,6 +619,8 @@ fun screenTool(hands: Hands): Tool {
             if (action != "open" && action != "wait") {
                 before = look(mine, ctx.abort)
                 var screen = before.screen
+                if (does && action != "press" && Care.writeAccess(before))
+                    throw Refused("Android did not allow automatic access changes. Leave Modify system settings to the person.")
                 if (ctx.step) {
                     if (Care.guarded(screen)) throw Refused("Choose an ordinary app for Step.")
                     if (ctx.scope == null) {

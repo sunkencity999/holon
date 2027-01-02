@@ -21,6 +21,10 @@ another machine, is still there: [`docs/ANDROID.md`](../docs/ANDROID.md).
 
 On the full dashboard, open **Home → Style** for Yako, Yako II and nine more palettes. All use the same working voice dial. Swipe through a reply or tap **Expand** for more reading space. [Workspaces and sharing](../docs/STUDIO.md) explains where your work lives.
 
+## Android system controls in 1.21.1
+
+Ask **“What is my screen brightness?”** for a reading. To change settings, open **Connections → This device → Modify system settings** or **Home → Native actions → Modify system settings**. On Android 6 and later, allow Holon in Android's settings and return. Ask again and review the change. A fixed brightness request switches off adaptive brightness if necessary. Ask **“Turn adaptive brightness back on”** to restore it. [Supported controls and limits](../docs/NATIVE-INTELLIGENCE.md#android-system-controls)
+
 ## Native Intelligence in 1.21
 
 Open **Home → Native actions** to check Android tools, permissions, routes and recent results. Holon prefers direct controls, checks volume against the hardware step, and distinguishes asking Clock from confirming a timer. Under **StackChan → Voice & movement → Speaking voice**, preview a character profile or choose an installed offline voice. [Voice, permissions and route selection](../docs/NATIVE-INTELLIGENCE.md)
@@ -47,7 +51,7 @@ Use **Home → More → Review changes** for eligible file edits and **Spaces** 
 
 ## Put it on a device
 
-Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.21.0/holon-deck-1.21.0.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.21.0/holon-deck-1.21.0-lite.apk) for other processors. The [Android 1.21.0 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.21.0) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
+Download the [signed ARM64 APK](https://github.com/sunkencity999/holon/releases/download/android-v1.21.1/holon-deck-1.21.1.apk) or [Lite APK](https://github.com/sunkencity999/holon/releases/download/android-v1.21.1/holon-deck-1.21.1-lite.apk) for other processors. The [Android 1.21.1 release](https://github.com/sunkencity999/holon/releases/tag/android-v1.21.1) includes checksums and the signing certificate fingerprint. Save unsent drafts before updating. If the signing identity differs, keep the installed app and obtain a build signed with its original key.
 
 To install the download or a build of your own, choose either method below.
 
@@ -172,6 +176,7 @@ starts with none of them: each is a switch of Android's own, flipped by you.
 |---|---|---|
 | media | `present_media` queues up to 12 YouTube, video or image links for [Chat](../docs/STUDIO.md#media-in-chat) | A media request in full Chat. Preparing an item contacts the host. |
 | device | `device_status`, `clipboard_write`, `clipboard_read`*, `notify`, `torch`, `camera`, `speak`, `set_volume`, `media_key`, `location`, `list_apps`, `open_app`, `open_url`*, `open_map`, `share`, `set_alarm`*, `set_timer`* | Android's dialog, the first time, where there is one |
+| system | `display_status`, `set_brightness`*, `set_screen_timeout`*, `set_system_toggle`* | Reading needs no write access. Changes need Modify system settings and individual review. |
 | people | `calendar_events`, `calendar_add` (opens the entry to save), `contacts_find` | the same |
 | drafts | `compose_message`, `dial` open your own app | nothing |
 | email | `mail` prepares a local draft. You can hand it to your mail app after review. Android marks a handoff as unverified. | Turn on [Mail & Body](../docs/MAIL-AND-WRENCH.md) in Home. Sharing a plain-text excerpt with your model requires a separate opt-in and review. |

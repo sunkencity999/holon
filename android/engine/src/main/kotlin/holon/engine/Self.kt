@@ -151,7 +151,7 @@ class Self(private val engine: Engine) {
         append("\nWHAT THE PERSON HAS SWITCHED ON\n")
         platform.hands()?.let { append("- your hands (seeing and operating the other apps): ").append(it.unavailable()?.let { why -> "off: $why" } ?: "on").append('\n') }
         platform.notices()?.let { append("- other apps' notifications: ").append(it.unavailable()?.let { why -> "off: $why" } ?: "on").append('\n') }
-        val asked = platform.permissions().filter { it.how != "settings" }
+        val asked = platform.permissions().filter { it.name !in setOf("hands", "notification_access") }
         if (asked.isNotEmpty()) append("- allowed: ").append(asked.filter { it.granted }.joinToString(", ") { it.label }.ifEmpty { "nothing yet" })
             .append("\n- not allowed: ").append(asked.filter { !it.granted }.joinToString(", ") { it.label }.ifEmpty { "nothing" }).append('\n')
         if (platform.hands() == null && platform.notices() == null && asked.isEmpty()) append("- nothing on this machine is switched on or off for you\n")
@@ -293,6 +293,7 @@ class Self(private val engine: Engine) {
                 val state = when {
                     t.name in off -> "SWITCHED OFF by the person"
                     t.unavailable() != null -> "NOT POSSIBLE HERE: " + t.unavailable()
+                    t is SystemChange && !t.permitted() -> "NEEDS ACCESS: Connections > This device > Modify system settings. Only the person may allow it."
                     t.name !in offered -> "LEFT OUT: your window is too small to carry every tool"
                     else -> null
                 }

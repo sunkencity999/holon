@@ -205,19 +205,8 @@ fun deviceTools(app: Application, platform: AndroidPlatform, apps: Apps): List<T
         return found
     }
 
-    return listOf(
+    return holon.engine.systemControls(AndroidSettings(app, platform)) + listOf(
         // ── this device ──
-        object : Tool("display_status", "Read screen timeout in milliseconds, brightness setting and interactive state.", params(), "device") {
-            override val harmless get() = true
-            override fun run(args: JsonObject, ctx: ToolContext) = guard {
-                fun setting(key: String) = android.provider.Settings.System.getInt(app.contentResolver, key, -1).takeIf { it>=0 }
-                val timeout=setting(android.provider.Settings.System.SCREEN_OFF_TIMEOUT)
-                val brightness=setting(android.provider.Settings.System.SCREEN_BRIGHTNESS)
-                json("action" to "display_status","state" to if(timeout!=null&&brightness!=null)"verified" else "partial",
-                    "timeoutMs" to timeout,"brightnessSetting" to brightness,
-                    "interactive" to (app.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive).compact()
-            }
-        },
         object : Tool("device_status", "The state of this device: battery, charging, network, free storage, sound volume, time zone and language.", params(), "device") {
             override val harmless get() = true
             override fun run(args: JsonObject, ctx: ToolContext) = guard {

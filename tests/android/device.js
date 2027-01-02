@@ -483,7 +483,7 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
 
     // ── what the deck can do on the device: every step a real one ──
     check("the mind is offered the device's tools, and none the device cannot do",
-          ["device_status", "open_app", "set_timer", "calendar_events", "contacts_find", "notify", "web_fetch"].every((t) => mind.tools.includes(t)), mind.tools);
+          ["device_status", "display_status", "set_brightness", "set_screen_timeout", "set_system_toggle", "open_app", "set_timer", "calendar_events", "contacts_find", "notify", "web_fetch"].every((t) => mind.tools.includes(t)), mind.tools);
     let r = await step("device_status");
     check("device_status tells the battery, the network and the storage", /Battery: /.test(r) && /Network: /.test(r) && /Free storage: /.test(r), r);
     r = await step("list_apps", { query: "sett" });
@@ -492,6 +492,37 @@ const get = (url) => new Promise((res) => { http.get(url, (r) => { r.resume(); r
     check("clipboard_write copies", /^Copied/.test(r), r);
     r = await step("clipboard_read", {}, { approve: true });
     check("clipboard_read is asked about first, and then reads what was copied", r === "copied by the deck", r);
+    const display = JSON.parse(await step("display_status"));
+    check("display_status distinguishes a stored value from permission to write",
+      display.action === "display_status" && typeof display.canWriteSettings === "boolean" &&
+      typeof display.toggles === "object" && display.brightnessSetting === Number(quiet("settings get system screen_brightness")), display);
+    if (EMULATOR && !display.canWriteSettings) {
+      r = await step("set_brightness", { percent: 45 });
+      check("missing special access gives instructions without launching Settings or touching brightness",
+        /Android did not allow.*Modify system settings/.test(r) && front() === PKG &&
+        Number(quiet("settings get system screen_brightness")) === display.brightnessSetting, r);
+    }
+    // On GitHub's disposable debug emulator exercise the OS write path too. Never grant
+    // special access on a phone or in the installer, and reset the test fixture on exit.
+    const fixture = EMULATOR && process.env.GITHUB_ACTIONS === "true" && /^emulator-\d+$/.test(SERIAL) &&
+      Number(quiet("getprop ro.build.version.sdk")) >= 23 && !display.canWriteSettings;
+    if (EMULATOR && (fixture || display.canWriteSettings) && Number.isInteger(display.brightnessSetting) &&
+        typeof display.toggles.adaptive_brightness === "boolean") {
+      const percent = display.brightnessSetting === 115 ? 55 : 45;
+      try {
+        if (fixture) sh("appops set " + PKG + " WRITE_SETTINGS allow");
+        r = await step("set_brightness", { percent }, { approve: true });
+        const level = JSON.parse(r);
+        check("reviewed brightness matches the emulator and disables adaptive mode",
+          level.state === "verified" && level.value === Math.round(255 * percent / 100) &&
+          level.value === Number(quiet("settings get system screen_brightness")) &&
+          quiet("settings get system screen_brightness_mode").trim() === "0", r);
+      } finally {
+        if (fixture) sh("appops set " + PKG + " WRITE_SETTINGS default");
+        sh("settings put system screen_brightness " + display.brightnessSetting);
+        sh("settings put system screen_brightness_mode " + Number(display.toggles.adaptive_brightness));
+      }
+    }
     // Volume changes now require one approval. Check the verified hardware
     // step, since an Android stream may not have an exact 40 percent level.
     r = await step("set_volume", { percent: 40 }, { approve: true });

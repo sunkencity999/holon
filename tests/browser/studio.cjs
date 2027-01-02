@@ -104,14 +104,40 @@ const mobile=process.env.HOLON_ENGINE;
           setTimeout(()=>ws.onmessage({data:JSON.stringify({type:"studio_result",request:q.request,machine})}),5);
         };
       }
-      const id="example";
-      tell("event",{id,type:"tool_call",name:"set_volume",args:{private:"test0123"}});
-      tell("event",{id,type:"tool_result",status:"done",output:JSON.stringify({state:"verified",action:"set_volume"})});
+      const id="example",name=isMobile?"set_brightness":"set_volume";
+      tell("event",{id,type:"tool_call",name,args:{private:"test0123"}});
+      tell("event",{id,type:"tool_result",status:"done",output:JSON.stringify({state:"verified",action:name})});
     },!!mobile);
     await text("Native actions");
     await waitFor("Physical device");
     await waitFor("1 verified");
     assert.equal(await p.$eval("#studio",node=>node.innerText.includes("test0123")),false);
+    if(mobile){
+      await p.evaluate(()=>{
+        const old=ws.send.bind(ws);
+        ws.send=raw=>{
+          const q=JSON.parse(raw);
+          if(q.action!=="machine")return old(raw);
+          ws.send=old;
+          const machine={host:"android",where:"local",engine:"Android",actions:["display_status"],
+            permissions:{write_settings:false},unavailable:["set_brightness"]};
+          setTimeout(()=>ws.onmessage({data:JSON.stringify({type:"studio_result",request:q.request,machine})}),5);
+        };
+        const send=window.fetch;
+        window.__requests=[];
+        window.fetch=(url,opts)=>{
+          if(url!=="/api/permission")return send(url,opts);
+          window.__requests.push(JSON.parse(opts.body));
+          return Promise.resolve(new Response("{}"));
+        };
+      });
+      await text("Refresh");
+      await p.waitForSelector("#doorwrite");
+      assert.deepEqual(await p.evaluate(()=>window.__requests),[]);
+      await text("Modify system settings");
+      await waitFor("Allow Holon in Android");
+      assert.deepEqual(await p.evaluate(()=>window.__requests),[{name:"write_settings"}]);
+    }
     console.log("Native actions · inventory and verified receipt passed");
     const colors=new Set();
     const door=async theme=>{

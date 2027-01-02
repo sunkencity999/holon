@@ -42,9 +42,24 @@ The service should accept a JSON POST with `text`, `rate` (percent), `pause` (mi
 | macOS | Volume via AppleScript, display sleep via pmset, per-user launch services | Changing sleep may require privileges |
 | Windows | Core Audio via PowerShell, powercfg, service status | Policy may restrict scripts or power plans |
 | Linux | pactl volume, GNOME session idle delay, systemctl user services | Depends on installed commands and session. GNOME delay applies across power sources |
-| Android | Device and display readings, volume, Clock intents, media keys, flashlight, supported apps and communication tools | Uses Android permissions. No desktop shell, ADB or root requirement |
+| Android | Device and display readings, brightness, screen timeout, rotation, touch feedback, volume, Clock intents, media keys, flashlight, supported apps and communication tools | Uses Android permissions. No desktop shell, ADB or root requirement |
 
 The desktop helper also exposes host uptime, hardware and free space on the home volume. Commands run with its existing rights. No automatic elevation. PRE's ordinary shell and file tools retain their own scope. Holon asks before applying a new desktop write, checks the previous value again and reads the result back. A review is short-lived and single use. Android volume is checked against the actual hardware step.
+
+### Android system controls
+
+Open **Home → Native actions → Check display** to prepare a read-only question. You can also ask in Chat. The phone reads its own settings even when the model runs elsewhere. No Accessibility service, ADB or root is needed.
+
+For changes, choose **Modify system settings** under **Home → Native actions** or **Connections → This device**. On Android 6 and up, grant [special access](https://developer.android.com/reference/android/Manifest.permission#WRITE_SETTINGS) for Holon in Android. You can revoke it on that same page. Return to Holon and ask again. A blocked request never resumes automatically. Android 5 handles this permission at installation.
+
+| Ask in Chat | What Holon checks |
+| --- | --- |
+| “Set brightness to 45%” | `set_brightness` accepts whole numbers from 1 to 100. Android stores a level on a 255 scale. The system slider may use a different curve. Holon includes switching off adaptive mode in the same review when needed. |
+| “Set screen timeout to two minutes” | `set_screen_timeout` accepts 15–1800 seconds. Device policy can shorten the effective timeout. |
+| “Turn on adaptive brightness” or “Disable auto-rotate” | `set_system_toggle` takes a named switch and an explicit boolean. Other choices are touch sounds, dial-pad tones and, through Android 12L, vibrate on tap. |
+| “Check my display settings” | `display_status` reports the stored levels, switches, interactive state and write access. An unavailable switch has no reading. |
+
+Each write needs a fresh review, even with automatic approvals. If a value changes during review, Holon stops. **Verified** means Android returned the requested [stored setting](https://developer.android.com/reference/android/provider/Settings.System). Hardware, per-app overrides and manufacturer policies can affect what you experience. The tools cannot write arbitrary keys or secure or global settings.
 
 ### Optional fixed commands
 

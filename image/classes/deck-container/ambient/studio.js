@@ -420,7 +420,7 @@
   // Activity is ephemeral and belongs to this conversation. Store no tool
   // arguments, output, prompt, paths, window names or command text here.
   const running=new Map(),routes=[];
-  const nativeNames=new Set(("notify open_map location calendar_create compose_message dial read_messages call_history notifications share clipboard_read clipboard_write window_list window_focus display_info native_action device_status set_volume media_key display_status torch contacts_find calendar_events calendar_add set_timer set_alarm open_app list_apps send_message place_call open_url mail deck_health buddy_control").split(" "));
+  const nativeNames=new Set(("notify open_map location calendar_create compose_message dial read_messages call_history notifications share clipboard_read clipboard_write window_list window_focus display_info native_action device_status set_volume set_brightness set_screen_timeout set_system_toggle media_key display_status torch contacts_find calendar_events calendar_add set_timer set_alarm open_app list_apps send_message place_call open_url mail deck_health buddy_control").split(" "));
   function method(name){
     if(nativeNames.has(name)||/^body_/.test(name))return "Native";
     if(["web_pilot","browser","web_read","web_fetch","web_search"].includes(name))return "Browser";
@@ -439,7 +439,7 @@
       const node=log.lastElementChild;
       const badge=el("span","action-route",route);
       if(node&&node.dataset.call===m.id)node.prepend(badge);
-      running.set(m.id,{route,action,start:performance.now(),badge,typed:["native_action","set_volume","display_status","device_status"].includes(name)});
+      running.set(m.id,{route,action,start:performance.now(),badge,typed:["native_action","set_volume","set_brightness","set_screen_timeout","set_system_toggle","display_status","device_status"].includes(name)});
     }else if(m.type==="tool_result"&&running.has(m.id)){
       const {route,action,start,badge,typed}=running.get(m.id);
       running.delete(m.id);
@@ -478,7 +478,18 @@
       const host=panel("Physical device · "+label(m.host),"Engine · "+label(m.engine)+"   /   "+(m.where==="host"?"Host helper":m.where==="none"?"No screen session":"Local")+"   /   Screen · "+m.screen);
       const permissions=m.permissions||{};
       if(MOBILE){
-        const missing=Object.keys(permissions).filter(k=>permissions[k]===false);
+        if(permissions.write_settings===false){
+          host.append(noteLine("Brightness, screen timeout, rotation and touch feedback need Modify system settings. Holon asks before each change."));
+          if(api.openSystemSettings&&!S.self){
+            const access=btn("Modify system settings",async()=>{
+              try{await api.openSystemSettings();notice("Allow Holon in Android, then return and tap Refresh.");}
+              catch(err){notice(err.message);}
+            });
+            access.id="doorwrite";
+            host.append(row(access));
+          }
+        }
+        const missing=Object.keys(permissions).filter(k=>permissions[k]===false&&k!=="write_settings");
         if(missing.length)host.append(noteLine("Permissions off · "+missing.map(k=>k.replace(/_/g," ")).join(" · ")));
       }
       if(permissions.accessibility===false)host.append(noteLine("Allow Accessibility for app controls."));
@@ -494,6 +505,7 @@
       if(m.unavailable&&m.unavailable.length)capabilities.append(noteLine("Off or unavailable · "+names(m.unavailable)));
       if(m.sleepSources&&available.includes("get_display_sleep"))capabilities.append(noteLine("Power sources · "+m.sleepSources.join(" · ")));
       page.append(host,capabilities,row(btn("Refresh",goTo("Machine")),
+        available.includes("display_status")&&btn("Check display",()=>fillDraft("Check brightness, screen timeout, rotation and touch feedback with display_status. Do not change anything.")),
         available.includes("device_status")&&btn("Ask about this device",()=>fillDraft("Check the device status directly. Report what you can verify. Do not change anything."))));
     }catch(e){if(!here(token))return;loading.textContent=e.message;}
     page.append(heading("This conversation"),noteLine("Up to 30 results in this window. Timings include approvals. Switching chats or reloading clears the list."));

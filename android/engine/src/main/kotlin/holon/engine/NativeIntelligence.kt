@@ -9,9 +9,12 @@ object NativeIntelligence {
         """(?i)\b(?:tap|click|press|swipe|scroll|long[_ -]press|type(?! of\b)|typing|enter|paste|fill in|search (?:in |the )?(?:settings|field|box|bar|for)|screen tool|tool screen)\b"""
     )
     private val targets = listOf(
+        "set_system_toggle" to """(?:enable|disable|toggle|switch|turn|set|resume|restore)\b.{0,30}\b(?:auto(?:matic)?[- ]?(?:rotate|rotation|brightness)|adaptive brightness|touch (?:sounds?|haptics|feedback)|haptic feedback|vibrate on tap|dial[- ]?pad (?:tones?|sounds?))|(?:auto[- ]?rotate|adaptive brightness|touch sounds|dial[- ]?pad tones) (?:on|off)""",
+        "set_brightness" to """(?:set|change|adjust|increase|decrease|raise|lower|turn|reduce|boost|fix|dim)\b.{0,32}\bbrightness|brightness (?:up|down|(?:to |at )?\d+)|(?:dim|brighten) (?:my |the |this )?(?:screen|display|phone)|make (?:my |the |this )?(?:screen|display|phone) (?:dimmer|brighter)""",
+        "set_screen_timeout" to """(?:set|change|adjust|increase|decrease|raise|lower|extend|shorten)\b.{0,30}\b(?:screen|display) (?:sleep|time[- ]?out)|(?:screen|display) (?:sleep|turn off|time[- ]?out) (?:to |after |of )?\d+""",
         "set_volume" to """(?:set|change|increase|decrease|raise|lower|turn|mute)\b.{0,35}\bvolume|volume (?:to |at )?\d+""",
         "device_status" to """battery|volume|free (?:space|storage)|device status|storage space""",
-        "display_status" to """(?:screen|display) (?:sleep|timeout|brightness)|brightness level""",
+        "display_status" to """(?:screen|display) (?:sleep|time[- ]?out)|brightness|auto[- ]?(?:rotate|rotation)|touch (?:sounds?|haptics|feedback)|haptic feedback|vibrate on tap|dial[- ]?pad (?:tones?|sounds?)""",
         "set_alarm" to """(?:schedule|set|create|add)\b.{0,26}\balarm""",
         "set_timer" to """(?:start|set|create)\b.{0,38}\btimer""",
         "torch" to """flashlight|torch""",

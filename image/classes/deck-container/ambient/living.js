@@ -17,7 +17,7 @@ function livingPresence(ui) {
       return n==="screenshot" || a.action==="screenshot" || a.x!=null ? "visual":"accessibility";
     if(/^(browser|web_|inspect_image)/.test(n))return "browser";
     if(/file|document|directory|_dir$|spreadsheet/.test(n))return "file";
-    if(/^(native_action|device_status|display_status|set_volume|media_key|set_timer|torch|mail|body_|buddy_control|get_time|deck_health|gdrive|calendar|contacts|open_app|notifications|read_messages|location|set_alarm)/.test(n))return "native";
+    if(/^(native_action|device_status|display_status|set_volume|set_brightness|set_screen_timeout|set_system_toggle|media_key|set_timer|torch|mail|body_|buddy_control|get_time|deck_health|gdrive|calendar|contacts|open_app|notifications|read_messages|location|set_alarm)/.test(n))return "native";
     return "";
   }
   const key=()=> "holon.living.v1."+talkingIn;

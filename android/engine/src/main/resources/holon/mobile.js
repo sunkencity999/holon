@@ -84,6 +84,10 @@
     if (!result.ok) throw Error(data.error || "Request declined.");
     return data;
   };
+  api.openSystemSettings = async () => {
+    if (S.busy || S.self || S.asks.size) throw Error("Finish the current turn before opening system access.");
+    await request("/api/permission",{name:"write_settings"});
+  };
   function open(title) {
     if (panel.hidden) origin = document.activeElement;
     panel.hidden = false; panel.querySelector("h2").textContent = title;
@@ -384,7 +388,7 @@
       info.textContent = (local ? (!d.local || !d.local.model?"Local model missing":d.local.running?"Local model running":"Local model asleep") :
         !d.mind.configured?"Choose a model in Connections":(d.status.served?"Model available · ":"Model untested · ")+d.mind.model)+
         "\nAudio · "+(d.ears.offline?"On device":d.ears.url?"Whisper · "+new URL(d.ears.url).host:d.ears.now.name||"Unavailable")+
-        "\n"+d.permissions.filter(p=>["hands","microphone","notification_access"].includes(p.name)).map(p=>p.label+" · "+(p.granted?"allowed":"off")).join("\n");
+        "\n"+d.permissions.filter(p=>["hands","microphone","notification_access","write_settings"].includes(p.name)).map(p=>p.label+" · "+(p.granted?"allowed":"off")).join("\n");
       if(measured!==null) text("Last release to words · "+measured+" ms");
       extras(d);
       heading("Action receipts");

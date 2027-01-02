@@ -189,6 +189,20 @@ class ScreenTest {
     }
     private fun screen(id: String, args: String) = Answer(Openai.call(id, "screen", args))
 
+    @Test fun modifySystemSettingsIsLeftToThePerson() {
+        val hands = FakeHands(UiScreen("Settings", "com.android.settings", "Modify system settings", 1080, 2400,
+            listOf(node("switch", "Allow", flags = C or K, box = Box(100, 240, 900, 440)))))
+        deck("no-self-grant", hands) { engine, w, fake, _ ->
+            engine.config.confirm = "never"
+            fake.say(chat, screen("grant","""{"action":"tap","x":250,"y":300}"""), Answer(Openai.words("Stopped.")))
+            w.connect().say("Tap the switch")
+            val answer = w.await("tool_result")!!["output"].str()!!
+            assertTrue(answer.contains("Leave Modify system settings"), answer)
+            w.turn()
+            assertTrue(hands.did.isEmpty())
+        }
+    }
+
     @Test fun redactedCallsAreNotExamplesForTheNextTurn() {
         val hands = FakeHands(settings())
         deck("screen-replay", hands) { engine, w, fake, _ ->

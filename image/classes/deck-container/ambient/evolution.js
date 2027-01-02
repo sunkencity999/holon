@@ -17,7 +17,7 @@ function evolution(ui){
     app:/\b(app|screen|phone|desktop|tap|window)\b/i
   };
   const intent=text=>Object.keys(cue).find(k=>cue[k].test(text));
-  const actions={display_status:"inspect",device_status:"inspect",set_volume:"tune",body_status:"sense",body_sense:"sense",body_look:"pose",body_gesture:"pose",
+  const actions={display_status:"inspect",device_status:"inspect",set_volume:"tune",set_brightness:"tune",set_screen_timeout:"tune",set_system_toggle:"tune",body_status:"sense",body_sense:"sense",body_look:"pose",body_gesture:"pose",
     body_expression:"express",body_settings:"tune",deck_inspect:"inspect",deck_status:"inspect",deck_health:"health",deck:"inspect",
     web_search:"search",web_fetch:"fetch",web_pilot:"browse",browser:"browse",file_list:"find",
     list_dir:"find",glob:"find",grep:"find",list_files:"find",file_search:"find",search_files:"find",file_read:"read",read_file:"read",
@@ -119,7 +119,7 @@ function evolution(ui){
       const op=operation(m.name,m.args);
       if(!op||!m.id||a.calls.has(m.id)||a.closed.has(m.id)||++a.count>60){a.unknown=true;return;}
       const args=m.args||{},call={op};
-      if(["native_action","set_volume","display_status","device_status"].includes(m.name)){
+      if(["native_action","set_volume","set_brightness","set_screen_timeout","set_system_toggle","display_status","device_status"].includes(m.name)){
         call.native=m.name==="native_action"?args.action:m.name;
         a.hasNative=true;
         if(!a.kind)a.kind="system";

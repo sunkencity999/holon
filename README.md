@@ -54,12 +54,12 @@ Open **Home → Mail & Body** and send the unchanged **Ask Holon about this devi
 
 Open the APK on your phone or tablet. Android carries the same dashboard and its own Kotlin engine. It works independently of a desktop or PRE.
 
-- **[Full APK 1.21.0](https://github.com/sunkencity999/holon/releases/download/android-v1.21.0/holon-deck-1.21.0.apk)** for ARM64. The included local model runner needs Android 9 or newer and enough free memory.
-- **[Lite APK 1.21.0](https://github.com/sunkencity999/holon/releases/download/android-v1.21.0/holon-deck-1.21.0-lite.apk)** for any processor. Connect to a model server for answers.
+- **[Full APK 1.21.1](https://github.com/sunkencity999/holon/releases/download/android-v1.21.1/holon-deck-1.21.1.apk)** for ARM64. The included local model runner needs Android 9 or newer and enough free memory.
+- **[Lite APK 1.21.1](https://github.com/sunkencity999/holon/releases/download/android-v1.21.1/holon-deck-1.21.1-lite.apk)** for any processor. Connect to a model server for answers.
 
-Both install on Android 5.0 or newer. Older WebViews get a simpler chat interface.
+Android 1.21.1 adds [reviewed system controls](docs/NATIVE-INTELLIGENCE.md#android-system-controls) for brightness, screen timeout, rotation and touch feedback. Both APKs install on Android 5.0 or newer. Older WebViews get a simpler chat interface.
 
-[Android setup](android/README.md#first-start) · [Features and recovery](android/V1.md) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/android-v1.21.0) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/android-v1.21.0/SHA256SUMS-1.21.0)
+[Android setup](android/README.md#first-start) · [Features and recovery](android/V1.md) · [Release notes](https://github.com/sunkencity999/holon/releases/tag/android-v1.21.1) · [SHA-256 checksums](https://github.com/sunkencity999/holon/releases/download/android-v1.21.1/SHA256SUMS-1.21.1)
 
 ## Choose where the model runs
 

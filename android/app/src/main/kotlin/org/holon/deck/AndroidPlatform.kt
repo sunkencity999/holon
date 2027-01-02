@@ -4,11 +4,11 @@ import android.Manifest
 import android.annotation.TargetApi
 import android.app.ActivityManager
 import android.app.Application
-import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
@@ -308,6 +308,9 @@ class AndroidPlatform(private val app: Application) : Platform {
 
     fun granted(name: String): Boolean {
         when (name) {
+            WRITE_SETTINGS -> return if (Build.VERSION.SDK_INT >= 23) {
+                try { Settings.System.canWrite(app) } catch (_: RuntimeException) { false }
+            } else holds(Manifest.permission.WRITE_SETTINGS)
             HANDS -> return DeckHands.live != null && DeckHands.allowed(app)
             NOTICES -> return DeckNotices.allowed(app)
         }
@@ -327,6 +330,10 @@ class AndroidPlatform(private val app: Application) : Platform {
             Permission(HANDS, "The deck's hands", "to see what is on the screen and press, type and scroll in your other apps, when you ask it to do something on this device",
                 granted(HANDS), how = "settings",
                 steps = "Android opens its Accessibility settings. Find Holon there (it may be under \"Installed apps\" or \"Downloaded apps\") and switch it on. If it is already on but disconnected, switch Holon off and back on." + restricted),
+            Permission(WRITE_SETTINGS, "Modify system settings",
+                "to adjust brightness, screen timeout, auto-rotate, touch feedback and dial-pad tones. You review each change.",
+                granted(WRITE_SETTINGS), how = "settings",
+                steps = "Allow Holon in Android's Modify system settings, then return and ask again. You can turn access off there at any time."),
             Permission(NOTICES, "Other apps' notifications", "to read what your apps tell you, and to answer or clear it, when you ask",
                 granted(NOTICES), how = "settings",
                 steps = "Android opens its notification access settings. Switch Holon on there." + restricted),
@@ -347,6 +354,14 @@ class AndroidPlatform(private val app: Application) : Platform {
                 Holon.main.post { open(window, go, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
                 return false
             }
+            WRITE_SETTINGS -> {
+                if (Build.VERSION.SDK_INT >= 23) {
+                    val all = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)
+                    val mine = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.fromParts("package", app.packageName, null))
+                    Holon.main.post { open(window, mine, all) }
+                }
+                return false
+            }
             NOTICES -> {
                 val all = Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")
                 val go = if (Build.VERSION.SDK_INT >= 30) Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
@@ -361,8 +376,15 @@ class AndroidPlatform(private val app: Application) : Platform {
     }
 
     private fun open(window: MainActivity, first: Intent, otherwise: Intent) {
-        try { window.startActivity(first) } catch (e: ActivityNotFoundException) {
-            try { window.startActivity(otherwise) } catch (e: ActivityNotFoundException) { }
+        if (!Holon.visible || !unlocked()) return
+        // An OEM can expose only the generic panel or deny launching its app-specific activity.
+        fun launch(intent: Intent) = try {
+            window.startActivity(intent)
+            true
+        } catch (_: android.content.ActivityNotFoundException) { false }
+          catch (_: SecurityException) { false }
+        if (!launch(first) && !launch(otherwise)) {
+            android.widget.Toast.makeText(window, "Open special app access in Android Settings.", android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
@@ -384,6 +406,7 @@ class AndroidPlatform(private val app: Application) : Platform {
     }
 
     companion object {
+        const val WRITE_SETTINGS = "write_settings"
         const val HANDS = "hands"
         const val NOTICES = "notification_access"
     }

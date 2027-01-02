@@ -408,6 +408,8 @@ class PuttingItOnAPhone(unittest.TestCase):
             self.assertIn(perm, granted)
         self.assertNotIn("READ_PHONE_STATE", granted, "asked for on Android 8.0 only")
         self.assertIn("ACCESS_RESTRICTED_SETTINGS allow", self.setting("appops"))
+        self.assertNotIn("WRITE_SETTINGS", granted)
+        self.assertNotIn("WRITE_SETTINGS", self.setting("appops"))
         for words in ("given on Stand-in 9", "its hands", "it still asks before it sends", "the notifications: it can read them", "--no-powers", "force-stopped"):
             self.assertIn(words, r.stdout)
         self.assertEqual(self.installed(), [], "giving powers installs nothing")
@@ -560,6 +562,7 @@ class WhatTheAppAsksOfADevice(unittest.TestCase):
             "android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT",
             "android.permission.POST_NOTIFICATIONS", "android.permission.WAKE_LOCK",
             "android.permission.FOREGROUND_SERVICE_MICROPHONE", "android.permission.CAMERA", "android.permission.RECORD_AUDIO", "android.permission.MODIFY_AUDIO_SETTINGS",
+            "android.permission.WRITE_SETTINGS",
             "android.permission.READ_CALENDAR", "android.permission.READ_CONTACTS",
             "android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_FINE_LOCATION",
             "com.android.alarm.permission.SET_ALARM",
@@ -582,7 +585,7 @@ class WhatTheAppAsksOfADevice(unittest.TestCase):
         for never in ("WRITE_CALENDAR", "WRITE_CONTACTS", "WRITE_CALL_LOG", "RECEIVE_SMS", "RECEIVE_MMS", "ANSWER_PHONE_CALLS",
                       "PROCESS_OUTGOING_CALLS", "FOREGROUND_SERVICE_CAMERA", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE",
                       "MANAGE_EXTERNAL_STORAGE", "READ_MEDIA_", "SYSTEM_ALERT_WINDOW", "REQUEST_INSTALL_PACKAGES",
-                      "REQUEST_DELETE_PACKAGES", "ACCESS_BACKGROUND_LOCATION", "QUERY_ALL_PACKAGES", "WRITE_SETTINGS",
+                      "REQUEST_DELETE_PACKAGES", "ACCESS_BACKGROUND_LOCATION", "QUERY_ALL_PACKAGES",
                       "WRITE_SECURE_SETTINGS", "BIND_DEVICE_ADMIN", "PACKAGE_USAGE_STATS",
                       "sharedUserId", "isAccessibilityTool"):
             self.assertNotIn(never, text)
