@@ -48,7 +48,7 @@ $said = Invoke-Script $launcher @('help', 'doctor')
 Check 'holon help doctor says what the doctor checks' ($script:Exit -eq 0 -and $said -match '--quick' -and $said -match 'staged PRE') $said
 $same = Invoke-Script $launcher @('doctor', '--help')
 Check 'holon doctor --help is the same page' ($same -eq $said)
-foreach ($command in @('open', 'start', 'stop', 'restart', 'status', 'talk', 'resume', 'update', 'stage-pre', 'companion', 'web')) {
+foreach ($command in @('open', 'start', 'stop', 'restart', 'status', 'talk', 'resume', 'body', 'update', 'stage-pre', 'companion', 'web')) {
     $said = Invoke-Script $launcher @('help', $command)
     Check "holon help $command" ($script:Exit -eq 0 -and $said -match [regex]::Escape("holon"))
 }
@@ -74,6 +74,12 @@ $said = Invoke-Script $launcher @('help', 'mouth')
 Check 'holon help mouth says what it installs and that the words stay here' ($script:Exit -eq 0 -and $said -match 'piper-tts' -and $said -match 'off' -and $said -match 'never leave this machine') $said
 $said = Invoke-Script $launcher @('mouth', 'not a voice')
 Check 'holon mouth refuses what is not a voice name' ($script:Exit -ne 0 -and $said -match 'not a Piper voice name') $said
+$said = Invoke-Script $launcher @('body', '--flash')
+Check 'holon body refuses a word it does not know' ($script:Exit -ne 0 -and $said -match 'does not know') $said
+$env:HOLON_STACKCHAN = 'off'
+$said = Invoke-Script $installer (@('-Plan') + $folders)
+Remove-Item Env:HOLON_STACKCHAN
+Check 'HOLON_STACKCHAN=off registers no StackChan listener' ($script:Exit -eq 0 -and $said -match 'PLAN stackchan=no') $said
 $voice = Join-Path (Split-Path -Parent $launcher) 'voice'
 Check 'the speech server and its requirements are in the checkout' ((Test-Path -LiteralPath (Join-Path $voice 'stt_server.py')) -and (Test-Path -LiteralPath (Join-Path $voice 'requirements.txt')))
 

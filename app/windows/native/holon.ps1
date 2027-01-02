@@ -79,7 +79,7 @@ if ($origins) { $env:PRE_ALLOWED_ORIGINS = $origins }
 
 # ---- help -------------------------------------------------------------------
 
-$HelpOrder = @('open', 'start', 'stop', 'restart', 'status', 'talk', 'doctor', 'resume', 'ears', 'mouth', 'update', 'stage-pre', 'companion', 'web', 'help')
+$HelpOrder = @('open', 'start', 'stop', 'restart', 'status', 'talk', 'doctor', 'resume', 'ears', 'mouth', 'body', 'update', 'stage-pre', 'companion', 'web', 'help')
 $Help = @{
     'open' = @('holon [--window | --tab | --kiosk | --fullscreen]',
         'Open the deck. Starts PRE, the ears and the dashboard first if they are down,',
@@ -127,6 +127,7 @@ $Help = @{
         '  PRE          answers, accepts the dashboard, offers Show me / Step',
         '  ears         the local speech server, and that the dashboard uses it',
         '  mouth        the local speech synthesiser, and that the dashboard uses it',
+        '  body         the StackChan listener runs and is the checkout''s',
         '  dashboard    answers, listens on loopback only',
         '  companion    Electron is installed and at the version the checkout asks for,',
         '               and the copy it runs from is the checkout''s',
@@ -175,11 +176,23 @@ $Help = @{
         '                 it has one; the environment and the voices are kept',
         '',
         'The words of a reply never leave this machine.')
+    'body' = @('holon body [--remove]',
+        'Give the deck a body: a StackChan robot on a USB data cable. This installs',
+        'its listener for your account (%LOCALAPPDATA%\Holon\StackChan) and starts it,',
+        'now and at every login. Its Python packages are fetched when a robot is',
+        'first seen. Run it again to repair it.',
+        '',
+        '  (nothing)      install or repair the listener',
+        '  --remove       stop it and keep it off; preferences and backups are kept',
+        '',
+        'It never writes firmware. Choose, pair and prepare the robot in the deck:',
+        'Home > StackChan. holon update brings the listener along.')
     'update' = @('holon update',
         'Pull the holon checkout (fast-forward only). If the pinned PRE revision or',
         'Holon''s integration moved, PRE is staged again and restarted. The dashboard',
-        'is restarted on the new code, and the companion''s copy of its files is',
-        'brought along. Reload an open deck window afterwards.',
+        'is restarted on the new code, and the companion''s copy of its files and',
+        'the StackChan listener are brought along. Reload an open deck window',
+        'afterwards.',
         '',
         'PRE''s own update.ps1 and holon''s update.ps1 / update.sh are not for this',
         'machine: they act on the checkout or on a WSL and Docker installation.')
@@ -246,6 +259,7 @@ function Show-Help {
     Write-Host '    holon stage-pre        rebuild the copy of PRE that runs (-Ref <commit>)'
     Write-Host '    holon ears [model]     give the deck ears: local speech recognition (off removes them)'
     Write-Host '    holon mouth [voice]    give the deck a voice: replies read aloud, made here (off removes it)'
+    Write-Host '    holon body             give the deck a body: a StackChan robot on USB (--remove stops it)'
     Write-Host ''
     Write-Host '  Also'
     Write-Host '    holon start | stop     the dashboard, without opening a window'
@@ -597,6 +611,37 @@ function Set-Mouth {
     Start-Deck
     Say "the deck has a voice: $voice, made on this machine only (127.0.0.1:$mouthPort)."
     Say 'Reload an open deck window, then: Studio > More > Voice > Speak replies aloud.'
+}
+
+# The deck's body: the StackChan listener (install\stackchan.py), the same one
+# the WSL install registers. It keeps its own copy of the kit, so a checkout that
+# moves on leaves it behind until it is installed again.
+$BodyScript = Join-Path $Repo 'install\stackchan.py'
+$BodyHome = Join-Path $DeckHome 'StackChan'
+function Test-Body { return ((Test-Path -LiteralPath (Join-Path $BodyHome 'generation')) -and -not (Test-Path -LiteralPath (Join-Path $BodyHome 'disabled'))) }
+function Get-StaleBody {
+    $stale = @()
+    foreach ($pair in @(@('install\stackchan.py', 'listener.py'), @('install\stackchan-kit\bridge.pyz', 'stackchan-kit\bridge.pyz'), @('install\stackchan-kit\firmware.zip', 'stackchan-kit\firmware.zip'))) {
+        $src = Join-Path $Repo $pair[0]; $dst = Join-Path $BodyHome $pair[1]
+        if (-not (Test-Path -LiteralPath $src)) { continue }
+        if (-not (Test-Path -LiteralPath $dst) -or (Get-FileHash -LiteralPath $src).Hash -ne (Get-FileHash -LiteralPath $dst).Hash) { $stale += $pair[1] }
+    }
+    return ,$stale
+}
+function Get-BodyProcess {
+    return ,@(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object { "$($_.CommandLine)" -match 'StackChan\\listener\.py' })
+}
+# holon body [--remove | --auto]
+function Set-Body {
+    param([string[]]$Words)
+    foreach ($word in $Words) { if ($word -notin @('--remove', '--auto')) { Stop-With "holon body does not know $word (holon help body)." } }
+    $python = Find-Python
+    if (-not $python) { Stop-With 'Python 3 was not found on this machine.' }
+    if (-not (Test-Path -LiteralPath $BodyScript)) { Stop-With "$BodyScript is missing. Is holon checked out at $Repo?" }
+    $token = Join-Path $env:USERPROFILE '.pre\auth-token'
+    $line = @('-I', $BodyScript, '--token-file', $token, '--harness', "$PrePort", '--dashboard', "$Port") + @($Words)
+    & $python @line
+    if ($LASTEXITCODE -ne 0) { Stop-With 'the StackChan listener could not be set up; see above. It needs Python 3.10 or later and a deck that has been started once.' }
 }
 
 function Start-Deck {
@@ -984,6 +1029,17 @@ function Invoke-Doctor {
         Row '-' 'mouth' 'none set up: replies are read, not heard (holon mouth sets one up)'
     }
 
+    # -- body
+    if (Test-Body) {
+        Check 'body' {
+            $stale = Get-StaleBody
+            if ($stale.Count) { return "the StackChan listener is behind the checkout ($($stale -join ', '))" }
+            if ((Get-BodyProcess).Count -eq 0) { return 'the StackChan listener is not running' }
+        } { Set-Body @('--auto'); Start-Sleep -Seconds 2 } 'the StackChan listener runs (robots: Home > StackChan)' $null | Out-Null
+    } else {
+        Row '-' 'body' 'none set up: optional, a StackChan robot (holon body sets it up)'
+    }
+
     # -- dashboard
     if ($haveRepo) {
         if ((Test-Path -LiteralPath $PidFile) -and -not (Get-DeckProcess)) { Remove-Item -LiteralPath $PidFile -Force }
@@ -1134,6 +1190,7 @@ switch ($Command) {
     }
     'ears' { Set-Ears -Word ("$($Rest | Select-Object -First 1)"); exit 0 }
     'mouth' { Set-Mouth -Word ("$($Rest | Select-Object -First 1)"); exit 0 }
+    'body' { Set-Body -Words @($Rest | ForEach-Object { "$_" }); if ($Rest -contains '--remove') { Say 'the StackChan listener is off. (holon body brings it back.)' }; exit 0 }
     'resume' {
         $was = Get-GateState
         Resume-Gate
@@ -1162,6 +1219,7 @@ switch ($Command) {
             Copy-Companion
             Say 'the companion''s files are refreshed. (Close and reopen its panel if it is open.)'
         }
+        if ((Test-Body) -and (Get-StaleBody).Count) { Set-Body @('--auto') }
         if (Find-DeckProcess) { Stop-Deck; Start-Deck; Say "the deck is up again:  $Base/  (reload an open window)" }
         exit 0
     }

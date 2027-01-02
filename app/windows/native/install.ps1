@@ -22,6 +22,9 @@
 #                               packages (about 360 MB). Off unless asked for;
 #                               a companion that is already installed keeps
 #                               its icon. holon companion --remove takes it away.
+#   HOLON_STACKCHAN=off         in the environment: do not register the StackChan
+#                               listener (holon body), which otherwise waits for
+#                               a robot on USB and never writes firmware
 #   install.ps1 -Remove         take the command, the icons and the login entry
 #                               away (the staged PRE and its data are left)
 #   install.ps1 -Plan           say what would be written, and write nothing
@@ -92,6 +95,10 @@ if ($Remove) {
         if (-not (Test-Path -LiteralPath $file)) { continue }
         if ($Plan) { Write-Host "PLAN remove $file" } else { Remove-Item -LiteralPath $file -Force; Say "removed $file" }
     }
+    if ($ownFolders -and (Test-Path -LiteralPath (Join-Path $DeckHome 'StackChan\generation'))) {
+        if ($Plan) { Write-Host 'PLAN remove the StackChan listener' }
+        else { & $PowerShellExe -NoProfile -ExecutionPolicy Bypass -File $Launcher body --remove }
+    }
     if (-not $Plan) { Say "left in place: $DeckHome (the staged PRE, the companion, logs) and PRE's own data." }
     exit 0
 }
@@ -118,6 +125,7 @@ if ($Plan) {
     Write-Host ('PLAN doctor=' + $(if ($NoDoctor) { 'no' } else { 'yes' }))
     Write-Host ('PLAN ears=' + $(if ($Ears -and -not $NoDoctor) { $(if ($EarsModel) { $EarsModel } else { 'base.en' }) } else { 'no' }))
     Write-Host ('PLAN mouth=' + $(if ($Mouth -and -not $NoDoctor) { $(if ($MouthVoice) { $MouthVoice } else { 'en_US-lessac-medium' }) } else { 'no' }))
+    Write-Host ('PLAN stackchan=' + $(if ($NoDoctor -or $env:HOLON_STACKCHAN -eq 'off') { 'no' } else { 'listener' }))
     Write-Host ('PLAN companion=' + $(if ($Companion) { 'yes' } elseif ($WithCompanion) { 'kept (already installed)' } else { 'no' }))
     exit 0
 }
@@ -198,6 +206,10 @@ if ($code -eq 0 -and $Mouth) {
     $words = @('mouth'); if ($MouthVoice) { $words += $MouthVoice }
     & $PowerShellExe -NoProfile -ExecutionPolicy Bypass -File $Launcher @words
     if ($LASTEXITCODE -ne 0) { Say 'the mouth could not be set up (above). The deck works without it; holon mouth tries again.' }
+}
+if ($code -eq 0 -and $env:HOLON_STACKCHAN -ne 'off') {
+    & $PowerShellExe -NoProfile -ExecutionPolicy Bypass -File $Launcher body --auto
+    if ($LASTEXITCODE -ne 0) { Say 'the StackChan listener was skipped (above). The deck works without it; holon body tries again.' }
 }
 if ($code -eq 0 -and $Companion) {
     & $PowerShellExe -NoProfile -ExecutionPolicy Bypass -File $Launcher companion --install

@@ -14,7 +14,7 @@ StackChan gives Holon a physical face, a microphone, a speaker, a camera and a s
 | Platform | What runs on the host |
 | --- | --- |
 | macOS | A per-user LaunchAgent and the system speech synthesizer. |
-| Windows | A native Windows listener with SAPI. Run Holon through WSL as usual. Install Python 3.10+ for the Windows user with the Python launcher. WSL must be running for the local deck. |
+| Windows | A native Windows listener with SAPI. Run Holon through WSL as usual. Install Python 3.10+ for the Windows user with the Python launcher. WSL must be running for the local deck. A [native Windows deck](WINDOWS-NATIVE.md) needs no WSL: run `holon body` in PowerShell. |
 | Linux | A per-user desktop autostart entry, Python 3.10+ with venv or uv, and espeak-ng for speech. Grant your account serial access through the distribution's device permissions. |
 | Android | The full dashboard and Android's USB host API or the enrolled wireless link. A connected-device foreground service has a **Release** action. The phone does not flash factory hardware. |
 
@@ -68,7 +68,7 @@ Desktop provisioning requires the full target ID. Keep power connected. Holon ve
 
 | Operation | When to use it |
 | --- | --- |
-| **Prepare factory StackChan** | A recognized stock project and compatible layout only. Already paired or unrecognized boards are refused. |
+| **Prepare factory StackChan** | A recognized stock project and compatible layout only, including M5Stack's `stack-chan` 1.2 image. Settings already on the robot are kept. Already paired or unrecognized boards are refused. PRE Buddy uses standard servo centers, not the robot's stored calibration, so the head can rest a few degrees off center. |
 | **Update existing PRE Buddy** | An older matching single-slot layout with the same speech model. Writes the application only. |
 | **Migrate to recovery slots** | Optional, only for matching old partitions and unused expansion space. Changes the bootloader and partition table. Keep the backup. |
 | **Update inactive slot** | Compatible two-slot systems on desktop or Android. The robot verifies the complete image digest before changing the boot slot. Reconnect for the health check after reboot. |
@@ -77,4 +77,4 @@ An interrupted inactive-slot transfer leaves the active image selected. A pendin
 
 ### Rebuilding the kit
 
-With a sibling PRE Buddy checkout, build the ESP32-S3 project in `firmware/esp32` with ESP-IDF 5.3.1 and a fresh configuration based on its defaults. From Holon, run `python3 install/package-body.py --build /path/to/idf-build`. Run without `--build` to refresh just the bridge against the existing firmware. The packer only includes the firmware parts and named runtime modules. The Android build extracts the application image from the same verified kit. The manifest detects corruption relative to the checkout. Obtain the checkout from a trusted source.
+With a sibling PRE Buddy checkout, build the ESP32-S3 project in `firmware/esp32` with ESP-IDF 5.3.1 and a fresh configuration based on its defaults. From Holon, run `python3 install/package-body.py --build /path/to/idf-build`. Run without `--build` to refresh just the bridge against the existing firmware. On Windows, check out PRE Buddy with `core.autocrlf` off so the packed modules match other hosts. The packer only includes the firmware parts and named runtime modules. The Android build extracts the application image from the same verified kit. The manifest detects corruption relative to the checkout. Obtain the checkout from a trusted source.

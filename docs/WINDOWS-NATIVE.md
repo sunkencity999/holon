@@ -28,6 +28,7 @@ It writes the `holon` command (`%USERPROFILE%\.local\bin\holon.cmd`, added to yo
 | PRE | a staged copy in `%LOCALAPPDATA%\Holon\pre` | PRE at the revision Holon pins (`PRE_REVISION`), with Holon's protocol added by `integrate.py`: the same thing the container build does. `127.0.0.1:7749` |
 | PRE's data | `%USERPROFILE%\.pre` | shared with the PRE checkout; staging never touches it |
 | Companion | `%LOCALAPPDATA%\Holon\companion` | copied from `app\companion`, packages from its lockfile |
+| StackChan listener | `%LOCALAPPDATA%\Holon\StackChan` | copied from `install\`; starts at login |
 | Logs | `%LOCALAPPDATA%\Holon\logs` | |
 
 The PRE checkout is only read. Its `web\` folder at the pinned revision is taken from Git history, so the checkout may stand at any revision. Uncommitted edits under `web\` come along when the checkout stands at the pinned revision; the doctor says when the running copy and the checkout disagree.
@@ -35,6 +36,8 @@ The PRE checkout is only read. Its `web\` folder at the pinned revision is taken
 **Ears.** `holon ears` gives the deck local speech recognition: a small server (`app\windows\native\voice\stt_server.py`, [faster-whisper](https://github.com/SYSTRAN/faster-whisper) on the CPU) that listens on `127.0.0.1:8870` only, so what is said stays on the machine. The first run makes a Python environment in `%LOCALAPPDATA%\Holon\voice`, installs faster-whisper into it (about 200 MB) and fetches the model; after that the launcher starts the ears with the deck and the doctor has a line for them. `holon ears small.en` chooses a more accurate model (about 500 MB; the default `base.en` is about 150 MB), `holon ears off` goes back to a deck you type to, and `install.ps1 -Ears` does the first run as part of installing. A machine that keeps a speech server of its own in `voice\start_stt.ps1` beside the checkout's top level (naming its port and model in `$env:HOLON_VOICE_PORT` and `$env:HOLON_VOICE_MODEL`) keeps using it until `holon ears` is run.
 
 **Mouth.** `holon mouth` gives the deck a voice of its own: a small server (`image\classes\deck-container\mouth\server.py`, [Piper](https://github.com/OHF-Voice/piper1-gpl) on the CPU) that listens on `127.0.0.1:8871` only, so the words of a reply stay on the machine. The first run installs `piper-tts` into the same Python environment as the ears (about 100 MB) and fetches the voice into `%LOCALAPPDATA%\Holon\voice\voices` (about 60 MB for `en_US-lessac-medium`); after that the launcher starts the mouth with the deck and the doctor has a line for it. `holon mouth en_GB-alba-medium` chooses another Piper voice, `holon mouth off` goes back to a voice the system carries, and `install.ps1 -Mouth` does the first run as part of installing. Whether replies are spoken is a switch in the deck: **Home → More → Voice**.
+
+**Body.** `holon body` gives the deck a [StackChan](STACKCHAN.md) robot on a USB data cable. It registers a small listener for your account, which starts at login and connects to PRE on loopback. `install.ps1` registers it too, unless `HOLON_STACKCHAN=off` is set. The listener writes no firmware by itself: pair or prepare the robot in **Home → StackChan**. `holon update` brings the listener along, the doctor has a line for it, and `holon body --remove` stops it and keeps the preferences and backups.
 
 ## Every day
 
@@ -44,6 +47,7 @@ holon --window        # in a window rather than full-screen
 holon talk            # talk to it in this terminal
 holon status          # what is up, and which revisions are installed
 holon companion       # the floating panel for window control
+holon body            # install or repair the StackChan listener
 holon doctor          # check everything and say what is wrong
 holon --doctor        # ... and repair what can be repaired (holon doctor --fix)
 holon resume          # arm desktop actions again after a Stop

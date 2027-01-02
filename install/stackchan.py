@@ -17,6 +17,10 @@ import time
 LABEL = "org.holon.stackchan"
 MAC = sys.platform == "darwin"
 WIN = os.name == "nt"
+# The user's local app data is private already. Since Python 3.12.4, 0o700 on
+# Windows admits only the owner, and an elevated shell makes that Administrators:
+# the listener started at the next login could then not read its own files.
+PRIVATE = 0o777 if WIN else 0o700
 HERE = Path(__file__).resolve().parent
 KIT = HERE / "stackchan-kit"
 DEPENDENCIES = (
@@ -40,7 +44,7 @@ def state():
 
 
 def save(path, data):
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.parent.mkdir(mode=PRIVATE, parents=True, exist_ok=True)
     if path.is_file() and path.read_bytes() == data:
         return
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
@@ -76,7 +80,7 @@ def configure(file, kit, token, args):
     c.update(old)
     if (args.voice or args.controller) and not c["robot"]:
         raise SystemExit(
-            "Choose a robot in Home → StackChan before changing its settings."
+            "Choose a robot in Home > StackChan before changing its settings."
         )
     if args.controller:
         mac = args.controller.lower().replace(":", "")
@@ -309,7 +313,7 @@ def main():
     folder = state()
     if args.listen:
         return listener(folder)
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder.mkdir(mode=PRIVATE, parents=True, exist_ok=True)
     disabled = folder / "disabled"
     generation = folder / "generation"
     if args.remove:
@@ -331,13 +335,15 @@ def main():
     for name in ("firmware.zip", "bridge.pyz", "manifest.json"):
         save(local / name, (KIT / name).read_bytes())
     save(folder / "listener.py", Path(__file__).read_bytes())
+    (folder / "Backups").mkdir(mode=PRIVATE, exist_ok=True)
     configure(folder / "link.json", local, token.absolute(), args)
     if not args.auto:
         save(folder / "manual", b"enabled")
     disabled.unlink(missing_ok=True)
     save(generation, os.urandom(16))
     register(folder, False)
-    print("StackChan listener installed. Open Home → StackChan.")
+    # ASCII: a redirected Windows console cannot print an arrow.
+    print("StackChan listener installed. Open Home > StackChan.")
 
 
 if __name__ == "__main__":
